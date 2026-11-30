@@ -25,6 +25,7 @@
     <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
 
     <application
+        android:name=".LaunchiiApp"
         android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:icon="@drawable/ic_launcher"

@@ -52,6 +52,8 @@ class WidgetPicker(
     private val manager: WidgetManager,
     private val onPick: (AppWidgetProviderInfo) -> Unit,
     private val onClose: () -> Unit,
+    /** Opened from an app's long-press menu: the list starts at that app's widgets. */
+    private val focusPackage: String? = null,
 ) : FrameLayout(context) {
 
     private val sheet = LinearLayout(context)
@@ -81,7 +83,7 @@ class WidgetPicker(
 
     /** Labels and icons, resolved off the main thread; previews come later, per card ([preview]). */
     private class Entry(val info: AppWidgetProviderInfo, val label: String, val key: String, val match: String)
-    private class Group(val label: String, val match: String, val icon: Drawable?, val entries: List<Entry>)
+    private class Group(val pkg: String, val label: String, val match: String, val icon: Drawable?, val entries: List<Entry>)
 
     private var groups: List<Group> = emptyList()
     private var filtered: List<Group> = emptyList()
@@ -207,7 +209,7 @@ class WidgetPicker(
     private fun applyFilter() {
         filtered = if (query.isEmpty()) groups else groups.mapNotNull { g ->
             if (g.match.contains(query)) g
-            else g.entries.filter { it.match.contains(query) }.takeIf { it.isNotEmpty() }?.let { Group(g.label, g.match, g.icon, it) }
+            else g.entries.filter { it.match.contains(query) }.takeIf { it.isNotEmpty() }?.let { Group(g.pkg, g.label, g.match, g.icon, it) }
         }
         list.adapter?.notifyDataSetChanged()
         empty.visibility = if (loaded && query.isNotEmpty() && filtered.isEmpty()) VISIBLE else GONE
@@ -231,7 +233,7 @@ class WidgetPicker(
                         val l = info.loadLabel(pm).toString()
                         Entry(info, l, info.provider.flattenToString() + "#" + info.profile.hashCode(), normalize(l))
                     }
-                    Group(label, normalize(label), icon, entries)
+                    Group(pkg, label, normalize(label), icon, entries)
                 }
                 .sortedWith { a, b -> collator.compare(a.label, b.label) }
             main.post {
@@ -239,6 +241,8 @@ class WidgetPicker(
                 groups = result
                 loaded = true
                 applyFilter()
+                val at = focusPackage?.let { f -> filtered.indexOfFirst { it.pkg == f } } ?: -1
+                if (at > 0) (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(at, 0)
             }
         }
     }

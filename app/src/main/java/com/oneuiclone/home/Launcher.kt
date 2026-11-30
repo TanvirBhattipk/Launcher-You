@@ -581,6 +581,9 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             r.minimalIcons = prefs.minimalIcons
             r.themeAllApps = prefs.themeAllApps
             r.plateAlpha = prefs.iconPlateAlpha
+            // a smaller grid (Settings › Layout, 4×6 → 4×5): items in the rows or columns that went move into the
+            // grid now, or they'd sit below it on the page dots and dock until the app list next changes
+            model?.takeIf { it.ready }?.let { reflowGrid(it) }
             if (iconChanged || themeChanged) r.invalidateIcons(dp.iconSizePx) else bindAll()
         }
     }
@@ -1493,8 +1496,16 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         popup?.dismiss()
         val m = model ?: return
         val opts = ArrayList<com.oneuiclone.home.ui.QuickOption>()
-        // (a folder's row is full with its own options, and Select does nothing yet)
-        if (item !is HomeItem.Folder || fromApps) opts += com.oneuiclone.home.ui.QuickOption("Select", com.oneuiclone.home.ui.QuickOption.SELECT) {}
+        // the row's order is always Bubble, Widgets, Remove (or Add to Home), Uninstall; each only when it applies
+        if (app != null && prefs.appBubbles && AppBubbles.supports(app)) {
+            opts += com.oneuiclone.home.ui.QuickOption("Bubble", com.oneuiclone.home.ui.QuickOption.BUBBLE) { bubble(v, app) }
+        }
+        // Widgets: the widget list, opened at this app's widgets (only for apps that have some; not from search)
+        if (app != null && search == null && widgets.hasWidgets(app.key.component.packageName, app.user)) {
+            opts += com.oneuiclone.home.ui.QuickOption("Widgets", com.oneuiclone.home.ui.QuickOption.WIDGETS) {
+                openWidgetsFor(app.key.component.packageName)
+            }
+        }
         if (fromApps && app != null) {
             opts += com.oneuiclone.home.ui.QuickOption("Add to Home", com.oneuiclone.home.ui.QuickOption.ADD) { addToHome(app) }
         } else if (item != null && !prefs.lockLayout) {
@@ -1519,9 +1530,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                     { t -> com.oneuiclone.home.widgets.WidgetStyles.setFolder(activity, item.id, t) },
                     { (v as? FolderIconView)?.let { applyFolderStyle(it, item) } })
             }
-        }
-        if (app != null && prefs.appBubbles && AppBubbles.supports(app)) {
-            opts += com.oneuiclone.home.ui.QuickOption("Bubble", com.oneuiclone.home.ui.QuickOption.BUBBLE) { bubble(v, app) }
         }
         if (app != null && (app.activityInfo.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0) {
             opts += com.oneuiclone.home.ui.QuickOption("Uninstall", com.oneuiclone.home.ui.QuickOption.UNINSTALL) {
@@ -3843,7 +3851,17 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
     }
 
-    private fun onWidgetsButton() {
+    /** The long-press menu's Widgets: back to Home first (from the Apps screen or a folder), then the list at [pkg]. */
+    private fun openWidgetsFor(pkg: String) {
+        val fromApps = state.state == StateController.State.APPS
+        val inFolder = folders.isOpen
+        if (inFolder) folders.close()
+        if (fromApps) state.goTo(StateController.State.HOME)
+        if (!fromApps && !inFolder) { onWidgetsButton(pkg); return }
+        root.postDelayed({ if (state.state == StateController.State.HOME && !state.isTransitioning && picker == null) onWidgetsButton(pkg) }, 400)
+    }
+
+    private fun onWidgetsButton(focusPackage: String? = null) {
         if (picker != null) return
         val page = workspace.currentPage
         edit.exit(keepBackground = true)
@@ -3859,7 +3877,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 picker = null
                 homeLayer.animate().alpha(1f).setDuration(200).start()
                 background.set(BackgroundController.Kind.WIDGETS, 0f)
-            })
+            },
+            focusPackage = focusPackage)
         overlay.addView(wp, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         wp.show()
         picker = wp

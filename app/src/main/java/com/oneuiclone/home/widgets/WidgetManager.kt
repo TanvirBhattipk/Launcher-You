@@ -89,6 +89,12 @@ class WidgetManager(private val activity: Activity) {
     fun providers(): List<AppWidgetProviderInfo> = appWidgetManager.installedProviders
         .filter { (it.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0 }
 
+    /** Whether [pkg] offers any Home screen widget (the long-press menu's Widgets option). One package's lookup, so cheap. */
+    fun hasWidgets(pkg: String, user: UserHandle?): Boolean = try {
+        appWidgetManager.getInstalledProvidersForPackage(pkg, user)
+            .any { (it.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0 }
+    } catch (_: Exception) { false }
+
     fun findProvider(cn: ComponentName, user: UserHandle? = null): AppWidgetProviderInfo? =
         appWidgetManager.getInstalledProvidersForPackage(cn.packageName, user).firstOrNull { it.provider == cn }
 
@@ -168,6 +174,8 @@ class WidgetManager(private val activity: Activity) {
             ?: host.createView(LaunchContext(context, appWidgetId, theme), appWidgetId, info).also {
                 views[appWidgetId]?.let { old -> (old.parent as? android.view.ViewGroup)?.removeView(old) }
                 views[appWidgetId] = it; themes[appWidgetId] = theme; sizes.remove(appWidgetId)
+                // Launchii's own screens are kept left-to-right (LaunchiiApp); a widget follows the phone's language
+                it.layoutDirection = android.view.View.LAYOUT_DIRECTION_LOCALE
             }
         (v.parent as? android.view.ViewGroup)?.removeView(v)
         // the size it's really drawn at, inside WidgetContainer's padding: widgets that build their layout for the

@@ -38,14 +38,15 @@ class QuickOption(val label: String, val glyph: Int, val action: () -> Unit) {
         const val STYLE = 6
         const val RENAME = 7
         const val BUBBLE = 8
+        const val WIDGETS = 9
     }
 }
 
 /**
- * One UI 8.5 quick option popup (quick_option_* dimens/colours, PopupAnimationCreator):
- * 20dp corners, title row 58dp, deep shortcuts (26dp icon, 15dp gap, 14dp text), global option row 55dp
- * (19dp glyph, 10dp label). Show: alpha 200 ms + scale 0.8→1 350 ms (0.22,0.25,0,1).
- * Hide: alpha 200 ms + scale →0.8 200 ms.
+ * Long-press menu, "speech bubble" look (0.293, mockup round 3 C3): one very round glass shape (32dp corners) with a
+ * tail whose tip points at the icon, no inner blocks, thin lines between title, shortcuts and actions. Rows stay
+ * where One UI 8.5 put them (title row 52dp, deep shortcuts 26dp icon / 15dp gap / 14dp text, option row 55dp with
+ * 19dp glyph and 10dp label). Show: alpha 200 ms + scale 0.8→1 350 ms from the tail's tip. Hide: alpha + scale →0.8 200 ms.
  */
 @SuppressLint("ViewConstructor")
 class QuickOptionPopup(
@@ -63,15 +64,21 @@ class QuickOptionPopup(
 ) : FrameLayout(context) {
 
     private val night = iconFactory.isNight()
-    private val bgColor = if (night) 0xF2252525.toInt() else 0xF2FCFCFC.toInt()       // quick_option_bg_color
-    private val childColor = if (night) 0x0DFAFAFA else 0x66FCFCFC                     // quick_option_child_bg_color
-    private val fg = if (night) 0xFFFAFAFA.toInt() else 0xFF252525.toInt()
-    private val titleColor = if (night) 0xFFFAFAFA.toInt() else 0xFF272727.toInt()
-    /** Outer rounded frame (animated); holds blurred backdrop + tint + content. */
-    private val card = FrameLayout(context)
+    private val bgColor = if (night) 0xF51C1B1C.toInt() else 0xF5FDFCFB.toInt()       // until the blur arrives
+    private val fg = if (night) 0xFFF4F1EE.toInt() else 0xFF1C1B1A.toInt()
+    private val titleColor = fg
+    private val red = if (night) 0xFFFF8A80.toInt() else 0xFFD93025.toInt()           // Uninstall
+    private val lineColor = if (night) 0x1AFFFFFF else 0x213C3732                      // the lines between sections
+    private val pressColor = if (night) 0x1FFFFFFF else 0x12000000                     // pressed / glided-onto row
+    /** The bubble (animated): blurred backdrop + tint + sheen + content, cut to the bubble's shape. */
+    private val card = BubbleFrame(context, sz(32f))
     private val content = LinearLayout(context)
-    private val backdropView = BlurBackdropView(context)             // One UI draws quick options on real blur
-    private val blurTint = if (night) 0xD9252525.toInt() else 0xB3FCFCFC.toInt()       // quick_option_bg_color_blur
+    private val backdropView = BlurBackdropView(context)             // drawn on real blur, like One UI
+    private val sheen = View(context)
+    private val blurTint = if (night) 0xDB1C1B1C.toInt() else 0xD6FDFCFB.toInt()
+    /** The tail: how far it sticks out of the body and how wide its base is. */
+    private val tailH = sz(11f)
+    private val tailW = sz(36f)
     private var shown = false
     var isDismissing = false; private set
     /** Touches outside the card dismiss it and fall through to what's below (widget resize handles). */
@@ -85,13 +92,14 @@ class QuickOptionPopup(
     init {
         clipChildren = false
         content.orientation = LinearLayout.VERTICAL
-        card.background = GradientDrawable().apply {
-            cornerRadius = dp.dp(20f)                                        // quick_option_round_corner_radius
-            setColor(bgColor)
-        }
-        card.elevation = dp.dp(3f)                                           // quick_option_popup_elevation
-        card.clipToOutline = true
+        card.fill = bgColor
+        card.rim = if (night) 0x29FFFFFF else 0xF2FFFFFF.toInt()
+        card.rimWidth = sz(0.8f)
+        card.elevation = sz(8f)                                           // a deeper, softer shadow than One UI's 3dp
         card.addView(backdropView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        sheen.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(if (night) 0x0DFFFFFF else 0x73FFFFFF, 0x00FFFFFF))
+        card.addView(sheen, LayoutParams(LayoutParams.MATCH_PARENT, 0))
         card.addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // ---- title row ----
@@ -99,25 +107,26 @@ class QuickOptionPopup(
         val titleView = TextView(context).apply {
             text = title
             setTextColor(titleColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, dp.dp(16f))              // quick_option_title_text_size_dp
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, sz(16f))              // quick_option_title_text_size_dp
             typeface = Fonts.ui(context, 600)
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
         }
         titleRow.addView(titleView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
-            leftMargin = dp.dpi(20f); rightMargin = dp.dpi(44f)
+            leftMargin = szi(20f); rightMargin = szi(44f)
         })
         if (onAppInfo != null) {
             val info = GlyphView(context, QuickOption.INFO, fg).apply {
                 setOnClickListener { onAppInfo(); dismiss() }
             }
             glideTargets += info
-            titleRow.addView(info, LayoutParams(dp.dpi(32f), dp.dpi(30f), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-                rightMargin = dp.dpi(10f)
+            titleRow.addView(info, LayoutParams(szi(32f), szi(30f), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                rightMargin = szi(10f)
             })
         }
-        content.addView(titleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp.dpi(52f)))
+        content.addView(titleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, szi(52f)))
+        if (shortcuts.isNotEmpty() || options.isNotEmpty()) content.addView(divider(), dividerParams())
 
         // ---- deep shortcuts ----
         if (shortcuts.isNotEmpty()) {
@@ -126,9 +135,10 @@ class QuickOptionPopup(
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp.dpi(18f), dp.dpi(9f), dp.dpi(18f), dp.dpi(9f))
+                    // background first: its InsetDrawable has padding of its own, which would replace the row's (0.293 bug)
+                    background = recoilBackground(sz(21f), szi(3f), szi(2f))
+                    setPadding(szi(18f), szi(9f), szi(18f), szi(9f))
                     isClickable = true
-                    background = recoilBackground()
                     setOnClickListener {
                         try {
                             context.getSystemService(LauncherApps::class.java)
@@ -138,70 +148,85 @@ class QuickOptionPopup(
                     }
                 }
                 glideTargets += row
-                row.addView(BitmapIconView(context, icon), LinearLayout.LayoutParams(dp.dpi(26f), dp.dpi(26f)))
+                row.addView(BitmapIconView(context, icon), LinearLayout.LayoutParams(szi(26f), szi(26f)))
                 row.addView(TextView(context).apply {
                     text = sc.shortLabel
                     setTextColor(fg)
-                    setTextSize(TypedValue.COMPLEX_UNIT_PX, dp.dp(14f))      // deep_shortcut_text_size
-                    typeface = Fonts.ui(context, 400)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, sz(14f))      // deep_shortcut_text_size
+                    typeface = Fonts.ui(context, 500)
                     isSingleLine = true
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp.dpi(15f) })
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = szi(15f) })
                 section.addView(row)
             }
             content.addView(section, sectionParams())
+            if (options.isNotEmpty()) content.addView(divider(), dividerParams())
         }
 
         // ---- global options ----
         if (options.isNotEmpty()) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(dp.dpi(4.5f), 0, dp.dpi(4.5f), 0)
+                setPadding(szi(4.5f), 0, szi(4.5f), 0)
             }
             options.forEach { opt ->
+                val tone = if (opt.glyph == QuickOption.UNINSTALL) red else fg
                 val item = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                     isClickable = true
-                    background = recoilBackground()
+                    background = recoilBackground(sz(18f), 0, 0)
                     setOnClickListener { opt.action(); dismiss() }
                 }
                 glideTargets += item
-                item.addView(GlyphView(context, opt.glyph, fg), LinearLayout.LayoutParams(dp.dpi(19f), dp.dpi(19f)))
+                item.addView(GlyphView(context, opt.glyph, tone), LinearLayout.LayoutParams(szi(19f), szi(19f)))
                 item.addView(TextView(context).apply {
                     text = opt.label
-                    setTextColor(fg)
-                    setTextSize(TypedValue.COMPLEX_UNIT_PX, dp.dp(10f))      // quick_option_global_text_size_dp
+                    setTextColor(tone)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, sz(10f))      // quick_option_global_text_size_dp
                     typeface = Fonts.ui(context, 400)
                     isSingleLine = true
                     gravity = Gravity.CENTER
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp.dpi(3f)
+                    topMargin = szi(3f)
                 })
-                row.addView(item, LinearLayout.LayoutParams(0, dp.dpi(55f), 1f).apply {
-                    leftMargin = dp.dpi(1.5f); rightMargin = dp.dpi(1.5f)
+                row.addView(item, LinearLayout.LayoutParams(0, szi(55f), 1f).apply {
+                    leftMargin = szi(1.5f); rightMargin = szi(1.5f)
                 })
             }
             val section = section()
             section.addView(row)
-            content.addView(section, sectionParams().apply { bottomMargin = dp.dpi(4f) })
+            content.addView(section, sectionParams().apply { bottomMargin = szi(4f) })
         }
-        addView(card, LayoutParams(dp.dpi(265f).coerceAtMost((dp.widthPx * 0.85f).toInt()), LayoutParams.WRAP_CONTENT))
+        addView(card, LayoutParams(szi(265f).coerceAtMost((dp.widthPx * 0.85f).toInt()), LayoutParams.WRAP_CONTENT))
     }
+
+    /** Rows sit straight on the bubble now (no inner block), so a section only groups and pads them. */
+    /** dp scaled by [SIZE]: the whole menu (text, icons, spacing, shape) is sized through these. */
+    private fun sz(v: Float) = dp.dp(v * SIZE)
+    private fun szi(v: Float) = dp.dpi(v * SIZE)
 
     private fun section() = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dp.dp(16f); setColor(childColor) }
-        setPadding(0, dp.dpi(2f), 0, dp.dpi(2f))
+        setPadding(0, szi(2f), 0, szi(2f))
+    }
+
+    /** A hairline between title, shortcuts and actions, inset from the bubble's round sides. */
+    private fun divider() = View(context).apply { setBackgroundColor(lineColor) }
+
+    private fun dividerParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxOf(1, szi(0.7f))).apply {
+        leftMargin = szi(18f); rightMargin = szi(18f); bottomMargin = szi(2f)
     }
 
     private fun sectionParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-        leftMargin = dp.dpi(4f); rightMargin = dp.dpi(4f); bottomMargin = dp.dpi(4f)
+        leftMargin = szi(4f); rightMargin = szi(4f); bottomMargin = szi(4f)
     }
 
-    private fun recoilBackground() = android.graphics.drawable.RippleDrawable(
-        android.content.res.ColorStateList.valueOf(if (night) 0x33FFFFFF else 0x1A000000), null,
-        GradientDrawable().apply { cornerRadius = dp.dp(12f); setColor(0xFFFFFFFF.toInt()) })
+    /** Press / glide highlight: a soft pill ([radius]) inset by [insetH]×[insetV] inside the row. */
+    private fun recoilBackground(radius: Float, insetH: Int, insetV: Int) = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(pressColor), null,
+        android.graphics.drawable.InsetDrawable(GradientDrawable().apply { cornerRadius = radius; setColor(0xFFFFFFFF.toInt()) },
+            insetH, insetV, insetH, insetV))
 
     // ---- glide: long-press an icon, slide onto a row, let go ----
 
@@ -267,11 +292,10 @@ class QuickOptionPopup(
         val cardLp = card.layoutParams as LayoutParams
         content.measure(MeasureSpec.makeMeasureSpec(cardLp.width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         val w = cardLp.width
-        val h = content.measuredHeight
-        cardLp.height = h
-        card.layoutParams = cardLp
+        val body = content.measuredHeight
+        var h = body + tailH                                                     // body + tail
         val margin = dp.widthPx * (if (fromHotseat) 0.018f else 0.036f)           // quick_option_horizontal_minimum_margin
-        val gap = dp.dp(4f)                                                      // quick_option_gap_between_popup_and_icon_dp
+        val gap = sz(2f)                                                      // tail tip to icon
         val topMin = dp.dp(38f) + dp.insets.top                                  // quick_option_top_minimum_margin
         var y = anchor.top - gap - h
         val above = y >= topMin
@@ -285,6 +309,7 @@ class QuickOptionPopup(
                 val bottomMax = dp.heightPx - ime - gap
                 if (y + h > bottomMax) {
                     squeezed = true
+                    h = body.toFloat()                                           // no tail: it may cover the icon
                     val roomAbove = anchor.top - gap - topMin
                     val roomBelow = bottomMax - (anchor.bottom + gap)
                     y = if (roomAbove >= roomBelow) topMin else (bottomMax - h).coerceAtLeast(topMin)
@@ -292,14 +317,21 @@ class QuickOptionPopup(
             }
         }
         val x = (anchor.exactCenterX() - w / 2f).coerceIn(margin, dp.widthPx - margin - w)
+        cardLp.height = h.toInt()
+        card.layoutParams = cardLp
+        val tailDir = when { squeezed -> 0; above -> 1; else -> -1 }
+        (content.layoutParams as LayoutParams).topMargin = if (tailDir < 0) tailH.toInt() else 0
+        (sheen.layoutParams as LayoutParams).height = (h * 0.45f).toInt()
+        val tailX = (anchor.exactCenterX() - x).coerceIn(sz(32f) + tailW / 2f, w - sz(32f) - tailW / 2f)
+        card.setTail(tailDir, tailX, tailH, tailW)
         card.x = x; card.y = y
         backdrop?.invoke(Rect(x.toInt(), y.toInt(), (x + w).toInt(), (y + h).toInt())) {
             if (isDismissing) return@invoke
             backdropView.set(it, dp.dp(24f) * it.width / w.toFloat())
-            (card.background as GradientDrawable).setColor(blurTint)
+            card.fill = blurTint
             backdropView.tint = blurTint
         }
-        card.pivotX = (anchor.exactCenterX() - x).coerceIn(0f, w.toFloat())
+        card.pivotX = if (squeezed) (anchor.exactCenterX() - x).coerceIn(0f, w.toFloat()) else tailX   // grows out of the tail's tip
         card.pivotY = when { squeezed -> (anchor.exactCenterY() - y).coerceIn(0f, h.toFloat()); above -> h.toFloat(); else -> 0f }
         card.alpha = 0f; card.scaleX = 0.8f; card.scaleY = 0.8f
         shown = true
@@ -342,9 +374,92 @@ class QuickOptionPopup(
     }
 
     companion object {
+        /** 0.294: the user picked 105 % of the 0.293 bubble (size picker mockup), with 44dp shortcut rows. */
+        const val SIZE = 1.05f
         const val ZONE_OUT = 0
         const val ZONE_PATH = 1
         const val ZONE_CARD = 2
+    }
+
+    /**
+     * The bubble: a rounded body plus a tail at [setTail]'s x pointing down (dir 1, card above the icon) or up (-1).
+     * Children draw into a layer that is then cut to the shape (anti-aliased, unlike a path clip), with a fine
+     * rim on the inside of the edge; the shape is also the outline, so the shadow follows the tail.
+     */
+    private class BubbleFrame(context: Context, private val radius: Float) : FrameLayout(context) {
+        var fill = 0; set(v) { field = v; invalidate() }
+        var rim = 0
+        var rimWidth = 0f
+        private var tailDir = 0
+        private var tailX = 0f
+        private var tailH = 0f
+        private var tailW = 0f
+        private val shape = android.graphics.Path()
+        private val outside = android.graphics.Path()
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val cut = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+        }
+
+        init {
+            setWillNotDraw(false)
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    if (!shape.isEmpty) outline.setPath(shape)
+                }
+            }
+        }
+
+        fun setTail(dir: Int, x: Float, h: Float, w: Float) {
+            tailDir = dir; tailX = x; tailH = h; tailW = w
+            rebuild()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); rebuild() }
+
+        private fun rebuild() {
+            shape.reset()
+            val w = width.toFloat(); val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val top = if (tailDir < 0) tailH else 0f
+            val bottom = if (tailDir > 0) h - tailH else h
+            shape.addRoundRect(0f, top, w, bottom, radius, radius, android.graphics.Path.Direction.CW)
+            if (tailDir != 0) {
+                // leaves the body's edge level (so it blends in), then curves to a rounded tip
+                val edge = if (tailDir > 0) bottom else top
+                val tip = if (tailDir > 0) h else 0f
+                val inside = edge - tailDir * radius * 0.5f
+                val hw = tailW / 2f
+                val t = android.graphics.Path()
+                t.moveTo(tailX - hw, inside)
+                t.lineTo(tailX - hw, edge)
+                t.cubicTo(tailX - hw * 0.45f, edge, tailX - hw * 0.2f, tip, tailX, tip)
+                t.cubicTo(tailX + hw * 0.2f, tip, tailX + hw * 0.45f, edge, tailX + hw, edge)
+                t.lineTo(tailX + hw, inside)
+                t.close()
+                shape.op(t, android.graphics.Path.Op.UNION)
+            }
+            outside.set(shape)
+            outside.fillType = android.graphics.Path.FillType.INVERSE_WINDING
+            invalidateOutline()
+            invalidate()
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            if (shape.isEmpty) { super.dispatchDraw(canvas); return }
+            val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+            fillPaint.color = fill
+            canvas.drawPath(shape, fillPaint)
+            super.dispatchDraw(canvas)
+            if (rimWidth > 0f) {
+                rimPaint.color = rim
+                rimPaint.strokeWidth = rimWidth * 2f                     // half of it is cut away with the outside
+                canvas.drawPath(shape, rimPaint)
+            }
+            canvas.drawPath(outside, cut)
+            canvas.restoreToCount(layer)
+        }
     }
 
     private class BitmapIconView(context: Context, private val bmp: Bitmap) : View(context) {
@@ -402,6 +517,15 @@ class GlyphView(context: Context, private val glyph: Int, color: Int) : View(con
                 // a bubble with a smaller one budding off it
                 canvas.drawCircle(cx - r * 0.18f, cy + r * 0.18f, r * 0.72f, p)
                 canvas.drawCircle(cx + r * 0.68f, cy - r * 0.68f, r * 0.26f, p)
+            }
+            QuickOption.WIDGETS -> {
+                // a 2×2 grid of rounded tiles
+                val g = r * 0.16f
+                val cr = s * 0.07f
+                canvas.drawRoundRect(cx - r, cy - r, cx - g, cy - g, cr, cr, p)
+                canvas.drawRoundRect(cx + g, cy - r, cx + r, cy - g, cr, cr, p)
+                canvas.drawRoundRect(cx - r, cy + g, cx - g, cy + r, cr, cr, p)
+                canvas.drawRoundRect(cx + g, cy + g, cx + r, cy + r, cr, cr, p)
             }
             QuickOption.INFO -> {
                 val rr = s * 0.3f
