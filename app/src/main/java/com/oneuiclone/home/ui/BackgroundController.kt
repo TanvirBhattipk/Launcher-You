@@ -44,6 +44,22 @@ class BackgroundController(
     private var progress = 0f
     private var lastRadius = -1
 
+    /**
+     * Android 17 Pixel Launcher look for the Apps screen: a lighter blur with the wallpaper still readable through it,
+     * under a translucent Dynamic Color surface, instead of One UI's heavy blur + tone curve + dim.
+     */
+    var pixelDrawer = true
+        set(v) { if (field != v) { field = v; apply() } }
+
+    private fun glass(k: Kind) = pixelDrawer && k == Kind.APPS
+    private fun blurOf(k: Kind) = if (glass(k)) GLASS_BLUR else k.blurFactor
+    private fun dimOf(k: Kind) = if (glass(k)) 0f else k.dim
+    private fun curveOf(k: Kind) = if (glass(k)) 0f else k.blurFactor.coerceAtMost(1f)
+    private fun tintOf(k: Kind) = if (glass(k)) GLASS_TINT else 0f
+
+    /** The system's darkest neutral (Material You), so the glass takes the wallpaper's palette. */
+    private val glassColor: Int = (try { activity.getColor(android.R.color.system_neutral1_900) } catch (_: Exception) { 0x121316 }) and 0xFFFFFF
+
     fun attach() {
         wm.addCrossWindowBlurEnabledListener(listener)
         android.util.Log.i("OneUiHome", "cross-window blur enabled=" + wm.isCrossWindowBlurEnabled)
@@ -74,14 +90,17 @@ class BackgroundController(
     private fun apply() {
         val p = progress
         val q = 1f - p
-        val blur = p * kind.blurFactor + q * from.blurFactor
-        val dim = p * kind.dim + q * from.dim
+        val blur = p * blurOf(kind) + q * blurOf(from)
+        val dim = p * dimOf(kind) + q * dimOf(from)
+        val tint = p * tintOf(kind) + q * tintOf(from)
+        scrim.tintColor = glassColor
         if (wallpaper.available) {
             // launcher-drawn wallpaper: exact One UI pipeline (blur + colour curve), dim on top
             if (lastRadius != 0) { activity.window.setBackgroundBlurRadius(0); lastRadius = 0 }
             wallpaper.maxBlurRadiusPx = maxRadiusPx
             wallpaper.setBlur(blur)
             scrim.curveAlpha = 0f
+            scrim.tintAlpha = tint
             scrim.dimAlpha = dim * 0xA6 / 255f
             scrim.invalidate()
             return
@@ -92,20 +111,32 @@ class BackgroundController(
             lastRadius = radius
         }
         // tone curve only where One UI applies the wallpaper blur view
-        scrim.curveAlpha = (p * kind.blurFactor.coerceAtMost(1f) + q * from.blurFactor.coerceAtMost(1f)) * 0.256f
+        scrim.curveAlpha = (p * curveOf(kind) + q * curveOf(from)) * 0.256f
         val fallbackExtra = if (!blurEnabled) 0.2f else 0f
         val shown = p + (if (from != Kind.NONE) q else 0f)
+        // no window blur to frost the wallpaper: the glass gets more opaque so rows stay readable
+        scrim.tintAlpha = if (blurEnabled) tint else (tint * 1.3f).coerceAtMost(1f)
         scrim.dimAlpha = dim * 0xA6 / 255f + shown * fallbackExtra
         scrim.invalidate()
     }
+
+    private companion object {
+        /** Share of One UI's full blur radius the Pixel drawer uses. */
+        const val GLASS_BLUR = 0.6f
+        /** Opacity of the Dynamic Color surface over the blurred wallpaper. */
+        const val GLASS_TINT = 0.62f
+    }
 }
 
-/** Full-screen layer drawing the tone-curve grey and the dim. */
+/** Full-screen layer drawing the glass tint, the tone-curve grey and the dim. */
 class ScrimView(context: Context) : View(context) {
     var curveAlpha = 0f
     var dimAlpha = 0f
+    var tintAlpha = 0f
+    var tintColor = 0
 
     override fun onDraw(canvas: Canvas) {
+        if (tintAlpha > 0f) canvas.drawColor(((tintAlpha.coerceAtMost(1f) * 255).roundToInt() shl 24) or (tintColor and 0xFFFFFF))
         if (curveAlpha > 0f) canvas.drawColor(((curveAlpha * 255).roundToInt() shl 24) or 0xA5A5A5)
         if (dimAlpha > 0f) canvas.drawColor(((dimAlpha.coerceAtMost(1f) * 255).roundToInt() shl 24))
     }

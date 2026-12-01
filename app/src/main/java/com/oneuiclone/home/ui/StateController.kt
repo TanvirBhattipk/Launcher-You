@@ -164,6 +164,16 @@ class StateController(
         hiding.scaleX = sOut; hiding.scaleY = sOut
         hiding.alpha = 1f - exit
         hiding.translationY = if (toApps) -ty * f else ty * f
+        // Pixel sheet: the Apps screen slides up from the bottom edge (and back down) instead of scaling in and out
+        val travel = apps.height * SHEET_TRAVEL
+        apps.scaleX = 1f; apps.scaleY = 1f
+        if (toApps) {
+            apps.translationY = travel * (1f - f)
+            apps.alpha = (enter * 2.5f).coerceAtMost(1f)       // in quickly, so the sheet doesn't ghost in
+        } else {
+            apps.translationY = travel * f
+            apps.alpha = 1f - exit
+        }
         background.set(BackgroundController.Kind.APPS, if (toApps) f else 1f - f)
     }
 
@@ -182,6 +192,8 @@ class StateController(
     }
 
     companion object {
+        /** How far below its place the Apps sheet starts, as a share of its height. */
+        const val SHEET_TRAVEL = 0.3f
         const val LIFT_SCALE = 0.1f
         const val LIFT_BLUR_DP = 15f
     }

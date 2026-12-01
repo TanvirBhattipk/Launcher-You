@@ -60,7 +60,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     fun origin(left: Float, top: Float): AppsSearch.Origin {
         val i = dp.dp(1f)
         return AppsSearch.Origin(
-            RectF(left + i, top + i, left + dp.searchBarWidth - i, top + dp.searchBarHeight - i), fill.color, border.color, dp.dp(2f),
+            RectF(left + i, top + i, left + (if (width > 0) width else dp.searchBarWidth) - i, top + dp.searchBarHeight - i), fill.color, border.color, dp.dp(2f),
             dp.dp(16f) - i, dp.dp(24f), dp.dp(16f + 24f + 6f) - i, text.textSize,
         )
     }
