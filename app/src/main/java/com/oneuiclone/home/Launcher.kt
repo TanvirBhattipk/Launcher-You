@@ -208,7 +208,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     lateinit var indicator: PageIndicator; private set
     lateinit var hotseat: CellLayout; private set
     /** Apps screen: one alphabetical grid that scrolls vertically. */
-    lateinit var appsScroll: android.widget.ScrollView; private set
+    lateinit var appsScroll: com.oneuiclone.home.ui.SpringScrollView; private set
     private lateinit var appsGrid: CellLayout
     /** The Apps screen's A–Z rail (null when turned off in Settings). */
     private var letterRail: com.oneuiclone.home.ui.LetterRail? = null
@@ -528,6 +528,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         state.onStateChanged = { s ->
             applyTextMode()
             if (s == StateController.State.HOME) {
+                appsScroll.resetPull()
                 appsScroll.scrollTo(0, 0)
                 // Home was reached without the search closing first (a result dragged out, an app's return):
                 // the bar isn't part of either screen, so it goes at once
@@ -655,12 +656,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
 
         val listTop = insets.top
-        appsScroll = android.widget.ScrollView(activity).apply {
+        appsScroll = com.oneuiclone.home.ui.SpringScrollView(activity).apply {
             isVerticalScrollBarEnabled = false
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp.dpi(24f))
             clipToPadding = false
-            overScrollMode = View.OVER_SCROLL_NEVER
+            overScrollMode = View.OVER_SCROLL_NEVER   // SpringScrollView does the overscroll itself
             // no padding: fading edges are drawn inside it, so the gap above row 1 lives in the grid instead
             // appsLayer doesn't clip its children (ripple, transitions), so clip the list to its own box:
             // otherwise rows draw behind the search pill and past the fading edge
@@ -669,13 +670,22 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         appsGrid = CellLayout(activity, dp.appsCols, 1)
         appsScroll.addView(appsGrid, FrameLayout.LayoutParams(MATCH_PARENT, dp.appsGrid.height() / dp.appsRows))
         // the list ends just above the floating search pill
-        appsLayer.addView(appsScroll, FrameLayout.LayoutParams(MATCH_PARENT, dp.searchBarTop - dp.dpi(8f) - listTop).apply {
+        // Pixel (Android 17): the search bar sits at the top of the drawer and the list scrolls under it, to the bottom
+        val barMargin = dp.dpi(16f)
+        val barGap = dp.dpi(8f)
+        val barTop = listTop + dp.dpi(16f)
+        val listStart = barTop + dp.searchBarHeight + barGap
+        // the sheet itself: rounded top just under the status bar, behind the bar and the list
+        appsLayer.addView(com.oneuiclone.home.ui.SheetPanel(activity, dp), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
             topMargin = listTop
+        })
+        appsLayer.addView(appsScroll, FrameLayout.LayoutParams(MATCH_PARENT, dp.heightPx - listStart).apply {
+            topMargin = listStart
         })
         letterRail = if (!prefs.appsLetterRail) null else com.oneuiclone.home.ui.LetterRail(activity, dp).also { rail ->
             // the lower part of the list, where a thumb reaches; letters stack up from just above the search pill
-            val bottom = dp.searchBarTop - dp.dpi(14f)
-            val top = listTop + (dp.searchBarTop - listTop) * 0.3f
+            val bottom = (dp.heightPx - insets.bottom - dp.dpi(24f)).toFloat()
+            val top = listStart + (bottom - listStart) * 0.3f
             appsLayer.addView(rail, FrameLayout.LayoutParams(dp.dpi(150f), (bottom - top).toInt()).apply {
                 gravity = android.view.Gravity.END; topMargin = top.toInt()
             })
@@ -692,16 +702,15 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
         searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint))
         searchPill.setOnClickListener { openSearch() }
-        val gap = dp.dpi(8f)
-        val total = dp.searchBarWidth + gap + dp.searchBarHeight
-        appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.searchBarWidth, dp.searchBarHeight).apply {
-            leftMargin = (dp.widthPx - total) / 2
-            topMargin = dp.searchBarTop
+        val pillWidth = dp.widthPx - 2 * barMargin - barGap - dp.searchBarHeight
+        appsLayer.addView(searchPill, FrameLayout.LayoutParams(pillWidth, dp.searchBarHeight).apply {
+            leftMargin = barMargin
+            topMargin = barTop
         })
         moreButton = SearchPill(activity, dp, "", circle = true).apply { setOnClickListener { showAppsMenu(this) } }
         appsLayer.addView(moreButton, FrameLayout.LayoutParams(dp.searchBarHeight, dp.searchBarHeight).apply {
-            leftMargin = (dp.widthPx - total) / 2 + dp.searchBarWidth + gap
-            topMargin = dp.searchBarTop
+            leftMargin = barMargin + pillWidth + barGap
+            topMargin = barTop
         })
         bound = false
         if (repo?.apps?.isNotEmpty() == true) bindAll()
@@ -1671,9 +1680,10 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val rows = maxOf(1, (apps.size + dp.appsCols - 1) / dp.appsCols)
         appsGrid.removeAllViews()
         appsGrid.rows = rows
-        val topGap = dp.appsGrid.top - insets.top
-        appsGrid.setPadding(dp.appsGrid.left, topGap, dp.widthPx - dp.appsGrid.right, 0)
-        appsGrid.layoutParams = appsGrid.layoutParams.apply { height = topGap + rows * (dp.appsGrid.height() / dp.appsRows) }
+        val topGap = dp.dpi(8f)                                 // the list starts under the search bar now
+        val bottomGap = insets.bottom + dp.dpi(24f)             // the list runs to the screen's bottom edge
+        appsGrid.setPadding(dp.appsGrid.left, topGap, dp.widthPx - dp.appsGrid.right, bottomGap)
+        appsGrid.layoutParams = appsGrid.layoutParams.apply { height = topGap + rows * (dp.appsGrid.height() / dp.appsRows) + bottomGap }
         apps.forEachIndexed { i, app ->
             appsGrid.addCell(IconView(activity, dp).apply {
                 setAppsIcon(this, app)
