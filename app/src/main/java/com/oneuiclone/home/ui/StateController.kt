@@ -77,7 +77,7 @@ class StateController(
         animateTo(if (commit) 1f else 0f, duration, interp)
     }
 
-    fun goTo(target: State, duration: Long = if (target == State.APPS) 200L else 450L) {
+    fun goTo(target: State, duration: Long = if (target == State.APPS) 320L else 380L) {
         if (target == state && anim?.isRunning != true && !dragging) return
         if (anim?.isRunning == true && (target == State.APPS) == toApps) return
         if (anim?.isRunning == true) {
@@ -149,32 +149,20 @@ class StateController(
     private fun apply(progress: Float) {
         f = progress
         if (liftHome) { applyLift(if (toApps) f else 1f - f); return }
-        val ty = transitionY()
-        val showing = if (toApps) apps else home
-        val hiding = if (toApps) home else apps
-        // showing screen (direction-aware, HomescreenViewModel / AppscreenViewModel)
-        val enter = Easing.ENTER.getInterpolation(f)
-        val sIn = 0.94f + 0.06f * enter
-        showing.scaleX = sIn; showing.scaleY = sIn
-        showing.alpha = enter
-        showing.translationY = if (toApps) ty * (1f - f) else -ty * (1f - f)
-        // hiding screen
-        val exit = Easing.EXIT.getInterpolation(f)
-        val sOut = 1f - 0.06f * exit
-        hiding.scaleX = sOut; hiding.scaleY = sOut
-        hiding.alpha = 1f - exit
-        hiding.translationY = if (toApps) -ty * f else ty * f
-        // Pixel sheet: the Apps screen slides up from the bottom edge (and back down) instead of scaling in and out
-        val travel = apps.height * SHEET_TRAVEL
-        apps.scaleX = 1f; apps.scaleY = 1f
-        if (toApps) {
-            apps.translationY = travel * (1f - f)
-            apps.alpha = (enter * 2.5f).coerceAtMost(1f)       // in quickly, so the sheet doesn't ghost in
-        } else {
-            apps.translationY = travel * f
-            apps.alpha = 1f - exit
-        }
-        background.set(BackgroundController.Kind.APPS, if (toApps) f else 1f - f)
+        // Pixel Launcher (Android 17): the Apps screen is a sheet that rides up from the bottom edge with all of its
+        // content, no fade and no scaling, while Home blurs and sinks behind it. [g]: 0 = Home, 1 = sheet fully open.
+        val g = if (toApps) f else 1f - f
+        apps.scaleX = 1f; apps.scaleY = 1f; apps.alpha = 1f
+        apps.translationY = apps.height * (1f - g)
+        // Home: blur comes in over the first 60 % of the way up, then it fades out once the sheet has mostly covered it
+        val blurE = (g / BLUR_DONE_AT).coerceAtMost(1f)
+        val sink = 1f - SINK_SCALE * g
+        home.scaleX = sink; home.scaleY = sink
+        home.translationY = 0f
+        home.alpha = 1f - ((g - FADE_FROM) / (FADE_TO - FADE_FROM)).coerceIn(0f, 1f)
+        val r = liftBlur * SHEET_BLUR_X * blurE
+        home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        background.set(BackgroundController.Kind.APPS, g)
     }
 
     /** Lift-Off at [g] (0 = Home, 1 = gone): most of the growth and blur early, the fade over 12–75%. */
@@ -192,8 +180,13 @@ class StateController(
     }
 
     companion object {
-        /** How far below its place the Apps sheet starts, as a share of its height. */
-        const val SHEET_TRAVEL = 0.3f
+        /** Home behind the Apps sheet: blur reaches full by this share of the way, fades out between the next two. */
+        const val BLUR_DONE_AT = 0.6f
+        const val FADE_FROM = 0.45f
+        const val FADE_TO = 0.85f
+        /** The sheet's blur on Home, in multiples of the Lift-Off blur, and how far Home sinks (share of its size). */
+        const val SHEET_BLUR_X = 1.6f
+        const val SINK_SCALE = 0.04f
         const val LIFT_SCALE = 0.1f
         const val LIFT_BLUR_DP = 15f
     }

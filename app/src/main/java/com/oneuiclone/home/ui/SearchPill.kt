@@ -3,6 +3,9 @@ package com.oneuiclone.home.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -10,8 +13,9 @@ import android.view.View
 import com.oneuiclone.home.device.DeviceProfile
 
 /**
- * One UI 8.5 floating apps-screen search bar: 244×52dp pill, 32dp radius, white-tinted glass,
- * 1dp border, 24dp magnifier, 16dp text start padding, 15sp hint (search_bar_* dimens). Dark glass in dark mode.
+ * The Apps screen's search bar. It wears the open search bar's frosted glass ([SearchColors.frostBare] fill, the
+ * faint 1dp stroke, the top-lit rim, white ink), so tapping it grows the same bar rather than swapping looks.
+ * 24dp magnifier, 16dp text start padding, 15sp hint (search_bar_* dimens).
  */
 class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false) : View(context) {
 
@@ -20,10 +24,12 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
         style = Paint.Style.STROKE
         strokeWidth = dp.dp(1f)
     }
-    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x00000000
-        setShadowLayer(dp.dp(8f), 0f, dp.dp(2f), 0x1F000000)
+    /** The open bar's rim, lit from above: a unit-tall gradient stretched to the pill in [onDraw]. */
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp.dp(1f)
     }
+    private val rimMatrix = Matrix()
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 15f * resources.displayMetrics.scaledDensity
         typeface = Fonts.ui(context, 400)
@@ -44,10 +50,12 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
 
     private fun applyColors() {
         val c = SearchColors.of(context)
-        fill.color = c.pill
-        border.color = c.stroke
-        text.color = c.hint
-        glyph.color = c.hint
+        fill.color = c.frostBare            // no wallpaper copy behind the Apps screen's bar: the "bare" frost, as in search
+        border.color = FROST_STROKE
+        text.color = FROST_HINT
+        glyph.color = FROST_HINT
+        rim.shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(c.frostStroke, 0x0DFFFFFF, 0x1AFFFFFF),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -68,10 +76,15 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     override fun onDraw(canvas: Canvas) {
         val inset = dp.dp(1f)
         rect.set(inset, inset, width - inset, height - inset)
-        val r = minOf(dp.searchBarRadius, rect.height() / 2f)
-        canvas.drawRoundRect(rect, r, r, shadow)
+        val r = rect.height() / 2f                              // a full pill, like the open bar
         canvas.drawRoundRect(rect, r, r, fill)
         canvas.drawRoundRect(rect, r, r, border)
+        val half = rim.strokeWidth / 2f
+        rect.inset(half, half)
+        rimMatrix.setScale(1f, rect.height()); rimMatrix.postTranslate(0f, rect.top)
+        rim.shader.setLocalMatrix(rimMatrix)
+        canvas.drawRoundRect(rect, r - half, r - half, rim)
+        rect.inset(-half, -half)
         if (circle) {
             // ⋮ more button (SupportFloatingMoreMenu)
             val cx = width / 2f; val cy = height / 2f
@@ -94,6 +107,9 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
         canvas.drawText(hint, gx + box + dp.dp(6f), baseline, text)
     }
 }
+
+private const val FROST_HINT = 0xD9FFFFFF.toInt()    // the open bar's hint and glyph ink
+private const val FROST_STROKE = 0x14FFFFFF          // its 1dp stroke
 
 /**
  * Search bar palette: light glass with grey ink by day, dark glass with light ink in dark mode. The open bar is

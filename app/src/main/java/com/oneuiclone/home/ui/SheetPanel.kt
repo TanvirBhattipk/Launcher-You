@@ -24,6 +24,8 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
         strokeWidth = dp.dp(1f)
         color = 0x2EFFFFFF
     }
+    /** The grab handle at the sheet's top centre, as in Pixel Launcher. */
+    private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FFFFFF.toInt() }
     private val path = Path()
     private val rect = RectF()
     private val radii = FloatArray(8)
@@ -39,5 +41,8 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
         path.addRoundRect(rect, radii, Path.Direction.CW)
         canvas.drawPath(path, fill)
         canvas.drawPath(path, edge)
+        val hw = dp.dp(32f); val hh = dp.dp(4f); val top = dp.dp(8f)
+        rect.set((width - hw) / 2f, top, (width + hw) / 2f, top + hh)
+        canvas.drawRoundRect(rect, hh / 2f, hh / 2f, handle)
     }
 }
