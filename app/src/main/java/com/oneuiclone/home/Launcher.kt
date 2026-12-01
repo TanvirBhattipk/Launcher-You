@@ -3909,6 +3909,9 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
     }
 
+    /** Finger travel for a whole open / close: the sheet's own height, so it follows the finger one to one. */
+    private fun sheetDragDistance() = appsLayer.height.toFloat().coerceAtLeast(dp.swipeProgressDistance)
+
     private fun startTracking(toApps: Boolean) {
         tracking = true
         trackToApps = toApps
@@ -3920,7 +3923,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> if (liftTracking) dragLift(ev.y) else if (tracking) {
                 val d = if (trackToApps) downY - ev.y else ev.y - downY
-                state.drag(d / dp.swipeProgressDistance)
+                state.drag(d / sheetDragDistance())
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (liftTracking) {
