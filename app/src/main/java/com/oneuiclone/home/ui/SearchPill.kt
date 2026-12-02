@@ -108,7 +108,7 @@ override fun onDraw(canvas: Canvas) {
     }
 }
 
-private const val FROST_HINT = 0xD9FFFFFF.toInt()    // the open bar's hint and glyph ink
+private const val FROST_HINT = 0x00FFFFFF.toInt()    // the open bar's hint and glyph ink
 private const val FROST_STROKE = 0x14FFFFFF          // its 1dp stroke
 
 /**
