@@ -121,9 +121,9 @@ class SearchColors private constructor(
     val stroke: Int, val hint: Int, val text: Int,
 ) {
     companion object {
-        private val DAY = SearchColors(0xD9FFFFFF.toInt(), 0x99FFFFFF.toInt(), 0x3DFFFFFF, 0x52FFFFFF, 0x59FFFFFF,
+        private val DAY = SearchColors(0x00FFFFFF.toInt(), 0x99FFFFFF.toInt(), 0x3DFFFFFF, 0x52FFFFFF, 0x59FFFFFF,
             0x33FFFFFF, 0xFF5C5C61.toInt(), 0xFF1C1C1E.toInt())
-        private val NIGHT = SearchColors(0xD92A2A2E.toInt(), 0x992A2A2E.toInt(), 0x6B1C1C1E, 0x8C1C1C1E.toInt(), 0x29FFFFFF,
+        private val NIGHT = SearchColors(0x002A2A2E.toInt(), 0x992A2A2E.toInt(), 0x6B1C1C1E, 0x8C1C1C1E.toInt(), 0x29FFFFFF,
             0x1FFFFFFF, 0xFFA9A9AE.toInt(), 0xFFFAFAFA.toInt())
 
         fun of(context: Context) = if ((context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
