@@ -417,7 +417,9 @@ class IconThemeActivity : OneUiPage() {
         card {
             slider("Icon size", prefs.iconScale, 85, 115, onLive = { liveScale = it; refreshDock() }) {
                 prefs.iconScale = it; liveScale = null; refreshAll()
+            slider("Label size", prefs.labelScale, 80, 130) { prefs.labelScale = it }
             }
+            
             // Home labels: On, Off, or While touching (off, with names fading in while a finger is on Home; 0.263)
             val labels = when { prefs.homeLabels -> 0; prefs.homeLabelsPeek -> 2; else -> 1 }
             segmented("App labels on Home screen", listOf("On", "Off", "While touching"), labels, listOf(
