@@ -65,6 +65,7 @@ import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sqrt
 import kotlin.math.roundToInt
+import android.graphics.Color
 
 /**
  * Apps-screen search (One UI 8.5 floating search bar → Finder-style results).
@@ -141,6 +142,8 @@ class AppsSearch(
     private val colors = SearchColors.of(context)
     private val glyph = MagnifierView(context, colors.hint)
     private val results = CellLayout(context, 4, 2)
+    /** Thin separator under the Recent row (only while nothing is typed). */
+    private val recentLine = View(context).apply { setBackgroundColor(Color.argb(45, 255, 255, 255)) }
     private val contactsBox = LinearLayout(context)
     /** Play Store app card (0.286): sits above web results and never steals Enter/highlight from web search. */
     private val playBox = LinearLayout(context)
@@ -473,6 +476,10 @@ class AppsSearch(
         content.clipChildren = false
         results.setPadding(dp.appsSidePadding, 0, dp.appsSidePadding, 0)
         content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
+        content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
+            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; topMargin = dp.dpi(SECTION_GAP_DP)
+        })
+        recentLine.visibility = GONE
         for (box in listOf(contactRowBox, answerBox, web, playBox, contactsBox)) {
             box.orientation = LinearLayout.VERTICAL
             box.clipChildren = false
@@ -619,7 +626,14 @@ class AppsSearch(
      */
     private fun render() {
         showApps(appsList)
-        val left = space() - results.layoutParams.height
+        val idle = field.text.isNullOrBlank()
+        // the Recent row sits where it does in the Apps screen (the drawer's row is 24 dp under the bar, the content starts 8 dp under it)
+        val rowTop = if (idle && appsList.isNotEmpty()) dp.dpi(RecentRow.GAP_ABOVE_DP + 2f) else 0
+        results.setPadding(dp.appsSidePadding, rowTop, dp.appsSidePadding, 0)
+        results.layoutParams = results.layoutParams.apply { height = if (appsList.isEmpty()) 0 else results.rows * dp.cellHeight + rowTop }
+        val line = idle && appsList.isNotEmpty()
+        recentLine.visibility = if (line) VISIBLE else GONE
+        val left = space() - results.layoutParams.height - (if (line) dp.dpi(SECTION_GAP_DP) + recentLine.layoutParams.height else 0)
         val gap = dp.dpi(SECTION_GAP_DP)
         val chipGap = dp.dpi(CHIP_GAP_DP)
         val invite = !sources.contactsAllowed && !searchPrefs.getBoolean(KEY_CONTACTS_DECLINED, false)
