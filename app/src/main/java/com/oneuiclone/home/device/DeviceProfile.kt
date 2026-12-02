@@ -65,6 +65,9 @@ class DeviceProfile(
     val searchBarRadius = dp(32f)                                   // search_bar_bg_radius
     val searchBarBottomMargin = (heightPx * 0.022f).roundToInt() + insets.bottom
     val searchBarTop = heightPx - searchBarBottomMargin - searchBarHeight
+    /** The Apps screen's and the search screen's bars: as wide as the icon grid, same height ([searchBarHeight]). */
+    val appsBarLeft = appsSidePadding
+    val appsBarWidth = widthPx - 2 * appsSidePadding
     val appsIndicatorHeight = (heightPx * 0.044f).roundToInt()     // apps_page_indicator_height_ratio
     val appsGrid = Rect(
         appsSidePadding,
