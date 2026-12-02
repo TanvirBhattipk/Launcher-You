@@ -17,6 +17,8 @@ class DeviceProfile(
     val appsCols: Int = 4,
     val appsRows: Int = 6,
     val iconScale: Float = 1f,
+    /** Extra space (dp) above the Apps screen's first icon row. */
+    val appsTopPadDp: Float = 0f,
 ) {
     fun dp(v: Float) = v * density
     fun dpi(v: Float) = (v * density).roundToInt()
@@ -64,16 +66,36 @@ class DeviceProfile(
     val searchBarHeight = dpi(52f)                                  // search_bar_wrapper_height
     val searchBarRadius = dp(32f)                                   // search_bar_bg_radius
     val searchBarBottomMargin = (heightPx * 0.022f).roundToInt() + insets.bottom
-    val searchBarTop = heightPx - searchBarBottomMargin - searchBarHeight
-    /** The Apps screen's and the search screen's bars: as wide as the icon grid, same height ([searchBarHeight]). */
-    val appsBarLeft = appsSidePadding
-    val appsBarWidth = widthPx - 2 * appsSidePadding
+    /** The Apps search bar sits at the top, a little way under the status bar. */
+    val searchBarTop: Int get() = appsBarTop
+    // The App drawer is a bottom sheet (Pixel style): rounded top corners, a drag handle, the suggested row, an
+    // "All apps" header and the grid. A search bar sits under the handle (appsBarTop); the same bar values are used by the search page.
+    /** Top edge of the sheet: flush under the status bar (raise the 0f, e.g. 4f, for a small gap). */
+    val sheetTop = insets.top + dpi(0f)
+    /** Radius of the sheet's two top corners. */
+    val sheetRadius = dp(36f)
+    val sheetHandleWidth = dp(32f)
+    val sheetHandleHeight = dp(4f)
+    /** Distance from the sheet's top edge to the middle of the drag handle. */
+    val sheetHandleCenterY = dp(17f)
+    /** Space (dp) above and below the drawer's search bar: handle → bar and bar → first row are the same. */
+    private val barGapDp = 16f
+    /** Top of the drawer's search bar: the gap under the drag handle. */
+    val appsBarTop = sheetTop + (sheetHandleCenterY + sheetHandleHeight / 2f + dp(barGapDp)).roundToInt()
+    /** The drawer's search bar spans from the outer edge of the first icon to the outer edge of the last one in a row. */
+    val appsBarSide = appsSidePadding + (((widthPx - 2 * appsSidePadding) / appsCols - iconSizePx) / 2f).roundToInt()
+    val appsBarWidth = widthPx - 2 * appsBarSide
+    /** Where the apps list starts (and clips): the same gap under the search bar (the grid adds its own 6dp below this). */
+    val appsListTop = appsBarTop + searchBarHeight + dpi(barGapDp - 6f)
     val appsIndicatorHeight = (heightPx * 0.044f).roundToInt()     // apps_page_indicator_height_ratio
+    private val appsGridTop = appsListTop + dpi(6f) + dpi(appsTopPadDp)
+    // rows apps rows fill the sheet and part of one more peeks in at the bottom, so it is clear the list scrolls
+    private val appsGridHeight = ((heightPx - appsGridTop - insets.bottom - dpi(8f)) * appsRows / (appsRows + 1f)).roundToInt()
     val appsGrid = Rect(
         appsSidePadding,
-        (heightPx * 0.088f).roundToInt(),
+        appsGridTop,
         widthPx - appsSidePadding,
-        searchBarTop - appsIndicatorHeight - (heightPx * 0.012f).roundToInt(),
+        appsGridTop + appsGridHeight,
     )
     val appsIndicatorRect = Rect(0, appsGrid.bottom, widthPx, appsGrid.bottom + appsIndicatorHeight)
 
