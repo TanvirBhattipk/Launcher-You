@@ -671,16 +671,17 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
         appsGrid = CellLayout(activity, dp.appsCols, 1)
         val cellH = dp.appsGrid.height() / dp.appsRows
-        val belowRow = dp.dpi(com.oneuiclone.home.ui.RecentRow.GAP_BELOW_DP)
+        val rr = com.oneuiclone.home.ui.RecentRow
+        val aboveRow = dp.dpi(rr.GAP_ABOVE_DP)
+        val belowRow = dp.dpi(rr.GAP_BELOW_DP)
         recentGrid = CellLayout(activity, dp.appsCols, 1).apply {
-            setPadding(dp.appsGrid.left, 0, dp.widthPx - dp.appsGrid.right, belowRow)
+            setPadding(dp.appsGrid.left, aboveRow, dp.widthPx - dp.appsGrid.right, belowRow)
         }
         val appsContent = android.widget.LinearLayout(activity).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             clipChildren = false
-            addView(com.oneuiclone.home.ui.RecentRow.title(activity, dp),
-                android.widget.LinearLayout.LayoutParams(MATCH_PARENT, dp.dpi(com.oneuiclone.home.ui.RecentRow.TITLE_DP)))
-            addView(recentGrid, android.widget.LinearLayout.LayoutParams(MATCH_PARENT, cellH + belowRow))
+            addView(recentGrid, android.widget.LinearLayout.LayoutParams(MATCH_PARENT, cellH + aboveRow + belowRow))
+            addView(rr.allApps(activity), android.widget.LinearLayout.LayoutParams(MATCH_PARENT, dp.dpi(rr.ALL_APPS_DP)))
             addView(appsGrid, android.widget.LinearLayout.LayoutParams(MATCH_PARENT, cellH))
         }
         appsScroll.addView(appsContent, FrameLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
