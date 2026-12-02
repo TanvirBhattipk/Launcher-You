@@ -134,6 +134,8 @@ class AppsSearch(
         val ink: Int? = null,
         /** The pill isn't on screen: the bar stays where it rests and fades with the results instead of morphing. */
         val fade: Boolean = false,
+        /** How much of the Apps screen's dim ([FROST_DIM]) the pill's glass already has (0..1); the bar brings it to 1 as it opens. */
+        val dim: Float = 0f,
     )
 
     private val field = EditText(context)
@@ -1266,7 +1268,7 @@ class AppsSearch(
         pillBg.setStroke(dp.dpi(1f), argb.evaluate(g, o.stroke, 0x14FFFFFF) as Int)
         pillGlass = o.glass ?: glass
         glassAlpha = if (o.glass != null) 1f else g
-        frostDim = g
+        frostDim = lerp(o.dim, 1f, g)
         sheen = g
         val ink = argb.evaluate(g, o.ink ?: colors.hint, frostHint) as Int
         glyph.color = ink
@@ -1778,7 +1780,7 @@ class AppsSearch(
         /** The frosted bar's ink: white (as the Home pill and the results), or dark over frost brighter than this. */
         private const val FROST_DARK_INK_ABOVE = 0.30f
         /** The Apps screen's dim (#A6000000 at 25 %) laid over the frost's glass. */
-        private const val FROST_DIM = 0.16f
+        const val FROST_DIM = 0.16f
         private const val FROST_HINT = 0xD9FFFFFF.toInt()
         private const val FROST_TEXT = 0xFFFFFFFF.toInt()
         private const val FROST_HINT_DARK = 0xFF48484D.toInt()
