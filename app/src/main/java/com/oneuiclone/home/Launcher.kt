@@ -681,7 +681,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             orientation = android.widget.LinearLayout.VERTICAL
             clipChildren = false
             addView(recentGrid, android.widget.LinearLayout.LayoutParams(MATCH_PARENT, cellH + aboveRow + belowRow))
-            addView(rr.allApps(activity), android.widget.LinearLayout.LayoutParams(MATCH_PARENT, dp.dpi(rr.ALL_APPS_DP)))
+            addView(rr.allApps(activity), android.widget.LinearLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(appsGrid, android.widget.LinearLayout.LayoutParams(MATCH_PARENT, cellH))
         }
         appsScroll.addView(appsContent, FrameLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
