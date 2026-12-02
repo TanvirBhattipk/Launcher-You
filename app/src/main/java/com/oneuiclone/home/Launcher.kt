@@ -549,7 +549,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         prefsSnapshot = snapshot()
         val newDp = DeviceProfile(w, h, activity.resources.displayMetrics.density, insets,
             homeCols = prefs.homeCols, homeRows = prefs.homeRows, appsCols = prefs.appsCols, appsRows = prefs.appsRows,
-            iconScale = prefs.iconScale / 100f)
+            iconScale = prefs.iconScale / 100f, labelScale = prefs.labelScale / 100f)
         ripple = com.oneuiclone.home.ui.TouchRipple(newDp.samsungPxScale)
         val iconChanged = !::dp.isInitialized || dp.iconSizePx != newDp.iconSizePx
         dp = newDp
