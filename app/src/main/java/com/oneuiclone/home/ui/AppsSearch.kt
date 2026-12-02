@@ -297,8 +297,8 @@ class AppsSearch(
         val b = gl.bitmap ?: return 0f                            // no glass: the frost is over the apps screen's dimmed blur
         val s = gl.scale
         val top = barTop(kbTarget, dp.searchBarHeight.toFloat())
-        val x0 = (dp.appsBarLeft / s).toInt().coerceIn(0, b.width - 1)
-        val x1 = ((dp.appsBarLeft + dp.appsBarWidth) / s).toInt().coerceIn(x0 + 1, b.width)
+        val x0 = (dp.appsBarSide / s).toInt().coerceIn(0, b.width - 1)
+        val x1 = ((dp.appsBarSide + dp.appsBarWidth) / s).toInt().coerceIn(x0 + 1, b.width)
         val y0 = (top / s).toInt().coerceIn(0, b.height - 1)
         val y1 = ((top + dp.searchBarHeight) / s).toInt().coerceIn(y0 + 1, b.height)
         val tint = frostTint()
@@ -1210,7 +1210,7 @@ class AppsSearch(
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     /** Where the bar rests: at the top, exactly where the Apps screen's bar is (the keyboard no longer moves it). */
-    private val barRest get() = dp.insets.top + dp.dpi(16f)
+    private val barRest get() = dp.appsBarTop
 
     @Suppress("UNUSED_PARAMETER")
     private fun barTop(keyboard: Float, h: Float) = barRest.toFloat()
@@ -1222,7 +1222,7 @@ class AppsSearch(
         // Lift-Off: it reads as the bar early on (size and colour lead), while its height follows the finger
         val g = if (o.fade) 1f else if (isLifting) 1f - (1f - minOf(1f, f * 1.12f)).pow(2.2f) else f
         val h = lerp(r.height(), dp.searchBarHeight.toFloat(), g)
-        val margin = dp.appsBarLeft.toFloat()
+        val margin = dp.appsBarSide.toFloat()
         val w = lerp(r.width(), dp.appsBarWidth.toFloat(), g)
         val own = lerp(r.top, barTop(kb, dp.searchBarHeight.toFloat()), if (o.fade) 1f else if (riseDriven) rise else f)
         val top = own                                   // at the top: the keyboard never covers it

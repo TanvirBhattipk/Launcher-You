@@ -16,7 +16,7 @@ import com.oneuiclone.home.device.DeviceProfile
 class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context) {
 
     /** Top corner radius. */
-    var radiusPx = dp.dp(28f)
+    var radiusPx = dp.sheetRadius
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x14FFFFFF }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -41,7 +41,7 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
         path.addRoundRect(rect, radii, Path.Direction.CW)
         canvas.drawPath(path, fill)
         canvas.drawPath(path, edge)
-        val hw = dp.dp(32f); val hh = dp.dp(4f); val top = dp.dp(8f)
+        val hw = dp.sheetHandleWidth; val hh = dp.sheetHandleHeight; val top = dp.sheetHandleCenterY - hh / 2f
         rect.set((width - hw) / 2f, top, (width + hw) / 2f, top + hh)
         canvas.drawRoundRect(rect, hh / 2f, hh / 2f, handle)
     }

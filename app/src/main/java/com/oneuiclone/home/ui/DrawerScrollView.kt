@@ -1,0 +1,186 @@
+package com.oneuiclone.home.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.view.MotionEvent
+import android.view.animation.AnimationUtils
+import android.widget.ScrollView
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
+import com.oneuiclone.home.device.DeviceProfile
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * The Apps screen's list, with its own stretch overscroll (drawn here, not by the system's EdgeEffect, so a tap is
+ * never swallowed by a stretch that has only just settled): the list stretches when you pull past the bottom, and
+ * when a fling arrives at either end. There is no touch stretch at the top: a swipe down that starts with the list at
+ * its top drags the whole Apps screen closed under the finger (Launcher). The stretch scales the list away from the
+ * edge that is pulled, and springs back when the finger lets go.
+ */
+@SuppressLint("ViewConstructor")
+class DrawerScrollView(context: Context, private val dp: DeviceProfile) : ScrollView(context) {
+
+    private val maxStretch = 0.15f
+    private val reach = dp.dp(400f)                             // pull (px) at which most of the stretch has been reached
+    private val maxPull = dp.dp(220f)
+    private val topFlingPull = dp.dp(80f)                       // fixed top-fling stretch: bigger = stronger (try 50f to 110f)
+    private val topSheetShift = 0.20f                           // how much of the top bounce the icons dip (0 = only they stretch)
+    private val stiffness = 200f
+    private val damping = 2f * 0.8f * sqrt(stiffness)
+
+    /** > 0: pulled down at the top (fling); < 0: pulled up at the bottom (px of finger travel). */
+    private var pull = 0f
+    private var vel = 0f
+    private var touching = false
+    private var running = false
+    private var last = 0L
+    private val tick = Runnable { step() }
+
+    /** Called on every stretch frame with the dip (px) of the icons and the stretch (0…maxStretch), so views sitting on the sheet (the search bar) move with it. */
+    var onStretch: ((dip: Float, stretch: Float) -> Unit)? = null
+    private var stretchReported = false
+
+    init {
+        overScrollMode = OVER_SCROLL_NEVER                      // the stretch is drawn below
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touching = true
+                landAnim?.cancel()                                       // a touch ends the landing lift at once
+                if (pull > 0f) { pull = 0f; vel = 0f; applyStretch() }   // a top bounce still springing: drop it so a swipe down closes cleanly
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; start() }   // let the stretch spring back
+        }
+        return super.onTouchEvent(ev)
+    }
+
+    override fun overScrollBy(
+        deltaX: Int, deltaY: Int, scrollX: Int, scrollY: Int, scrollRangeX: Int, scrollRangeY: Int,
+        maxOverScrollX: Int, maxOverScrollY: Int, isTouchEvent: Boolean,
+    ): Boolean {
+        if (isTouchEvent) {
+            // only the bottom stretches under the finger; at the top the list just stops
+            if (scrollY >= scrollRangeY && (deltaY > 0 || pull < 0f)) pull = min(0f, pull - deltaY)
+            pull = pull.coerceIn(-maxPull, 0f)
+            if (pull != 0f) { vel = 0f; applyStretch() }
+        } else {
+            // a fling arriving at the bottom stretches it
+            val over = scrollY + deltaY - scrollRangeY
+            if (over > 0 && scrollRangeY > 0) {
+                pull = (pull - over * 3.5f).coerceIn(-maxPull, 0f)
+                vel = 0f
+                applyStretch()
+                start()
+            }
+            // ... and one arriving at the top bounces too (a finger pulling down there still closes the drawer)
+            val overTop = scrollY + deltaY
+            if (overTop < 0 && scrollRangeY > 0 && pull == 0f) {
+                pull = topFlingPull                      // the same stretch for a small flick and a big one
+                vel = 0f
+                applyStretch()
+                start()
+            }
+        }
+        return super.overScrollBy(deltaX, deltaY, scrollX, scrollY, scrollRangeX, scrollRangeY, maxOverScrollX, maxOverScrollY, isTouchEvent)
+    }
+
+    private fun start() {
+        if (running || touching) return
+        running = true
+        last = AnimationUtils.currentAnimationTimeMillis()
+        postOnAnimation(tick)
+    }
+
+    private fun step() {
+        if (touching) { running = false; return }
+        val now = AnimationUtils.currentAnimationTimeMillis()
+        val dt = ((now - last).coerceIn(1L, 32L)) / 1000f
+        last = now
+        vel += (-stiffness * pull - damping * vel) * dt
+        pull += vel * dt
+        if (abs(pull) < 0.4f && abs(vel) < 10f) {
+            pull = 0f; vel = 0f; running = false
+            applyStretch()
+            return
+        }
+        applyStretch()
+        postOnAnimation(tick)
+    }
+
+    private fun applyStretch() {
+        val c = getChildAt(0) ?: return
+        if (pull == 0f) {
+            c.scaleY = 1f; c.translationY = 0f
+            if (stretchReported) { stretchReported = false; onStretch?.invoke(0f, 0f) }
+            return
+        }
+        val s = maxStretch * (1f - exp(-abs(pull) / reach))
+        c.pivotY = if (pull > 0f) scrollY.toFloat() else (scrollY + height).toFloat()
+        c.scaleY = 1f + s
+        val dip = if (pull > 0f) pull * topSheetShift else 0f
+        c.translationY = dip                  // only the icons dip; the sheet's background stays put
+        stretchReported = true
+        onStretch?.invoke(dip, if (pull > 0f) s else 0f)   // the search bar follows (see Launcher)
+    }
+
+    /** Drop any stretch at once (the list is leaving, or its content is being rebuilt). */
+    fun resetPull() {
+        landAnim?.cancel()
+        removeCallbacks(tick); running = false
+        pull = 0f; vel = 0f
+        applyStretch()
+    }
+
+    private var landAnim: SpringAnimation? = null
+
+    /** The drawer landed: the icons and the search bar are kicked up by the finger's release speed, then spring back. The sheet stays put. */
+    fun playLandStretch(releaseVelPxPerSec: Float) {
+        if (touching || pull != 0f) return
+        val c = getChildAt(0) ?: return
+        landAnim?.cancel()
+        val kick = releaseVelPxPerSec.coerceIn(dp.dp(LAND_MIN_KICK_DP), dp.dp(LAND_MAX_KICK_DP)) * LAND_VEL_GAIN
+        landAnim = SpringAnimation(FloatValueHolder(0f)).apply {
+            spring = SpringForce(0f).apply {
+                stiffness = LAND_STIFFNESS
+                dampingRatio = LAND_DAMPING
+            }
+            setStartVelocity(-kick)                          // negative = up
+            setMinimumVisibleChange(1f)
+            addUpdateListener { _, value, _ ->
+                val v = value.coerceAtMost(0f)               // only ever up, never dips below the resting place
+                c.translationY = v
+                stretchReported = true
+                onStretch?.invoke(v * LAND_BAR_RATIO, 0f)    // the search bar rises with the icons
+            }
+            addEndListener { _, _, _, _ ->
+                if (pull == 0f) {
+                    c.translationY = 0f
+                    if (stretchReported) { stretchReported = false; onStretch?.invoke(0f, 0f) }
+                }
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tick); running = false
+        landAnim?.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    private companion object {
+        const val LAND_BAR_RATIO = 1.1f     // the search bar rises this much more than the icons
+        const val LAND_STIFFNESS = 900f     // higher = faster stretch
+        const val LAND_DAMPING = 1f         // lower = more bounce, higher = settles quicker
+        const val LAND_VEL_GAIN = 1.56f     // how strongly the release speed becomes the stretch
+        const val LAND_MIN_KICK_DP = 300f   // the smallest kick (slow release or tap), in dp/s
+        const val LAND_MAX_KICK_DP = 900f   // the biggest kick (hard flick), in dp/s
+    }
+}

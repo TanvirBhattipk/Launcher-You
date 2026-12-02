@@ -40,6 +40,11 @@ class StateController(
     val isTransitioning get() = anim?.isRunning == true || dragging
     private var dragging = false
 
+    /** The drawer is nearly open (not for search crossfades): the list plays its landing lift, kicked by the swipe's speed (px/s). */
+    var onDrawerLanded: ((releaseVelPxPerSec: Float) -> Unit)? = null
+    private var landArmed = false
+    private var landVel = 0f
+
     /** The next transition is Lift-Off (set before [begin]; cleared when it settles). */
     var liftHome = false
     /** No blur on low-RAM (Go) phones: Home only grows and fades there. */
@@ -74,10 +79,12 @@ class StateController(
         val remaining = if (commit) 1f - f else f
         val duration = max(100L, ((1200f / max(2f, abs(velocity) * 0.5f)) * max(0.2f, remaining)).toLong())
         val interp = if (abs(velocity) > 10f) Easing.QUINT_OUT else Easing.CUBIC_OUT
+        landArmed = commit && toApps && !liftHome
+        landVel = if (landArmed) maxOf(velocity, 0f) * 1000f else 0f     // the finger's real speed, for the landing lift
         animateTo(if (commit) 1f else 0f, duration, interp)
     }
 
-    fun goTo(target: State, duration: Long = if (target == State.APPS) 320L else 380L) {
+    fun goTo(target: State, duration: Long = if (target == State.APPS) APPS_OPEN_MS else 380L) {
         if (target == state && anim?.isRunning != true && !dragging) return
         if (anim?.isRunning == true && (target == State.APPS) == toApps) return
         if (anim?.isRunning == true) {
@@ -88,6 +95,8 @@ class StateController(
         begin(target == State.APPS)
         dragging = false
         f = 0f
+        landArmed = target == State.APPS && duration == APPS_OPEN_MS && !liftHome   // a button / tap open, not a search crossfade
+        landVel = 0f
         animateTo(1f, duration, Easing.CUBIC_OUT)
     }
 
@@ -112,7 +121,11 @@ class StateController(
         anim = ValueAnimator.ofFloat(start, end).apply {
             this.duration = duration
             interpolator = interp
-            addUpdateListener { apply(it.animatedValue as Float) }
+            addUpdateListener {
+                val v = it.animatedValue as Float
+                apply(v)
+                if (landArmed && end >= 1f && v >= LAND_TRIGGER) { landArmed = false; onDrawerLanded?.invoke(landVel) }
+            }
             addListener(object : AnimatorListenerAdapter() {
                 var cancelled = false
                 override fun onAnimationCancel(animation: Animator) { cancelled = true }
@@ -180,6 +193,9 @@ class StateController(
     }
 
     companion object {
+        const val APPS_OPEN_MS = 320L
+        /** The landing lift starts when the sheet is this far open (0..1). */
+        const val LAND_TRIGGER = 0.97f
         /** Home behind the Apps sheet: blur reaches full by this share of the way, fades out between the next two. */
         const val BLUR_DONE_AT = 0.6f
         const val FADE_FROM = 0.45f
