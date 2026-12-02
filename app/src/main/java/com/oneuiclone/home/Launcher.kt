@@ -220,7 +220,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private lateinit var updatePill: HomeSearchButton
     /** It pops in only the first time it shows in this process. */
     private var updateAnnounced = false
-    private lateinit var moreButton: SearchPill
 
     val state = StateController(homeLayer, appsLayer, background) { dp.swipeTransitionY }
     val folders = com.oneuiclone.home.ui.FolderController(
@@ -671,7 +670,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         appsScroll.addView(appsGrid, FrameLayout.LayoutParams(MATCH_PARENT, dp.appsGrid.height() / dp.appsRows))
         // the list ends just above the floating search pill
         // Pixel (Android 17): the search bar sits at the top of the drawer and the list scrolls under it, to the bottom
-        val barMargin = dp.dpi(16f)
         val barGap = dp.dpi(8f)
         val barTop = listTop + dp.dpi(16f)
         val listStart = barTop + dp.searchBarHeight + barGap
@@ -702,14 +700,9 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
         searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint))
         searchPill.setOnClickListener { openSearch() }
-        val pillWidth = dp.widthPx - 2 * barMargin - barGap - dp.searchBarHeight
-        appsLayer.addView(searchPill, FrameLayout.LayoutParams(pillWidth, dp.searchBarHeight).apply {
-            leftMargin = barMargin
-            topMargin = barTop
-        })
-        moreButton = SearchPill(activity, dp, "", circle = true).apply { setOnClickListener { showAppsMenu(this) } }
-        appsLayer.addView(moreButton, FrameLayout.LayoutParams(dp.searchBarHeight, dp.searchBarHeight).apply {
-            leftMargin = barMargin + pillWidth + barGap
+        // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
+        appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.appsBarWidth, dp.searchBarHeight).apply {
+            leftMargin = dp.appsBarLeft
             topMargin = barTop
         })
         bound = false
@@ -3634,7 +3627,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         if (fromHome) {
             homeSearch.visibility = View.INVISIBLE
             appsScroll.animate().cancel(); appsScroll.alpha = 0f; appsScroll.translationY = 0f
-            moreButton.animate().cancel(); moreButton.alpha = 0f; moreButton.translationY = 0f
             s.requestApplyInsets()
             liftSpring?.cancel(); liftSpring = null
             searchLift = true; liftClosing = false
@@ -3645,7 +3637,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             if (!follow) springLift(1f)
             return
         } else {
-            moreButton.animate().alpha(0f).setDuration(150).start()
             appsScroll.animate().alpha(0f).setDuration(200).start()
         }
         s.requestApplyInsets()
@@ -3657,7 +3648,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     /** Apps screen as it is without search (after the bar went back Home over a hidden Apps screen). */
     private fun restoreAppsChrome() {
         appsScroll.animate().cancel(); appsScroll.alpha = 1f; appsScroll.translationY = 0f
-        moreButton.animate().cancel(); moreButton.alpha = 1f; moreButton.translationY = 0f
     }
 
     /** A result being dragged to Home still owns the touch stream, so its view stays attached until the drop. */
@@ -3820,7 +3810,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 state.goTo(StateController.State.HOME, com.oneuiclone.home.ui.AppsSearch.MORPH_MS)
         } else {
             appsScroll.animate().alpha(1f).setDuration(200).start()
-            moreButton.animate().alpha(1f).setDuration(150).start()
             s.close(drawerSearchOrigin(), lift)
         }
     }
@@ -3837,7 +3826,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         searchFromHome = false
         searchLift = false
         if (state.state != StateController.State.APPS) state.goTo(StateController.State.APPS, com.oneuiclone.home.ui.AppsSearch.MORPH_MS)
-        for (v in listOf(appsScroll, moreButton)) {
+        for (v in listOf<View>(appsScroll)) {
             v.animate().cancel()
             v.alpha = 0f
             v.translationY = dp.dp(com.oneuiclone.home.ui.AppsSearch.OPEN_RISE_DP)
