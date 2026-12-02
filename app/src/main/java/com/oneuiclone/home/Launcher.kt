@@ -210,6 +210,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     /** Apps screen: one alphabetical grid that scrolls vertically. */
     lateinit var appsScroll: com.oneuiclone.home.ui.DrawerScrollView; private set
     private lateinit var appsGrid: CellLayout
+    private lateinit var recentGrid: CellLayout
+    private val recentRow = com.oneuiclone.home.ui.RecentRow(activity)
     /** The Apps screen's A–Z rail (null when turned off in Settings). */
     private var letterRail: com.oneuiclone.home.ui.LetterRail? = null
     private var railHooked = false
@@ -668,7 +670,21 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.clipBounds = Rect(0, 0, v.width, v.height) }
         }
         appsGrid = CellLayout(activity, dp.appsCols, 1)
-        appsScroll.addView(appsGrid, FrameLayout.LayoutParams(MATCH_PARENT, dp.appsGrid.height() / dp.appsRows))
+        val cellH = dp.appsGrid.height() / dp.appsRows
+        val belowRow = dp.dpi(com.oneuiclone.home.ui.RecentRow.GAP_BELOW_DP)
+        recentGrid = CellLayout(activity, dp.appsCols, 1).apply {
+            setPadding(dp.appsGrid.left, 0, dp.widthPx - dp.appsGrid.right, belowRow)
+        }
+        val appsContent = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            clipChildren = false
+            addView(com.oneuiclone.home.ui.RecentRow.title(activity, dp),
+                android.widget.LinearLayout.LayoutParams(MATCH_PARENT, dp.dpi(com.oneuiclone.home.ui.RecentRow.TITLE_DP)))
+            addView(recentGrid, android.widget.LinearLayout.LayoutParams(MATCH_PARENT, cellH + belowRow))
+            addView(appsGrid, android.widget.LinearLayout.LayoutParams(MATCH_PARENT, cellH))
+        }
+        appsScroll.addView(appsContent, FrameLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        recentRow.onChanged = { bindRecent() }
         // the list ends just above the floating search pill
         // Pixel (Android 17): the search bar sits at the top of the drawer and the list scrolls under it, to the bottom
         val barTop = dp.appsBarTop                // under the sheet's handle (DeviceProfile)
@@ -1691,15 +1707,33 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             }, i % dp.appsCols, i / dp.appsCols)
         }
         letterRail?.letters = com.oneuiclone.home.ui.LetterRail.sections(apps.map { it.label })
+        bindRecent()
         updateBadges()
+    }
+
+    private fun bindRecent() {
+        val r = repo ?: return
+        if (!::recentGrid.isInitialized) return
+        recentGrid.removeAllViews()
+        recentRow.slots(r.apps, searchSources.snapshot.scores, model?.firstPageApps() ?: emptySet()).forEachIndexed { i, app ->
+            recentGrid.addCell(IconView(activity, dp).apply {
+                setAppsIcon(this, app)
+                label = app.label
+                contentDescription = app.label
+                appInfo = app
+                showLabel = prefs.appsLabels
+                setOnClickListener { launch(this, app) }
+                attachItem(this, null, app, true) { appsSiblings() }
+            }, i, 0)
+        }
     }
 
     /** Letter rail: scrolls the Apps list so the row with app [index] sits where the first row does at the top. */
     private fun scrollAppsTo(index: Int) {
         val row = appsGrid.getChildAt(index) ?: return
         val first = appsGrid.getChildAt(0) ?: return
-        val max = (appsGrid.height - appsScroll.height).coerceAtLeast(0)
-        appsScroll.smoothScrollTo(0, (row.top - first.top).coerceIn(0, max))
+        val max = ((appsGrid.parent as View).height - appsScroll.height).coerceAtLeast(0)
+        appsScroll.smoothScrollTo(0, (appsGrid.top + row.top - first.top).coerceIn(0, max))
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -2683,7 +2717,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         buttonClose = false
         dropAnim?.let { dropAnim = null; it.cancel() }   // settles Home before the close is armed below
         com.oneuiclone.home.widgets.SplitLaunch.homeStopped()   // a split's top app covers Home: the bottom one can go
-        searchSources.refresh()                        // Home is off screen: suggestions can change unseen
+        searchSources.refresh(done = { bindRecent() })
         quickOpen?.close(animate = false)
         if (pendingLaunch != null) AnimLog.log("stopped with a held launch: dropped")
         pendingLaunch = null
@@ -3600,6 +3634,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             configureIcon = { v, a -> setAppsIcon(v, a); v.appInfo = a; attachItem(v, null, a, true) { folderSiblings(v) } },
             sources = searchSources,
             firstPage = { model?.firstPageApps() ?: emptySet() },
+            recent = recentRow,
             glass = widgetGlass,
             onOpenIntent = { v, intent ->
                 closeSearch(toHome = false)
