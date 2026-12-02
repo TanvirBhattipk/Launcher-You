@@ -141,7 +141,6 @@ class AppsSearch(
     private val colors = SearchColors.of(context)
     private val glyph = MagnifierView(context, colors.hint)
     private val results = CellLayout(context, 4, 2)
-    private val recentTitle = RecentRow.title(context, dp)
     private val contactsBox = LinearLayout(context)
     /** Play Store app card (0.286): sits above web results and never steals Enter/highlight from web search. */
     private val playBox = LinearLayout(context)
@@ -473,7 +472,6 @@ class AppsSearch(
         content.gravity = Gravity.TOP
         content.clipChildren = false
         results.setPadding(dp.appsSidePadding, 0, dp.appsSidePadding, 0)
-        content.addView(recentTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp.dpi(RecentRow.TITLE_DP)))
         content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         for (box in listOf(contactRowBox, answerBox, web, playBox, contactsBox)) {
             box.orientation = LinearLayout.VERTICAL
@@ -620,8 +618,7 @@ class AppsSearch(
      * stretched over what's left.
      */
     private fun render() {
-        val idle = field.text.isNullOrBlank()
-        recentTitle.visibility = if (idle) VISIBLE else GONE
+        val left = space() - results.layoutParams.height
         showApps(appsList)
         val left = space() - results.layoutParams.height - (if (idle) dp.dpi(RecentRow.TITLE_DP) else 0)
         val gap = dp.dpi(SECTION_GAP_DP)
@@ -1522,11 +1519,8 @@ class AppsSearch(
         steerKeyboard(p)
     }
 
-    /** How far into focus the results are at lift [p]: from 10 % on, eased. */
-    private fun liftFocus(p: Float) = Easing.SINE_IN_OUT_80.getInterpolation(((p - 0.1f) / 0.9f).coerceIn(0f, 1f))
-
-    /** The results' opacity at lift [p] (a fading bar's too): fully in by 80 % focus. */
-    private fun liftFade(p: Float) = (liftFocus(p) / 0.8f).coerceAtMost(1f)
+    private fun liftFocus(p: Float) = 1f - (1f - p.coerceIn(0f, 1f)).pow(2.2f)
+    private fun liftFade(p: Float) = liftFocus(p)
 
     /** Lift-Off settled: [open] leaves search up (keyboard and all), otherwise it is gone and [onClose] runs. */
     fun endLift(open: Boolean) {
