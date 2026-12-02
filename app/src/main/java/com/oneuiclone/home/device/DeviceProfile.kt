@@ -17,6 +17,7 @@ class DeviceProfile(
     val appsCols: Int = 4,
     val appsRows: Int = 6,
     val iconScale: Float = 1f,
+    val labelScale: Float = 1f,
     /** Extra space (dp) above the Apps screen's first icon row. */
     val appsTopPadDp: Float = 0f,
 ) {
@@ -53,7 +54,7 @@ class DeviceProfile(
 
     /** 66 % of the cell width (= 15.25 % of the screen at 4 columns, matching One UI screenshots). */
     val iconSizePx = (cellWidth * 0.66f * iconScale).roundToInt().coerceAtMost((cellHeight * 0.62f).roundToInt()).let { if (it % 2 == 1) it + 1 else it }
-    val labelTextSizePx = dp(13f)
+    val labelTextSizePx = dp(13f) * labelScale
     val iconLabelGapPx = dp(5.5f)
 
     // ---- page indicator (page_indicator_dot_size_sw_ratio = slot width) ----
