@@ -297,8 +297,8 @@ class AppsSearch(
         val b = gl.bitmap ?: return 0f                            // no glass: the frost is over the apps screen's dimmed blur
         val s = gl.scale
         val top = barTop(kbTarget, dp.searchBarHeight.toFloat())
-        val x0 = (dp.dp(16f) / s).toInt().coerceIn(0, b.width - 1)
-        val x1 = ((dp.widthPx - dp.dp(16f)) / s).toInt().coerceIn(x0 + 1, b.width)
+        val x0 = (dp.appsBarLeft / s).toInt().coerceIn(0, b.width - 1)
+        val x1 = ((dp.appsBarLeft + dp.appsBarWidth) / s).toInt().coerceIn(x0 + 1, b.width)
         val y0 = (top / s).toInt().coerceIn(0, b.height - 1)
         val y1 = ((top + dp.searchBarHeight) / s).toInt().coerceIn(y0 + 1, b.height)
         val tint = frostTint()
@@ -459,27 +459,30 @@ class AppsSearch(
         }
         // always the open bar's width: sized to the shrinking pill, the hint would be cut ("Sear") near the end of
         // the morph; the pill clips it instead, and the scaled hint fits inside it at every step
-        pill.addView(field, LayoutParams(dp.widthPx - 2 * dp.dpi(16f), LayoutParams.MATCH_PARENT))
+        pill.addView(field, LayoutParams(dp.appsBarWidth, LayoutParams.MATCH_PARENT))
         pill.addView(glyph, LayoutParams(dp.dpi(24f), dp.dpi(24f), Gravity.START or Gravity.CENTER_VERTICAL).apply {
             leftMargin = dp.dpi(16f)
         })
         glyph.pivotX = 0f
         glyph.pivotY = dp.dpi(24f) / 2f
-        // bottom-up: apps resting on the bar, Google above them, contacts on top; fitted, never scrolled
+        // top-down under the bar: apps right below it, then the answer rows, Google, contacts last; fitted, never scrolled
         content.orientation = LinearLayout.VERTICAL
-        content.gravity = Gravity.BOTTOM
+        content.gravity = Gravity.TOP
         content.clipChildren = false
-        for (box in listOf(contactsBox, playBox, web, answerBox, contactRowBox)) {
+        results.setPadding(dp.appsSidePadding, 0, dp.appsSidePadding, 0)
+        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
+        for (box in listOf(contactRowBox, answerBox, web, playBox, contactsBox)) {
             box.orientation = LinearLayout.VERTICAL
             box.clipChildren = false
             content.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); bottomMargin = dp.dpi(SECTION_GAP_DP)
+                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); topMargin = dp.dpi(SECTION_GAP_DP)
             })
             box.visibility = GONE
         }
-        results.setPadding(dp.appsSidePadding, 0, dp.appsSidePadding, 0)
-        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
-        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { topMargin = dp.insets.top + dp.dpi(24f) })
+        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            topMargin = barRest + dp.searchBarHeight + dp.dpi(8f)
+            bottomMargin = dp.insets.bottom + dp.dpi(8f)
+        })
         addView(pill, LayoutParams(dp.searchBarWidth, dp.searchBarHeight))
 
         field.addTextChangedListener(object : TextWatcher {
@@ -1206,8 +1209,11 @@ class AppsSearch(
 
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
-    /** Top of a bar of height [h] resting 12dp above a keyboard [keyboard] px tall (or the navigation bar). */
-    private fun barTop(keyboard: Float, h: Float) = dp.heightPx - maxOf(keyboard, dp.insets.bottom.toFloat()) - dp.dp(12f) - h
+    /** Where the bar rests: at the top, exactly where the Apps screen's bar is (the keyboard no longer moves it). */
+    private val barRest get() = dp.insets.top + dp.dpi(16f)
+
+    @Suppress("UNUSED_PARAMETER")
+    private fun barTop(keyboard: Float, h: Float) = barRest.toFloat()
 
     private fun layoutPill() {
         if (!::origin.isInitialized) return
@@ -1216,11 +1222,10 @@ class AppsSearch(
         // Lift-Off: it reads as the bar early on (size and colour lead), while its height follows the finger
         val g = if (o.fade) 1f else if (isLifting) 1f - (1f - minOf(1f, f * 1.12f)).pow(2.2f) else f
         val h = lerp(r.height(), dp.searchBarHeight.toFloat(), g)
-        val margin = dp.dp(16f)
-        val w = lerp(r.width(), dp.widthPx - 2 * margin, g)
+        val margin = dp.appsBarLeft.toFloat()
+        val w = lerp(r.width(), dp.appsBarWidth.toFloat(), g)
         val own = lerp(r.top, barTop(kb, dp.searchBarHeight.toFloat()), if (o.fade) 1f else if (riseDriven) rise else f)
-        // whichever is higher: the bar's own motion, or the keyboard pushing it up (never behind the keyboard)
-        val top = if (ime > 0) minOf(own, barTop(ime.toFloat(), h)) else own
+        val top = own                                   // at the top: the keyboard never covers it
         val lp = pill.layoutParams
         if (lp.width != w.roundToInt() || lp.height != h.roundToInt()) {
             lp.width = w.roundToInt(); lp.height = h.roundToInt()
@@ -1264,11 +1269,12 @@ class AppsSearch(
         field.translationX = lerp(o.textStart, openTextStart, g) - openTextStart * ts
     }
 
-    /** Results end just above where the bar settles. */
+    /** Results run from under the bar to just above the keyboard (or the navigation bar). */
     private fun updateContentInset() {
         val lp = content.layoutParams as LayoutParams
-        val m = (dp.heightPx - barTop(kbTarget, dp.searchBarHeight.toFloat()) + dp.dp(8f)).roundToInt()
-        if (lp.bottomMargin != m) { lp.bottomMargin = m; content.layoutParams = lp }
+        val top = barRest + dp.searchBarHeight + dp.dpi(8f)
+        val bottom = (maxOf(kbTarget, dp.insets.bottom.toFloat()) + dp.dp(8f)).roundToInt()
+        if (lp.topMargin != top || lp.bottomMargin != bottom) { lp.topMargin = top; lp.bottomMargin = bottom; content.layoutParams = lp }
     }
 
     private fun rememberedKeyboard(): Float =
