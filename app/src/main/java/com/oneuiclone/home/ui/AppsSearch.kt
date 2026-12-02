@@ -618,9 +618,8 @@ class AppsSearch(
      * stretched over what's left.
      */
     private fun render() {
-        val left = space() - results.layoutParams.height
         showApps(appsList)
-        val left = space() - results.layoutParams.height - (if (idle) dp.dpi(RecentRow.TITLE_DP) else 0)
+        val left = space() - results.layoutParams.height
         val gap = dp.dpi(SECTION_GAP_DP)
         val chipGap = dp.dpi(CHIP_GAP_DP)
         val invite = !sources.contactsAllowed && !searchPrefs.getBoolean(KEY_CONTACTS_DECLINED, false)
