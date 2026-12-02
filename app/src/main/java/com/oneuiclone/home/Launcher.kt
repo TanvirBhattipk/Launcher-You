@@ -208,7 +208,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     lateinit var indicator: PageIndicator; private set
     lateinit var hotseat: CellLayout; private set
     /** Apps screen: one alphabetical grid that scrolls vertically. */
-    lateinit var appsScroll: com.oneuiclone.home.ui.SpringScrollView; private set
+    lateinit var appsScroll: com.oneuiclone.home.ui.DrawerScrollView; private set
     private lateinit var appsGrid: CellLayout
     /** The Apps screen's A–Z rail (null when turned off in Settings). */
     private var letterRail: com.oneuiclone.home.ui.LetterRail? = null
@@ -524,10 +524,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
         android.app.WallpaperManager.getInstance(activity).addOnColorsChangedListener(
             wallpaperColorsListener, android.os.Handler(android.os.Looper.getMainLooper()))
+        state.onDrawerLanded = { v -> if (::appsScroll.isInitialized) appsScroll.playLandStretch(v) }
         state.onStateChanged = { s ->
             applyTextMode()
             if (s == StateController.State.HOME) {
                 appsScroll.resetPull()
+                searchPill.translationY = 0f
                 appsScroll.scrollTo(0, 0)
                 // Home was reached without the search closing first (a result dragged out, an app's return):
                 // the bar isn't part of either screen, so it goes at once
@@ -654,13 +656,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             }
         }
 
-        val listTop = insets.top
-        appsScroll = com.oneuiclone.home.ui.SpringScrollView(activity).apply {
+        appsScroll = com.oneuiclone.home.ui.DrawerScrollView(activity, dp).apply {
             isVerticalScrollBarEnabled = false
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(dp.dpi(24f))
             clipToPadding = false
-            overScrollMode = View.OVER_SCROLL_NEVER   // SpringScrollView does the overscroll itself
+            overScrollMode = View.OVER_SCROLL_NEVER   // DrawerScrollView does the overscroll itself
             // no padding: fading edges are drawn inside it, so the gap above row 1 lives in the grid instead
             // appsLayer doesn't clip its children (ripple, transitions), so clip the list to its own box:
             // otherwise rows draw behind the search pill and past the fading edge
@@ -670,12 +671,11 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         appsScroll.addView(appsGrid, FrameLayout.LayoutParams(MATCH_PARENT, dp.appsGrid.height() / dp.appsRows))
         // the list ends just above the floating search pill
         // Pixel (Android 17): the search bar sits at the top of the drawer and the list scrolls under it, to the bottom
-        val barGap = dp.dpi(8f)
-        val barTop = listTop + dp.dpi(16f)
-        val listStart = barTop + dp.searchBarHeight + barGap
+        val barTop = dp.appsBarTop                // under the sheet's handle (DeviceProfile)
+        val listStart = dp.appsListTop
         // the sheet itself: rounded top just under the status bar, behind the bar and the list
         appsLayer.addView(com.oneuiclone.home.ui.SheetPanel(activity, dp), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
-            topMargin = listTop
+            topMargin = dp.sheetTop
         })
         appsLayer.addView(appsScroll, FrameLayout.LayoutParams(MATCH_PARENT, dp.heightPx - listStart).apply {
             topMargin = listStart
@@ -702,9 +702,11 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         searchPill.setOnClickListener { openSearch() }
         // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
         appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.appsBarWidth, dp.searchBarHeight).apply {
-            leftMargin = dp.appsBarLeft
+            leftMargin = dp.appsBarSide
             topMargin = barTop
         })
+        // the bar rides with the icons when the list stretches (top fling bounce, landing lift)
+        appsScroll.onStretch = { dip, _ -> searchPill.translationY = dip }
         bound = false
         if (repo?.apps?.isNotEmpty() == true) bindAll()
     }
@@ -1673,8 +1675,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val rows = maxOf(1, (apps.size + dp.appsCols - 1) / dp.appsCols)
         appsGrid.removeAllViews()
         appsGrid.rows = rows
-        val topGap = dp.dpi(8f)                                 // the list starts under the search bar now
-        val bottomGap = insets.bottom + dp.dpi(24f)             // the list runs to the screen's bottom edge
+        val topGap = dp.dpi(6f) + dp.dpi(dp.appsTopPadDp)       // the list starts under the search bar (DeviceProfile.appsListTop)
+        val bottomGap = insets.bottom + dp.dpi(8f)              // the list runs to the screen's bottom edge
         appsGrid.setPadding(dp.appsGrid.left, topGap, dp.widthPx - dp.appsGrid.right, bottomGap)
         appsGrid.layoutParams = appsGrid.layoutParams.apply { height = topGap + rows * (dp.appsGrid.height() / dp.appsRows) + bottomGap }
         apps.forEachIndexed { i, app ->
