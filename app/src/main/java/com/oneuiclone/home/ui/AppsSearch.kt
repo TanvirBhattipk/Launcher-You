@@ -1369,9 +1369,23 @@ class AppsSearch(
         opening = false
         // everything at once: a fade and a slide (up, or down after a swipe down), with the bar's morph
         content.alpha = 0f
-        content.translationY = dp.dp(OPEN_RISE_DP) * if (fromAbove) -1f else 1f
-        content.animate().alpha(1f).translationY(0f).setDuration(OPEN_MS).setInterpolator(Easing.IME)
-            .withEndAction { showCursor() }.start()
+        val rise0 = dp.dp(OPEN_RISE_DP) * if (fromAbove) -1f else 1f
+        if (from.fade) {
+            content.alpha = 0f
+            content.translationY = rise0
+            content.animate().alpha(1f).translationY(0f).setDuration(OPEN_MS).setInterpolator(Easing.IME)
+                .withEndAction { showCursor() }.start()
+        } else {
+            // from the Apps screen's bar: the Recent row and its line are already there, so they stay put; the rest comes in
+            val rest = listOf(contactRowBox, answerBox, web, playBox, contactsBox)
+            content.alpha = 1f; content.translationY = 0f
+            rest.forEachIndexed { i, v ->
+                v.animate().cancel(); v.alpha = 0f; v.translationY = rise0
+                val a = v.animate().alpha(1f).translationY(0f).setDuration(OPEN_MS).setInterpolator(Easing.IME)
+                if (i == rest.lastIndex) a.withEndAction { showCursor() }
+                a.start()
+            }
+        }
         animateTo(1f) { showCursor() }
         field.isCursorVisible = false
         field.requestFocus()
