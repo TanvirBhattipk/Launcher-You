@@ -48,15 +48,15 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
         applyColors()
     }
 
-    private fun applyColors() {
-        val c = SearchColors.of(context)
-        fill.color = c.frostBare            // no wallpaper copy behind the Apps screen's bar: the "bare" frost, as in search
-        border.color = FROST_STROKE
-        text.color = FROST_HINT
-        glyph.color = FROST_HINT
-        rim.shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(c.frostStroke, 0x0DFFFFFF, 0x1AFFFFFF),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-    }
+private fun applyColors() {
+    val c = SearchColors.of(context)
+    fill.color = c.frost                // same tint the open search bar uses over the blurred wallpaper
+    border.color = FROST_STROKE
+    text.color = FROST_HINT
+    glyph.color = FROST_HINT
+    rim.shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(c.frostStroke, 0x0DFFFFFF, 0x1AFFFFFF),
+        floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+}
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -65,17 +65,17 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     }
 
     /** The drawn pill (1dp inside the view) as the search bar's start / end state; [left]/[top] in root coordinates. */
-    fun origin(left: Float, top: Float): AppsSearch.Origin {
-        val i = dp.dp(1f)
-        return AppsSearch.Origin(
-            RectF(left + i, top + i, left + (if (width > 0) width else dp.searchBarWidth) - i, top + dp.searchBarHeight - i), fill.color, border.color, dp.dp(2f),
-            dp.dp(16f) - i, dp.dp(24f), dp.dp(16f + 24f + 6f) - i, text.textSize,
-        )
-    }
+fun origin(left: Float, top: Float): AppsSearch.Origin {
+    return AppsSearch.Origin(
+        RectF(left, top, left + (if (width > 0) width else dp.searchBarWidth), top + dp.searchBarHeight),
+        fill.color, border.color, 0f,
+        dp.dp(16f), dp.dp(24f), dp.dp(16f + 24f + 6f), text.textSize,
+    )
+}
 
-    override fun onDraw(canvas: Canvas) {
-        val inset = dp.dp(1f)
-        rect.set(inset, inset, width - inset, height - inset)
+override fun onDraw(canvas: Canvas) {
+    val inset = border.strokeWidth / 2f
+    rect.set(inset, inset, width - inset, height - inset)
         val r = rect.height() / 2f                              // a full pill, like the open bar
         canvas.drawRoundRect(rect, r, r, fill)
         canvas.drawRoundRect(rect, r, r, border)
