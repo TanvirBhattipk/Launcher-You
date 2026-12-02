@@ -100,6 +100,8 @@ class AppsSearch(
     private val sources: SearchSources,
     /** Apps already on Home page 1 (its icons, folders and the dock): left out of the most-used row. */
     private val firstPage: () -> Set<AppKey>,
+        /** The Recent row (shared with the Apps screen). */
+    private val recent: RecentRow,
     /** The blurred wallpaper the open bar is frosted with (fixed to the window); null for a plain translucent bar. */
     private val glass: WidgetGlass? = null,
     /** Contacts: the launcher starts [Intent] with its open animation. */
@@ -139,6 +141,7 @@ class AppsSearch(
     private val colors = SearchColors.of(context)
     private val glyph = MagnifierView(context, colors.hint)
     private val results = CellLayout(context, 4, 2)
+    private val recentTitle = RecentRow.title(context, dp)
     private val contactsBox = LinearLayout(context)
     /** Play Store app card (0.286): sits above web results and never steals Enter/highlight from web search. */
     private val playBox = LinearLayout(context)
@@ -470,6 +473,7 @@ class AppsSearch(
         content.gravity = Gravity.TOP
         content.clipChildren = false
         results.setPadding(dp.appsSidePadding, 0, dp.appsSidePadding, 0)
+        content.addView(recentTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp.dpi(RecentRow.TITLE_DP)))
         content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         for (box in listOf(contactRowBox, answerBox, web, playBox, contactsBox)) {
             box.orientation = LinearLayout.VERTICAL
@@ -581,13 +585,8 @@ class AppsSearch(
         main.post(r)
     }
 
-    /** The [MAX_APPS] most used apps that aren't on Home page 1 (topped up from the rest when there's little history). */
-    private fun mostUsed(): List<AppInfo> {
-        val skip = firstPage()
-        return index.map { it.item }.filter { it.key !in skip }
-            .sortedByDescending { scores[it.key] ?: 0.0 }.take(MAX_APPS)
-    }
-
+    /** Nothing typed: the Recent row (searched apps first, then suggestions). */
+    private fun mostUsed(): List<AppInfo> = recent.slots(apps(), scores, firstPage())
     /**
      * Apps for [query] ([SearchMatch.tier]: name start, word or initials, other name, anywhere, one typo). The app
      * picked most after typing exactly this goes first (it gets the "go" highlight); then by how well it matches, how
@@ -621,8 +620,10 @@ class AppsSearch(
      * stretched over what's left.
      */
     private fun render() {
+        val idle = field.text.isNullOrBlank()
+        recentTitle.visibility = if (idle) VISIBLE else GONE
         showApps(appsList)
-        val left = space() - results.layoutParams.height
+        val left = space() - results.layoutParams.height - (if (idle) dp.dpi(RecentRow.TITLE_DP) else 0)
         val gap = dp.dpi(SECTION_GAP_DP)
         val chipGap = dp.dpi(CHIP_GAP_DP)
         val invite = !sources.contactsAllowed && !searchPrefs.getBoolean(KEY_CONTACTS_DECLINED, false)
@@ -673,7 +674,12 @@ class AppsSearch(
             val v = IconView(context, dp).apply {
                 label = a.label; contentDescription = a.label
                 // what was typed when it was opened teaches the next search (before the launch clears the query)
-                setOnClickListener { sources.picked(normalize(field.text.toString()), a.key); onLaunch(this, a) }
+                setOnClickListener {
+                    val typed = normalize(field.text.toString())
+                    sources.picked(typed, a.key)
+                    if (typed.isNotEmpty()) recent.searched(a.key)
+                    onLaunch(this, a)
+                }
                 configureIcon(this, a)
             }
             results.addCell(v, i % 4, i / 4)
