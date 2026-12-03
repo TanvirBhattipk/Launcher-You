@@ -28,6 +28,11 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var homeLabels: Boolean get() = sp.getBoolean("home_labels", true); set(v) = sp.edit().putBoolean("home_labels", v).apply()
     /** The Apps screen's A–Z letter rail (0.262). */
     var appsLetterRail: Boolean get() = sp.getBoolean("apps_letter_rail", true); set(v) = sp.edit().putBoolean("apps_letter_rail", v).apply()
+    /** Home › Dock background: an iOS-style smooth-cornered frosted plate behind the dock icons. */
+    var dockPlate: Boolean get() = sp.getBoolean("dock_plate", false); set(v) = sp.edit().putBoolean("dock_plate", v).apply()
+    /** Layout › extra space (dp) above / below the Home icon grid. */
+    var homePadTop: Int get() = sp.getInt("home_pad_top", 0); set(v) = sp.edit().putInt("home_pad_top", v).apply()
+    var homePadBottom: Int get() = sp.getInt("home_pad_bottom", 0); set(v) = sp.edit().putInt("home_pad_bottom", v).apply()
     /** Home settles in when you unlock to it: wallpaper eases in, apps ripple in from the fingerprint sensor (0.262). */
     var unlockSettle: Boolean get() = sp.getBoolean("unlock_settle", true); set(v) = sp.edit().putBoolean("unlock_settle", v).apply()
     var appsLabels: Boolean get() = sp.getBoolean("apps_labels", true); set(v) = sp.edit().putBoolean("apps_labels", v).apply()
