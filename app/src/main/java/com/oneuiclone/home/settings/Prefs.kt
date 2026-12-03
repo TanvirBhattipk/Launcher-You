@@ -14,7 +14,9 @@ class Prefs(context: Context) {
         com.oneuiclone.home.ui.FolderIconView.style = folderIcons
         com.oneuiclone.home.ui.FolderIconView.popupFolders = popupFolders
         com.oneuiclone.home.icons.IconShape.keepSquircle = keepSquircle }
-
+ 
+        /** Layout › Strict grid: equal margins and gaps between Home icons. */
+    var iosGrid: Boolean get() = sp.getBoolean("ios_grid", false); set(v) = sp.edit().putBoolean("ios_grid", v).apply()
     var homeCols: Int get() = sp.getInt("home_cols", 4); set(v) = sp.edit().putInt("home_cols", v).apply()
     var homeRows: Int get() = sp.getInt("home_rows", 6); set(v) = sp.edit().putInt("home_rows", v).apply()
     var appsCols: Int get() = sp.getInt("apps_cols", 4); set(v) = sp.edit().putInt("apps_cols", v).apply()

@@ -174,6 +174,7 @@ class SettingsSectionActivity : OneUiPage() {
         card {
             toggle("Hide search bar and page indicators", "Remove the Search button and page dots from the Home screen.", prefs.hideSearchRow) { prefs.hideSearchRow = it }
             toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
+            toggle("Strict grid", "Equal margins and gaps between Home icons, like iOS.", prefs.iosGrid) { prefs.iosGrid = it }
             padRow("Top padding", "Space above the icon grid", prefs.homePadTop) { prefs.homePadTop = it }
             padRow("Bottom padding", "Space below the icon grid", prefs.homePadBottom) { prefs.homePadBottom = it }
             toggle("Add new apps to Home screen", null, prefs.addNewApps) { prefs.addNewApps = it }
