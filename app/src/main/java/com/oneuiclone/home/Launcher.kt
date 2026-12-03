@@ -691,7 +691,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val barTop = dp.appsBarTop                // under the sheet's handle (DeviceProfile)
         val listStart = dp.appsListTop
         // the sheet itself: rounded top just under the status bar, behind the bar and the list
-        appsLayer.addView(com.oneuiclone.home.ui.SheetPanel(activity, dp), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
+        val sheetPanel = com.oneuiclone.home.ui.SheetPanel(activity, dp)
+        appsLayer.addView(sheetPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
             topMargin = dp.sheetTop
         })
         appsLayer.addView(appsScroll, FrameLayout.LayoutParams(MATCH_PARENT, dp.heightPx - listStart).apply {
@@ -725,6 +726,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         // the top fling bounce is the Pixel launcher's: the list and the bar stretch together (DrawerScrollView drives both);
         // the landing lift still moves the bar through onStretch
         appsScroll.sheetViews = listOf(searchPill)
+        appsScroll.onTopStretch = { k -> sheetPanel.handleStretch = k }       // and the sheet's handle
         appsScroll.onStretch = { dip, _ -> searchPill.translationY = dip }
         bound = false
         if (repo?.apps?.isNotEmpty() == true) bindAll()
