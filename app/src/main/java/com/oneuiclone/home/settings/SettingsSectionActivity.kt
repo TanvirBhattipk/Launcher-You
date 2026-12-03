@@ -160,13 +160,22 @@ class SettingsSectionActivity : OneUiPage() {
             current?.let { register(title, it) }
         }
     }
+    private val padSteps = listOf(0, 8, 16, 24, 32, 40, 56)
 
+    /** A row whose pill shows [value] dp; tapping the row or the pill steps to the next value. */
+    private fun padRow(title: String, summary: String, value: Int, set: (Int) -> Unit) {
+        val next = { set(padSteps[(padSteps.indexOf(value).coerceAtLeast(0) + 1) % padSteps.size]); build() }
+        row(title, summary, sub, pill(if (value == 0) "None" else "$value dp", ghost = true) { next() }, { next() })
+    }
     private fun layoutPage() {
         gridTiles("Home screen grid", prefs.homeCols, prefs.homeRows) { (c, r) -> prefs.homeCols = c; prefs.homeRows = r }
         gridTiles("Apps screen grid", prefs.appsCols, prefs.appsRows) { (c, r) -> prefs.appsCols = c; prefs.appsRows = r }
         groupHeader("Home screen")
         card {
             toggle("Hide search bar and page indicators", "Remove the Search button and page dots from the Home screen.", prefs.hideSearchRow) { prefs.hideSearchRow = it }
+            toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
+            padRow("Top padding", "Space above the icon grid", prefs.homePadTop) { prefs.homePadTop = it }
+            padRow("Bottom padding", "Space below the icon grid", prefs.homePadBottom) { prefs.homePadBottom = it }
             toggle("Add new apps to Home screen", null, prefs.addNewApps) { prefs.addNewApps = it }
             toggle("Lock Home screen layout", "Prevent items on the Home screen from being removed or repositioned.", prefs.lockLayout) { prefs.lockLayout = it }
         }
