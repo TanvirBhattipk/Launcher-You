@@ -552,7 +552,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val newDp = DeviceProfile(w, h, activity.resources.displayMetrics.density, insets,
             homeCols = prefs.homeCols, homeRows = prefs.homeRows, appsCols = prefs.appsCols, appsRows = prefs.appsRows,
             iconScale = prefs.iconScale / 100f, labelScale = prefs.labelScale / 100f,
-            homePadTopDp = prefs.homePadTop.toFloat(), homePadBottomDp = prefs.homePadBottom.toFloat())
+            homePadTopDp = prefs.homePadTop.toFloat(), homePadBottomDp = prefs.homePadBottom.toFloat(), strictGrid = prefs.iosGrid)
         ripple = com.oneuiclone.home.ui.TouchRipple(newDp.samsungPxScale)
         val iconChanged = !::dp.isInitialized || dp.iconSizePx != newDp.iconSizePx
         dp = newDp
@@ -594,7 +594,20 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             if (iconChanged || themeChanged) r.invalidateIcons(dp.iconSizePx) else bindAll()
         }
     }
-
+        /**
+     * Strict grid: how far (px) the search pill and page dots sit below the middle of their row, so that
+     * (last icon row's bottom → pill top) equals (pill bottom → dock plate top).
+     */
+    private fun rowShift(pillH: Int): Int {
+        if (!prefs.iosGrid) return 0
+        val ext = if (prefs.dockPlate) dp.dpi(4f) else 0                      // how far the dock plate reaches above the dock
+        val labels = if (prefs.homeLabels) 2f * com.oneuiclone.home.ui.IconView.labelLift(activity, dp) else 0f
+        val block = dp.iconSizePx + labels                                    // an icon (and its label) in a Home cell
+        val m = (dp.cellHeight - block) / 2f                                  // space under the last row's label inside its cell
+        val room = (dp.indicatorRect.height() - pillH).toFloat()
+        val t = ((room - ext - m) / 2f).coerceIn(0f, room)                    // pill's offset from the top of its row
+        return Math.round(t - room / 2f)                                      // relative to centred
+    }
     private fun buildViews() {
         homeLayer.removeAllViews()
         appsLayer.removeAllViews()
@@ -627,6 +640,13 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         })
         indicator.leadingGapPx = dp.dp(6f)
         indicator.leadingPx = homeSearch.pillWidth.toFloat()
+                val shift = rowShift(homeSearch.pillHeight)
+        if (shift != 0) {
+            for (v in listOf<View>(indicator, homeSearch, updatePill)) {
+                (v.layoutParams as FrameLayout.LayoutParams).topMargin += shift
+                v.requestLayout()
+            }
+        }
         indicator.onLeadingMoved = { x -> homeSearch.translationX = x; placeUpdatePill() }
         // Hide search bar and page indicators: both stay laid out (search still takes its origin from the button), unseen
         searchRowHidden = prefs.hideSearchRow
@@ -635,7 +655,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         syncUpdatePill()
                 dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, widgetGlass).also { plate ->
             val r = dp.hotseatRect
-            val side = dp.dpi(8f)
+            val side = if (prefs.iosGrid) 0 else dp.dpi(8f)      // strict: the plate is as wide as the grid
             val l = maxOf(side, r.left - side)
             val rt = minOf(dp.widthPx - side, r.right + side)
             val t = r.top - dp.dpi(4f)
