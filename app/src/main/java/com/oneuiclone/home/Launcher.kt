@@ -215,6 +215,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     /** The Apps screen's A–Z rail (null when turned off in Settings). */
     private var letterRail: com.oneuiclone.home.ui.LetterRail? = null
     private var railHooked = false
+    private var dockPlate: com.oneuiclone.home.ui.DockPlate? = null
+    private var dockHooked = false
     lateinit var searchPill: SearchPill; private set
     /** One UI 9 Finder-style Search button left of the page dots. */
     lateinit var homeSearch: HomeSearchButton; private set
@@ -630,6 +632,34 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         if (searchRowHidden) { indicator.visibility = View.INVISIBLE; homeSearch.visibility = View.INVISIBLE }
         AppUpdate.onChanged = { syncUpdatePill() }
         syncUpdatePill()
+                dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, widgetGlass).also { plate ->
+            val r = dp.hotseatRect
+            val side = dp.dpi(8f)
+            val l = maxOf(side, r.left - side)
+            val rt = minOf(dp.widthPx - side, r.right + side)
+            val t = r.top - dp.dpi(4f)
+            val b = r.bottom + dp.dpi(4f)
+            homeLayer.addView(plate, FrameLayout.LayoutParams(rt - l, b - t).apply { leftMargin = l; topMargin = t })
+        }
+        // the plate follows the dock wherever the dock goes (edit mode, transitions, drag); hooked once, as views rebuild
+        if (!dockHooked) {
+            dockHooked = true
+            root.viewTreeObserver.addOnPreDrawListener {
+                val p = dockPlate
+                if (p != null && ::hotseat.isInitialized) {
+                    val h = hotseat
+                    if (p.alpha != h.alpha) p.alpha = h.alpha
+                    if (p.visibility != h.visibility) p.visibility = h.visibility
+                    if (p.translationX != h.translationX) p.translationX = h.translationX
+                    if (p.translationY != h.translationY) p.translationY = h.translationY
+                    if (p.scaleX != h.scaleX) p.scaleX = h.scaleX
+                    if (p.scaleY != h.scaleY) p.scaleY = h.scaleY
+                    p.pivotX = h.pivotX + (h.left - p.left)
+                    p.pivotY = h.pivotY + (h.top - p.top)
+                }
+                true
+            }
+        }
         hotseat = CellLayout(activity, 5, 1)
         homeLayer.addView(hotseat, FrameLayout.LayoutParams(dp.hotseatRect.width(), dp.hotseatRect.height()).apply {
             leftMargin = dp.hotseatRect.left
