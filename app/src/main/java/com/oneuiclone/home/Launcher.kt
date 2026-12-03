@@ -706,7 +706,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 gravity = android.view.Gravity.END; topMargin = top.toInt()
             })
         }
-        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint))
+        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = widgetGlass)
         searchPill.setOnClickListener { openSearch() }
         // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
         appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.appsBarWidth, dp.searchBarHeight).apply {
