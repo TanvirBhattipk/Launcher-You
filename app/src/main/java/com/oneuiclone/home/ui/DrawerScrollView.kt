@@ -65,7 +65,7 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
     private val thumbH = dp.dp(60f)
     /** Gap (px) between the track's end and the bottom of this view (the navigation bar's inset and a little more). */
     var trackBottomInset = dp.dp(28f)
-    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF366285.toInt() }
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD9FFFFFF.toInt() }
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1A000000 }
     private val bar = RectF()
 
