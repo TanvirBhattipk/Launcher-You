@@ -29,7 +29,7 @@ class DeviceProfile(
     fun dpi(v: Float) = (v * density).roundToInt()
 
     // ---- workspace (home) ----
-    val pageTopPadding = (heightPx * 0.057f).roundToInt()          // page_top_padding_height_ratio
+    val pageTopPadding = (heightPx * 0.062f).roundToInt()          // page_top_padding_height_ratio
     private val iconRatio = 0.66f * iconScale
     /** Strict grid: the cell width at which the edge-to-icon distance equals the gap between icons. */
     private val strictCell = widthPx / (homeCols + 1f - iconRatio)
@@ -38,7 +38,7 @@ class DeviceProfile(
      * page_bottom_padding_height_ratio, plus the navigation bar inset: Samsung's ratios are of the area above
      * its own gesture hint, so on a Pixel the dock would otherwise sit right on the gesture handle.
      */
-    val pageBottomPadding = (heightPx * 0.007f).roundToInt() + insets.bottom
+    val pageBottomPadding = (heightPx * 0.002f).roundToInt() + insets.bottom
     val pageSidePadding: Int = if (strictGrid) (strictCell * (1f - iconRatio) / 2f).roundToInt()
         else (widthPx * 0.018f).roundToInt()                       // page_left/right_padding_width_ratio
 
