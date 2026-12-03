@@ -3,6 +3,7 @@ package com.oneuiclone.home.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
+import android.view.View
 import android.view.animation.AnimationUtils
 import android.widget.ScrollView
 import androidx.dynamicanimation.animation.FloatValueHolder
@@ -43,6 +44,15 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
     /** Called on every stretch frame with the dip (px) of the icons and the stretch (0…maxStretch), so views sitting on the sheet (the search bar) move with it. */
     var onStretch: ((dip: Float, stretch: Float) -> Unit)? = null
     private var stretchReported = false
+
+    /**
+     * The handle and the search bar (views on the sheet above the list, sharing its parent). When this is set, the stretch of a
+     * fling arriving at the top is the Pixel launcher's (measured from its recording): the whole sheet scales together, up to
+     * [TOP_STRETCH] vertically, about the top of the parent, so the handle, the bar and the icons spread apart as one and
+     * everything springs back with the list. [onStretch] is not called for it. Empty (the default) keeps the old icons-only dip.
+     */
+    var sheetViews: List<View> = emptyList()
+    private var sheetMoved = false
 
     init {
         overScrollMode = OVER_SCROLL_NEVER                      // the stretch is drawn below
@@ -118,9 +128,26 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
         val c = getChildAt(0) ?: return
         if (pull == 0f) {
             c.scaleY = 1f; c.translationY = 0f
+            resetSheet()
             if (stretchReported) { stretchReported = false; onStretch?.invoke(0f, 0f) }
             return
         }
+        if (pull > 0f && sheetViews.isNotEmpty()) {
+            val k = TOP_STRETCH * (pull / topFlingPull)
+            // the list scales about the parent's top (in the child's own coordinates, which scroll with it)
+            c.pivotY = (scrollY - top).toFloat()
+            c.scaleY = 1f + k
+            c.translationY = 0f
+            // the handle and the bar: scaled about their own middle and moved by the same linear map, so it is one stretch
+            for (v in sheetViews) {
+                v.pivotY = v.height / 2f
+                v.scaleY = 1f + k
+                v.translationY = k * (v.top + v.height / 2f)
+            }
+            sheetMoved = true
+            return
+        }
+        resetSheet()
         val s = maxStretch * (1f - exp(-abs(pull) / reach))
         c.pivotY = if (pull > 0f) scrollY.toFloat() else (scrollY + height).toFloat()
         c.scaleY = 1f + s
@@ -128,6 +155,12 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
         c.translationY = dip                  // only the icons dip; the sheet's background stays put
         stretchReported = true
         onStretch?.invoke(dip, if (pull > 0f) s else 0f)   // the search bar follows (see Launcher)
+    }
+
+    private fun resetSheet() {
+        if (!sheetMoved) return
+        sheetMoved = false
+        for (v in sheetViews) { v.scaleY = 1f; v.translationY = 0f }
     }
 
     /** Drop any stretch at once (the list is leaving, or its content is being rebuilt). */
@@ -172,10 +205,12 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
     override fun onDetachedFromWindow() {
         removeCallbacks(tick); running = false
         landAnim?.cancel()
+        resetSheet()
         super.onDetachedFromWindow()
     }
 
     private companion object {
+        const val TOP_STRETCH = 0.05f       // the Pixel launcher's top stretch: ~5 % taller at its peak (try 0.04 to 0.07)
         const val LAND_BAR_RATIO = 1.1f     // the search bar rises this much more than the icons
         const val LAND_STIFFNESS = 900f     // higher = faster stretch
         const val LAND_DAMPING = 1f         // lower = more bounce, higher = settles quicker
