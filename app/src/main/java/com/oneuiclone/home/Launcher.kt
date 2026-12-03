@@ -722,7 +722,9 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             leftMargin = dp.appsBarSide
             topMargin = barTop
         })
-        // the bar rides with the icons when the list stretches (top fling bounce, landing lift)
+        // the top fling bounce is the Pixel launcher's: the list and the bar stretch together (DrawerScrollView drives both);
+        // the landing lift still moves the bar through onStretch
+        appsScroll.sheetViews = listOf(searchPill)
         appsScroll.onStretch = { dip, _ -> searchPill.translationY = dip }
         bound = false
         if (repo?.apps?.isNotEmpty() == true) bindAll()
