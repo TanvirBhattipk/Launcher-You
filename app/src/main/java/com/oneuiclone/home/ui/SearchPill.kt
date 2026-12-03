@@ -10,14 +10,19 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
+import android.view.ViewTreeObserver
 import com.oneuiclone.home.device.DeviceProfile
+import kotlin.math.roundToInt
 
 /**
  * The Apps screen's search bar. It wears the open search bar's frosted glass ([SearchColors.frostBare] fill, the
  * faint 1dp stroke, the top-lit rim, white ink), so tapping it grows the same bar rather than swapping looks.
  * 24dp magnifier, 16dp text start padding, 15sp hint (search_bar_* dimens).
  */
-class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false) : View(context) {
+class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false,
+    /** The blurred wallpaper the open search bar is frosted with (the same one [AppsSearch] gets); null for a plain pill. */
+    private val glass: WidgetGlass? = null,
+) : View(context) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -42,6 +47,36 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     private val rect = RectF()
     private val path = Path()
 
+    // the open bar's frosted glass: the blurred wallpaper (fixed to the window) under the fill, then the Apps screen's dim
+    private val glassPaint = GlassPaint()
+    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() }
+    private val at = Matrix()
+    private val now = Matrix()
+    /** The glass is fixed to the window, so when the pill moves its layer has to be redrawn. */
+    private val moveWatch = ViewTreeObserver.OnPreDrawListener {
+        now.reset(); transformMatrixToGlobal(now)
+        if (now != at) invalidate()
+        true
+    }
+
+    /** The open bar's tint (AppsSearch's own rule): lighter over the glass, milkier without it. */
+    private fun frostTint(): Int {
+        val c = SearchColors.of(context)
+        return if (glass?.bitmap != null) c.frost else c.frostBare
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        glass?.views?.add(this)           // the glass redraws this view when it's rebuilt (a new wallpaper)
+        viewTreeObserver.addOnPreDrawListener(moveWatch)
+    }
+
+    override fun onDetachedFromWindow() {
+        glass?.views?.remove(this)
+        viewTreeObserver.removeOnPreDrawListener(moveWatch)
+        super.onDetachedFromWindow()
+    }
+
     init {
         isClickable = true
         setLayerType(LAYER_TYPE_HARDWARE, null)
@@ -50,7 +85,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
 
 private fun applyColors() {
     val c = SearchColors.of(context)
-    fill.color = c.frost                // same tint the open search bar uses over the blurred wallpaper
+    fill.color = frostTint()            // same tint the open search bar uses
     border.color = FROST_STROKE
     text.color = FROST_HINT
     glyph.color = FROST_HINT
@@ -66,10 +101,13 @@ private fun applyColors() {
 
     /** The drawn pill (1dp inside the view) as the search bar's start / end state; [left]/[top] in root coordinates. */
 fun origin(left: Float, top: Float): AppsSearch.Origin {
+    fill.color = frostTint()
     return AppsSearch.Origin(
         RectF(left, top, left + (if (width > 0) width else dp.searchBarWidth), top + dp.searchBarHeight),
         fill.color, border.color, 0f,
         dp.dp(16f), dp.dp(24f), dp.dp(16f + 24f + 6f), text.textSize,
+        glass = glass,                                   // carried into the bar as it grows, so nothing pops
+        dim = if (glass != null) 1f else 0f,             // the pill already wears the Apps screen's dim
     )
 }
 
@@ -77,6 +115,15 @@ override fun onDraw(canvas: Canvas) {
     val inset = border.strokeWidth / 2f
     rect.set(inset, inset, width - inset, height - inset)
         val r = rect.height() / 2f                              // a full pill, like the open bar
+        fill.color = frostTint()
+        at.reset(); transformMatrixToGlobal(at)
+        val g = glass
+        if (g != null && glassPaint.aim(g, at)) {
+            glassPaint.paint.alpha = 255
+            canvas.drawRoundRect(rect, r, r, glassPaint.paint)
+            dimPaint.alpha = (AppsSearch.FROST_DIM * 255).roundToInt()
+            canvas.drawRoundRect(rect, r, r, dimPaint)
+        }
         canvas.drawRoundRect(rect, r, r, fill)
         canvas.drawRoundRect(rect, r, r, border)
         val half = rim.strokeWidth / 2f
