@@ -522,7 +522,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             val r = Rect(sb.left, sb.top, sb.right, sb.bottom)
             if (r != insets) {
                 insets = r
-                if (root.width > 0) setupProfile(root.width, root.height)
+                if (root.width > 0) (root.width, root.height)
             }
             wi
         }
@@ -551,9 +551,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         prefsSnapshot = snapshot()
         val newDp = DeviceProfile(w, h, activity.resources.displayMetrics.density, insets,
             homeCols = prefs.homeCols, homeRows = prefs.homeRows, appsCols = prefs.appsCols, appsRows = prefs.appsRows,
-            iconScale = prefs.iconScale / 100f, labelScale = prefs.labelScale / 100f
             iconScale = prefs.iconScale / 100f, labelScale = prefs.labelScale / 100f,
-            homePadTopDp = prefs.homePadTop.toFloat(), homePadBottomDp = prefs.homePadBottom.toFloat()))
+            homePadTopDp = prefs.homePadTop.toFloat(), homePadBottomDp = prefs.homePadBottom.toFloat())
         ripple = com.oneuiclone.home.ui.TouchRipple(newDp.samsungPxScale)
         val iconChanged = !::dp.isInitialized || dp.iconSizePx != newDp.iconSizePx
         dp = newDp
