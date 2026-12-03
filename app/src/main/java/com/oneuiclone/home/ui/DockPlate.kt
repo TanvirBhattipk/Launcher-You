@@ -35,6 +35,8 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     private val rimPath = Path()
     private val at = Matrix()
     private val now = Matrix()
+        /** Corner radius in px; the Launcher sets it for the strict grid. */
+    var cornerPx = dp.dp(CORNER_DP)
     private val moveWatch = ViewTreeObserver.OnPreDrawListener {
         now.reset(); transformMatrixToGlobal(now)
         if (now != at) invalidate()
@@ -62,7 +64,7 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val radius = dp.dp(CORNER_DP)
+        val radius = cornerPx
         val s = border.strokeWidth
         squircle(body, s / 2f, s / 2f, w - s / 2f, h - s / 2f, radius)
         squircle(rimPath, s, s, w - s, h - s, radius - s / 2f)
