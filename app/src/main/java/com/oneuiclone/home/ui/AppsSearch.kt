@@ -144,7 +144,7 @@ class AppsSearch(
     private val colors = SearchColors.of(context)
     private val glyph = MagnifierView(context, colors.hint)
     private val results = CellLayout(context, dp.appsCols, 2)
-    /** The drawer's own cell height, so the Recent row's icons sit exactly where they do in the Apps screen. */
+    /** The drawer's own cell height, used only for the idle Recent row so its icons sit where they do in the Apps screen. */
     private val drawerCellH get() = dp.appsGrid.height() / dp.appsRows
     /** Thin separator under the Recent row (only while nothing is typed). */
     private val recentLine = View(context).apply { setBackgroundColor(Color.argb(45, 255, 255, 255)) }
