@@ -598,15 +598,11 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      * Strict grid: how far (px) the search pill and page dots sit below the middle of their row, so that
      * (last icon row's bottom → pill top) equals (pill bottom → dock plate top).
      */
+    /** Strict grid: how far (px) the search pill and dots sit below the middle of their row (label → pill gap from the iOS layout). */
     private fun rowShift(pillH: Int): Int {
         if (!prefs.iosGrid) return 0
-        val ext = if (prefs.dockPlate) dp.dpi(4f) else 0                      // how far the dock plate reaches above the dock
-        val labels = if (prefs.homeLabels) 2f * com.oneuiclone.home.ui.IconView.labelLift(activity, dp) else 0f
-        val block = dp.iconSizePx + labels                                    // an icon (and its label) in a Home cell
-        val m = (dp.cellHeight - block) / 2f                                  // space under the last row's label inside its cell
-        val room = (dp.indicatorRect.height() - pillH).toFloat()
-        val t = ((room - ext - m) / 2f).coerceIn(0f, room)                    // pill's offset from the top of its row
-        return Math.round(t - room / 2f)                                      // relative to centred
+        val noLabels = if (prefs.homeLabels) 0 else Math.round(2f * com.oneuiclone.home.ui.IconView.labelLift(activity, dp))
+        return dp.pillTopOffset - noLabels - (dp.indicatorRect.height() - pillH) / 2
     }
     private fun buildViews() {
         homeLayer.removeAllViews()
@@ -653,13 +649,14 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         if (searchRowHidden) { indicator.visibility = View.INVISIBLE; homeSearch.visibility = View.INVISIBLE }
         AppUpdate.onChanged = { syncUpdatePill() }
         syncUpdatePill()
-                dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, widgetGlass).also { plate ->
+          dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, widgetGlass).also { plate ->
             val r = dp.hotseatRect
-            val side = if (prefs.iosGrid) 0 else dp.dpi(8f)      // strict: the plate is as wide as the grid
-            val l = maxOf(side, r.left - side)
-            val rt = minOf(dp.widthPx - side, r.right + side)
-            val t = r.top - dp.dpi(4f)
-            val b = r.bottom + dp.dpi(4f)
+            val strict = prefs.iosGrid
+            val l = if (strict) dp.pageSidePadding else maxOf(dp.dpi(8f), r.left - dp.dpi(8f))
+            val rt = if (strict) dp.widthPx - dp.pageSidePadding else minOf(dp.widthPx - dp.dpi(8f), r.right + dp.dpi(8f))
+            val t = if (strict) r.top else r.top - dp.dpi(4f)
+            val b = if (strict) r.bottom else r.bottom + dp.dpi(4f)
+            if (strict) plate.cornerPx = dp.iconSizePx * 0.53f
             homeLayer.addView(plate, FrameLayout.LayoutParams(rt - l, b - t).apply { leftMargin = l; topMargin = t })
         }
         // the plate follows the dock wherever the dock goes (edit mode, transitions, drag); hooked once, as views rebuild
