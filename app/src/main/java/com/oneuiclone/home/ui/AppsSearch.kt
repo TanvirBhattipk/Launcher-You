@@ -632,7 +632,6 @@ class AppsSearch(
         showApps(appsList)
         val idle = field.text.isNullOrBlank()
         // the Recent row sits where it does in the Apps screen (the drawer's row is 24 dp under the bar, the content starts 8 dp under it)
-        val rowTop = if (idle && appsList.isNotEmpty()) dp.dpi(RecentRow.GAP_ABOVE_DP + 2f) else 0
         val rowTop = if (idle && appsList.isNotEmpty())
             (dp.appsListTop + dp.dpi(RecentRow.GAP_ABOVE_DP) - (content.layoutParams as LayoutParams).topMargin).coerceAtLeast(0)
         else 0
