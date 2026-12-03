@@ -143,7 +143,9 @@ class AppsSearch(
     private val pillBg = GradientDrawable()
     private val colors = SearchColors.of(context)
     private val glyph = MagnifierView(context, colors.hint)
-    private val results = CellLayout(context, 4, 2)
+    private val results = CellLayout(context, dp.appsCols, 2)
+    /** The drawer's own cell height, so the Recent row's icons sit exactly where they do in the Apps screen. */
+    private val drawerCellH get() = dp.appsGrid.height() / dp.appsRows
     /** Thin separator under the Recent row (only while nothing is typed). */
     private val recentLine = View(context).apply { setBackgroundColor(Color.argb(45, 255, 255, 255)) }
     private val contactsBox = LinearLayout(context)
@@ -476,7 +478,7 @@ class AppsSearch(
         content.orientation = LinearLayout.VERTICAL
         content.gravity = Gravity.TOP
         content.clipChildren = false
-        results.setPadding(dp.appsSidePadding, 0, dp.appsSidePadding, 0)
+        results.setPadding(dp.appsGrid.left, 0, dp.widthPx - dp.appsGrid.right, 0)
         content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
             leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; topMargin = dp.dpi(SECTION_GAP_DP)
@@ -631,8 +633,11 @@ class AppsSearch(
         val idle = field.text.isNullOrBlank()
         // the Recent row sits where it does in the Apps screen (the drawer's row is 24 dp under the bar, the content starts 8 dp under it)
         val rowTop = if (idle && appsList.isNotEmpty()) dp.dpi(RecentRow.GAP_ABOVE_DP + 2f) else 0
-        results.setPadding(dp.appsSidePadding, rowTop, dp.appsSidePadding, 0)
-        results.layoutParams = results.layoutParams.apply { height = if (appsList.isEmpty()) 0 else results.rows * dp.cellHeight + rowTop }
+        val rowTop = if (idle && appsList.isNotEmpty())
+            (dp.appsListTop + dp.dpi(RecentRow.GAP_ABOVE_DP) - (content.layoutParams as LayoutParams).topMargin).coerceAtLeast(0)
+        else 0
+        results.setPadding(dp.appsGrid.left, rowTop, dp.widthPx - dp.appsGrid.right, 0)
+        results.layoutParams = results.layoutParams.apply { height = if (appsList.isEmpty()) 0 else results.rows * drawerCellH + rowTop }
         val line = idle && appsList.isNotEmpty()
         recentLine.visibility = if (line) VISIBLE else GONE
         val left = space() - results.layoutParams.height - (if (line) dp.dpi(SECTION_GAP_DP) + recentLine.layoutParams.height else 0)
@@ -681,7 +686,7 @@ class AppsSearch(
         shownApps = keys
         results.removeAllViews()
         if (enterTarget is IconView) enterTarget = null      // went with the old grid
-        results.rows = ((list.size + 3) / 4).coerceAtLeast(1)
+        results.rows = ((list.size + dp.appsCols - 1) / dp.appsCols).coerceAtLeast(1)
         list.forEachIndexed { i, a ->
             val v = IconView(context, dp).apply {
                 label = a.label; contentDescription = a.label
@@ -694,10 +699,10 @@ class AppsSearch(
                 }
                 configureIcon(this, a)
             }
-            results.addCell(v, i % 4, i / 4)
+            results.addCell(v, i % dp.appsCols, i / dp.appsCols)
             if (old.getOrNull(i) != a.key) reveal(v)
         }
-        results.layoutParams = results.layoutParams.apply { height = if (list.isEmpty()) 0 else results.rows * dp.cellHeight }
+        results.layoutParams = results.layoutParams.apply { height = if (list.isEmpty()) 0 else results.rows * drawerCellH }
     }
 
     // ---------------------------------------------------------------------------------------------
