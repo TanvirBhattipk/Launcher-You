@@ -17,7 +17,8 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sqrt
-
+import android.graphics.Rect
+import kotlin.math.roundToInt
 /**
  * The Apps screen's list, with its own stretch overscroll (drawn here, not by the system's EdgeEffect, so a tap is
  * never swallowed by a stretch that has only just settled): the list stretches when you pull past the bottom, and
@@ -68,24 +69,110 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD9FFFFFF.toInt() }
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1A000000 }
     private val bar = RectF()
+    /** Called while the scrollbar thumb is held: (true, position 0…1), and (false, 0) when it is let go. */
+var onBarDrag: ((active: Boolean, fraction: Float) -> Unit)? = null
+var draggingBar = false
+    private set
+private var grabDy = 0f
+
+private fun scrollRange(): Int {
+    val c = getChildAt(0) ?: return 0
+    return c.height - (height - paddingTop - paddingBottom)
+}
+private fun trackH() = height - trackBottomInset
+private fun thumbTopView(range: Int) = (trackH() - thumbH) * (scrollY.toFloat() / range).coerceIn(0f, 1f)
+
+private fun hitsThumb(ev: MotionEvent): Boolean {
+    if (alpha < 0.5f) return false
+    val range = scrollRange()
+    if (range <= 0 || trackH() <= thumbH) return false
+    if (ev.x < width - dp.dp(36f)) return false
+    val t = thumbTopView(range)
+    val slop = dp.dp(12f)
+    return ev.y >= t - slop && ev.y <= t + thumbH + slop
+}
+
+private fun reportBar() {
+    val range = scrollRange()
+    onBarDrag?.invoke(true, if (range > 0) (scrollY.toFloat() / range).coerceIn(0f, 1f) else 0f)
+}
+
+/** Keep the back gesture off the thumb: the exclusion follows it as it moves. */
+private fun updateExclusion() {
+    val range = scrollRange()
+    if (range <= 0 || trackH() <= thumbH || width == 0) { systemGestureExclusionRects = emptyList(); return }
+    val t = thumbTopView(range)
+    val slop = dp.dp(12f)
+    systemGestureExclusionRects = listOf(
+        Rect((width - dp.dp(36f)).toInt(), (t - slop).toInt().coerceAtLeast(0), width, (t + thumbH + slop).toInt())
+    )
+}
+
+override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+    super.onScrollChanged(l, t, oldl, oldt)
+    updateExclusion()
+}
+
+override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+    super.onLayout(changed, l, t, r, b)
+    updateExclusion()
+}
+
+private fun handleBarTouch(ev: MotionEvent): Boolean {
+    when (ev.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+            touching = true
+            landAnim?.cancel()
+            if (pull != 0f) { pull = 0f; vel = 0f; applyStretch() }
+            super.onTouchEvent(ev)                       // stops a fling that is still running
+            draggingBar = true
+            parent?.requestDisallowInterceptTouchEvent(true)
+            grabDy = ev.y - thumbTopView(scrollRange())
+            reportBar()
+        }
+        MotionEvent.ACTION_MOVE -> {
+            val range = scrollRange()
+            val travel = trackH() - thumbH
+            if (range > 0 && travel > 0f) {
+                val f = ((ev.y - grabDy) / travel).coerceIn(0f, 1f)
+                scrollTo(0, (f * range).roundToInt())
+            }
+            reportBar()
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            draggingBar = false
+            touching = false
+            val c = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+            super.onTouchEvent(c); c.recycle()
+            parent?.requestDisallowInterceptTouchEvent(false)
+            onBarDrag?.invoke(false, 0f)
+        }
+    }
+    return true
+}
 
     init {
         overScrollMode = OVER_SCROLL_NEVER                      // the stretch is drawn below
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(ev: MotionEvent): Boolean {
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                touching = true
-                landAnim?.cancel()                                       // a touch ends the landing lift at once
-                if (pull > 0f) { pull = 0f; vel = 0f; applyStretch() }   // a top bounce still springing: drop it so a swipe down closes cleanly
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; start() }   // let the stretch spring back
-        }
-        return super.onTouchEvent(ev)
-    }
+override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN && hitsThumb(ev)) return true
+    return super.onInterceptTouchEvent(ev)
+}
 
+@SuppressLint("ClickableViewAccessibility")
+override fun onTouchEvent(ev: MotionEvent): Boolean {
+    if (draggingBar || (ev.actionMasked == MotionEvent.ACTION_DOWN && hitsThumb(ev))) return handleBarTouch(ev)
+    when (ev.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+            touching = true
+            landAnim?.cancel()
+            if (pull > 0f) { pull = 0f; vel = 0f; applyStretch() }
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { touching = false; start() }
+    }
+    return super.onTouchEvent(ev)
+}
     override fun overScrollBy(
         deltaX: Int, deltaY: Int, scrollX: Int, scrollY: Int, scrollRangeX: Int, scrollRangeY: Int,
         maxOverScrollX: Int, maxOverScrollY: Int, isTouchEvent: Boolean,
@@ -175,22 +262,21 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
         onStretch?.invoke(dip, if (pull > 0f) s else 0f)   // the search bar follows (see Launcher)
     }
 
-    override fun onDrawForeground(canvas: Canvas) {
-        super.onDrawForeground(canvas)
-        val child = getChildAt(0) ?: return
-        val range = child.height - (height - paddingTop - paddingBottom)
-        if (range <= 0) return
-        val trackTop = scrollY.toFloat()                       // drawn in the list's own coordinates, so it stays put on screen
-        val trackH = height - trackBottomInset
-        if (trackH <= thumbH) return
-        val right = width.toFloat()
-        val mid = right - thumbW / 2f
-        bar.set(mid - trackW / 2f, trackTop, mid + trackW / 2f, trackTop + trackH)
-        canvas.drawRoundRect(bar, trackW / 2f, trackW / 2f, trackPaint)
-        val top = trackTop + (trackH - thumbH) * (scrollY.toFloat() / range).coerceIn(0f, 1f)
-        bar.set(right - thumbW, top, right, top + thumbH)
-        canvas.drawRoundRect(bar, thumbW / 2f, thumbW / 2f, thumbPaint)
-    }
+override fun onDrawForeground(canvas: Canvas) {
+    super.onDrawForeground(canvas)
+    val range = scrollRange()
+    if (range <= 0) return
+    val trackTop = scrollY.toFloat()
+    val trackH = trackH().toFloat()
+    if (trackH <= thumbH) return
+    val right = width.toFloat()
+    val mid = right - thumbW / 2f
+    bar.set(mid - trackW / 2f, trackTop, mid + trackW / 2f, trackTop + trackH)
+    canvas.drawRoundRect(bar, trackW / 2f, trackW / 2f, trackPaint)
+    val top = trackTop + (trackH - thumbH) * (scrollY.toFloat() / range).coerceIn(0f, 1f)
+    bar.set(right - thumbW, top, right, top + thumbH)
+    canvas.drawRoundRect(bar, thumbW / 2f, thumbW / 2f, thumbPaint)
+}
 
     private fun resetSheet() {
         if (!sheetMoved) return
