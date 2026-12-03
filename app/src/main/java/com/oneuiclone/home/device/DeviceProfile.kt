@@ -66,7 +66,7 @@ class DeviceProfile(
     val indicatorDotPx = dp(6f)
 
     // ---- apps screen ----
-    val appsSidePadding = (widthPx * 0.018f).roundToInt()          // apps_page_side_padding_width_ratio
+    val appsSidePadding = (widthPx * 0.024f).roundToInt()          // apps_page_side_padding_width_ratio
     val searchBarWidth = dpi(244f)                                  // search_bar_width_entry_point_0_to_599
     val searchBarHeight = dpi(52f)                                  // search_bar_wrapper_height
     val searchBarRadius = dp(32f)                                   // search_bar_bg_radius
