@@ -30,6 +30,13 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
     private val rect = RectF()
     private val radii = FloatArray(8)
 
+    /**
+     * The top stretch of the list (fraction, 0 = none), which the handle follows like the search bar and the icons: scaled
+     * and moved by the same map about the top of the screen. The sheet's own edge stays put. Set by [DrawerScrollView].
+     */
+    var handleStretch = 0f
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     init { isClickable = false }
 
     override fun onDraw(canvas: Canvas) {
@@ -41,8 +48,10 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
         path.addRoundRect(rect, radii, Path.Direction.CW)
         canvas.drawPath(path, fill)
         canvas.drawPath(path, edge)
-        val hw = dp.sheetHandleWidth; val hh = dp.sheetHandleHeight; val top = dp.sheetHandleCenterY - hh / 2f
-        rect.set((width - hw) / 2f, top, (width + hw) / 2f, top + hh)
+        val k = handleStretch
+        val hw = dp.sheetHandleWidth; val hh = dp.sheetHandleHeight * (1f + k)
+        val cy = dp.sheetHandleCenterY + k * (this.top + dp.sheetHandleCenterY)   // the same map as the bar and the icons
+        rect.set((width - hw) / 2f, cy - hh / 2f, (width + hw) / 2f, cy + hh / 2f)
         canvas.drawRoundRect(rect, hh / 2f, hh / 2f, handle)
     }
 }

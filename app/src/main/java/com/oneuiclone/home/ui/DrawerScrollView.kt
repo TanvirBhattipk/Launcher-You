@@ -52,6 +52,8 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
      * the icons spread apart as one and settle back without a bounce. [onStretch] is not called for it. Empty (the default) keeps the old icons-only dip.
      */
     var sheetViews: List<View> = emptyList()
+    /** The top stretch (0 = none) for what is drawn rather than a view: the sheet's handle ([SheetPanel.handleStretch]). */
+    var onTopStretch: ((Float) -> Unit)? = null
     private var sheetMoved = false
 
     init {
@@ -148,6 +150,7 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
                 v.translationY = k * (v.top + v.height / 2f)
             }
             sheetMoved = true
+            onTopStretch?.invoke(k)
             return
         }
         resetSheet()
@@ -162,6 +165,7 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
     private fun resetSheet() {
         if (!sheetMoved) return
         sheetMoved = false
+        onTopStretch?.invoke(0f)
         for (v in sheetViews) { v.scaleY = 1f; v.translationY = 0f }
     }
 
