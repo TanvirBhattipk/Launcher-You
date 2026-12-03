@@ -23,6 +23,7 @@ class DeviceProfile(
         /** Extra space (dp) above / below the Home icon grid (Settings › Layout); the page dots and dock stay where they are. */
     val homePadTopDp: Float = 0f,
     val homePadBottomDp: Float = 0f,
+    val strictGrid: Boolean = false,
 ) {
     fun dp(v: Float) = v * density
     fun dpi(v: Float) = (v * density).roundToInt()
@@ -36,7 +37,11 @@ class DeviceProfile(
     val pageBottomPadding = (heightPx * 0.007f).roundToInt() + insets.bottom
     val indicatorAreaHeight = (heightPx * 0.041f).roundToInt()     // indicator_area_height_ratio
     val hotseatHeight = (heightPx * 0.124f).roundToInt()           // hotseat_bar_height_ratio
-    val pageSidePadding = (widthPx * 0.018f).roundToInt()          // page_left/right_padding_width_ratio
+        val pageSidePadding: Int = if (strictGrid) {
+        val r = 0.66f * iconScale                          // icon size as a share of the cell width
+        val c = widthPx / (homeCols + 1f - r)              // cell width that makes edge distance = icon gap
+        (c * (1f - r) / 2f).roundToInt()
+    } else (widthPx * 0.018f).roundToInt()                 // page_left/right_padding_width_ratio     // page_left/right_padding_width_ratio
 
     private val gridBottom = heightPx - pageBottomPadding - hotseatHeight - indicatorAreaHeight
     val workspaceGrid: Rect = Rect(
@@ -49,10 +54,11 @@ class DeviceProfile(
     val cellHeight = workspaceGrid.height() / homeRows
 
     val indicatorRect = Rect(0, gridBottom, widthPx, gridBottom + indicatorAreaHeight)
+    private val hotseatSide = if (strictGrid) pageSidePadding else (widthPx * 0.036f).roundToInt()
     val hotseatRect = Rect(
-        (widthPx * 0.036f).roundToInt(),                             // hotseat_page_side_padding_width_ratio
+        hotseatSide,                             // hotseat_page_side_padding_width_ratio
         indicatorRect.bottom,
-        widthPx - (widthPx * 0.036f).roundToInt(),
+        widthPx - hotseatSide,
         indicatorRect.bottom + hotseatHeight,
     )
 
