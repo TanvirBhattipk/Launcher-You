@@ -2,6 +2,9 @@ package com.oneuiclone.home.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AnimationUtils
@@ -55,6 +58,16 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
     /** The top stretch (0 = none) for what is drawn rather than a view: the sheet's handle ([SheetPanel.handleStretch]). */
     var onTopStretch: ((Float) -> Unit)? = null
     private var sheetMoved = false
+
+    // the scrollbar, as in the Pixel launcher: a faint track and a fixed-length rounded thumb, flush with the right edge, always shown
+    private val thumbW = dp.dp(8f)
+    private val trackW = dp.dp(6f)
+    private val thumbH = dp.dp(60f)
+    /** Gap (px) between the track's end and the bottom of this view (the navigation bar's inset and a little more). */
+    var trackBottomInset = dp.dp(28f)
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF366285.toInt() }
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1A000000 }
+    private val bar = RectF()
 
     init {
         overScrollMode = OVER_SCROLL_NEVER                      // the stretch is drawn below
@@ -160,6 +173,23 @@ class DrawerScrollView(context: Context, private val dp: DeviceProfile) : Scroll
         c.translationY = dip                  // only the icons dip; the sheet's background stays put
         stretchReported = true
         onStretch?.invoke(dip, if (pull > 0f) s else 0f)   // the search bar follows (see Launcher)
+    }
+
+    override fun onDrawForeground(canvas: Canvas) {
+        super.onDrawForeground(canvas)
+        val child = getChildAt(0) ?: return
+        val range = child.height - (height - paddingTop - paddingBottom)
+        if (range <= 0) return
+        val trackTop = scrollY.toFloat()                       // drawn in the list's own coordinates, so it stays put on screen
+        val trackH = height - trackBottomInset
+        if (trackH <= thumbH) return
+        val right = width.toFloat()
+        val mid = right - thumbW / 2f
+        bar.set(mid - trackW / 2f, trackTop, mid + trackW / 2f, trackTop + trackH)
+        canvas.drawRoundRect(bar, trackW / 2f, trackW / 2f, trackPaint)
+        val top = trackTop + (trackH - thumbH) * (scrollY.toFloat() / range).coerceIn(0f, 1f)
+        bar.set(right - thumbW, top, right, top + thumbH)
+        canvas.drawRoundRect(bar, thumbW / 2f, thumbW / 2f, thumbPaint)
     }
 
     private fun resetSheet() {
