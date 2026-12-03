@@ -33,7 +33,7 @@ class DeviceProfile(
     val pageBottomPadding = (heightPx * 0.007f).roundToInt() + insets.bottom
     val indicatorAreaHeight = (heightPx * 0.041f).roundToInt()     // indicator_area_height_ratio
     val hotseatHeight = (heightPx * 0.124f).roundToInt()           // hotseat_bar_height_ratio
-    val pageSidePadding = (widthPx * 0.038f).roundToInt()          // page_left/right_padding_width_ratio
+    val pageSidePadding = (widthPx * 0.018f).roundToInt()          // page_left/right_padding_width_ratio
 
     val workspaceGrid: Rect = Rect(
         pageSidePadding,
@@ -62,7 +62,7 @@ class DeviceProfile(
     val indicatorDotPx = dp(6f)
 
     // ---- apps screen ----
-    val appsSidePadding = (widthPx * 0.038f).roundToInt()          // apps_page_side_padding_width_ratio
+    val appsSidePadding = (widthPx * 0.018f).roundToInt()          // apps_page_side_padding_width_ratio
     val searchBarWidth = dpi(244f)                                  // search_bar_width_entry_point_0_to_599
     val searchBarHeight = dpi(52f)                                  // search_bar_wrapper_height
     val searchBarRadius = dp(32f)                                   // search_bar_bg_radius
