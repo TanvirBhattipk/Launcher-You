@@ -112,10 +112,20 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
 
     /** Top of the icon inside this view: icon+gap+label block is centred vertically. */
     open fun iconTop(): Int {
+        if (dp.strictGrid) {
+            val labelH = if (showLabel) labelBlockPx() else 0
+            return ((height - (iconHeight + labelH)) / 2).coerceAtLeast(0)   // whole pixels: the same top in every cell
+        }
         val fm = textPaint.fontMetrics
         val labelH = if (showLabel) (fm.descent - fm.ascent) + dp.iconLabelGapPx else 0f
         val block = iconHeight + labelH
         return ((height - block) / 2f).toInt().coerceAtLeast(0)
+    }
+
+    /** Label line height plus the icon-to-label gap, in whole pixels (strict grid). */
+    private fun labelBlockPx(): Int {
+        val fm = textPaint.fontMetrics
+        return Math.ceil((fm.descent - fm.ascent).toDouble()).toInt() + Math.round(dp.iconLabelGapPx)
     }
 
     open fun iconLeft(): Int = (width - iconSize) / 2
@@ -174,7 +184,10 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
         if (la > 0f) {
             if (drawnLabel.isEmpty() && label.isNotEmpty()) fitLabel()
             val fm = textPaint.fontMetrics
-            val baseline = top + iconHeight + dp.iconLabelGapPx - fm.ascent
+            val strict = dp.strictGrid
+            val baseline = if (strict) Math.round(top + iconHeight + Math.round(dp.iconLabelGapPx) - fm.ascent).toFloat()
+                else top + iconHeight + dp.iconLabelGapPx - fm.ascent
+            val labelX = if (strict) left + iconSize / 2f else width / 2f      // centred on the icon, not the view
             val overrideDark = if (GlassPaint.overrideActive) GlassPaint.overrideDarkText else null
             if (overrideDark != null && overrideDark != darkText) {
                 val prevColor = textPaint.color
@@ -182,7 +195,7 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
                 textPaint.color = if (overrideDark) 0xFF1D1D1F.toInt() else 0xFFFAFAFA.toInt()
                 textPaint.alpha = (255 * la).toInt()
                 if (overrideDark) textPaint.clearShadowLayer() else textPaint.setShadowLayer(dp.dp(2f), 0f, 0f, (0x59 * la).toInt() shl 24)
-                canvas.drawText(drawnLabel, 0, drawnLabel.length, width / 2f, baseline, textPaint)
+                canvas.drawText(drawnLabel, 0, drawnLabel.length, labelX, baseline, textPaint)
                 textPaint.color = prevColor
                 textPaint.alpha = prevAlpha
                 if (darkText) textPaint.clearShadowLayer() else textPaint.setShadowLayer(dp.dp(2f), 0f, 0f, shadowAlpha shl 24)
@@ -194,11 +207,10 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
                     val sa = (0x59 * la).toInt()
                     if (sa != shadowAlpha) { shadowAlpha = sa; textPaint.setShadowLayer(dp.dp(2f), 0f, 0f, sa shl 24) }
                 }
-                canvas.drawText(drawnLabel, 0, drawnLabel.length, width / 2f, baseline, textPaint)
+                canvas.drawText(drawnLabel, 0, drawnLabel.length, labelX, baseline, textPaint)
             }
         }
     }
-
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFF54D13.toInt()                                          // badge_bg_color
         setShadowLayer(dp.dp(1f), 0f, 0f, 0x33000000)                      // BADGE_SHADOW
