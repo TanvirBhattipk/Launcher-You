@@ -20,6 +20,9 @@ class DeviceProfile(
     val labelScale: Float = 1f,
     /** Extra space (dp) above the Apps screen's first icon row. */
     val appsTopPadDp: Float = 0f,
+        /** Extra space (dp) above / below the Home icon grid (Settings › Layout); the page dots and dock stay where they are. */
+    val homePadTopDp: Float = 0f,
+    val homePadBottomDp: Float = 0f,
 ) {
     fun dp(v: Float) = v * density
     fun dpi(v: Float) = (v * density).roundToInt()
@@ -35,16 +38,17 @@ class DeviceProfile(
     val hotseatHeight = (heightPx * 0.124f).roundToInt()           // hotseat_bar_height_ratio
     val pageSidePadding = (widthPx * 0.018f).roundToInt()          // page_left/right_padding_width_ratio
 
+    private val gridBottom = heightPx - pageBottomPadding - hotseatHeight - indicatorAreaHeight
     val workspaceGrid: Rect = Rect(
         pageSidePadding,
-        pageTopPadding,
+        pageTopPadding + dpi(homePadTopDp),
         widthPx - pageSidePadding,
-        heightPx - pageBottomPadding - hotseatHeight - indicatorAreaHeight,
+        gridBottom - dpi(homePadBottomDp),
     )
     val cellWidth = workspaceGrid.width() / homeCols
     val cellHeight = workspaceGrid.height() / homeRows
 
-    val indicatorRect = Rect(0, workspaceGrid.bottom, widthPx, workspaceGrid.bottom + indicatorAreaHeight)
+    val indicatorRect = Rect(0, gridBottom, widthPx, gridBottom + indicatorAreaHeight)
     val hotseatRect = Rect(
         (widthPx * 0.036f).roundToInt(),                             // hotseat_page_side_padding_width_ratio
         indicatorRect.bottom,
