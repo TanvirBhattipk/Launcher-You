@@ -699,22 +699,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             topMargin = listStart
         })
         letterRail = if (!prefs.appsLetterRail) null else com.oneuiclone.home.ui.LetterRail(activity, dp).also { rail ->
-            // the lower part of the list, where a thumb reaches; letters stack up from just above the search pill
+            // the lower part of the list, where the thumb is; letters stack up from just above the search pill
             val bottom = (dp.heightPx - insets.bottom - dp.dpi(24f)).toFloat()
             val top = listStart + (bottom - listStart) * 0.3f
             appsLayer.addView(rail, FrameLayout.LayoutParams(dp.dpi(150f), (bottom - top).toInt()).apply {
                 gravity = android.view.Gravity.END; topMargin = top.toInt()
             })
-            rail.enabledNow = { state.state == StateController.State.APPS && !state.isTransitioning && search == null && appsScroll.alpha > 0.5f }
-            rail.onLetter = { i -> scrollAppsTo(i) }
-        }
-        // the rail shows and hides with the list (search fades the list, not the layer); hooked once, as views rebuild
-        if (!railHooked) {
-            railHooked = true
-            root.viewTreeObserver.addOnPreDrawListener {
-                letterRail?.let { r -> if (r.alpha != appsScroll.alpha) r.alpha = appsScroll.alpha }
-                true
-            }
         }
         searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint))
         searchPill.setOnClickListener { openSearch() }
@@ -726,6 +716,18 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         // the top fling bounce is the Pixel launcher's: the list and the bar stretch together (DrawerScrollView drives both);
         // the landing lift still moves the bar through onStretch
         appsScroll.sheetViews = listOf(searchPill)
+                appsScroll.onBarDrag = { active, f ->
+            letterRail?.let { rail ->
+                if (!active) rail.release()
+                else {
+                    val n = appsGrid.childCount
+                    if (n > 0) {
+                        val idx = Math.round(f * (n - 1)).coerceIn(0, n - 1)
+                        rail.follow(rail.letters.indexOfLast { it.second <= idx })
+                    }
+                }
+            }
+        }
         appsScroll.onTopStretch = { k -> sheetPanel.handleStretch = k }       // and the sheet's handle
         appsScroll.onStretch = { dip, _ -> searchPill.translationY = dip }
         bound = false
