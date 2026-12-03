@@ -636,8 +636,9 @@ class AppsSearch(
         val rowTop = if (idle && appsList.isNotEmpty())
             (dp.appsListTop + dp.dpi(RecentRow.GAP_ABOVE_DP) - (content.layoutParams as LayoutParams).topMargin).coerceAtLeast(0)
         else 0
-        results.setPadding(dp.appsGrid.left, rowTop, dp.widthPx - dp.appsGrid.right, 0)
-        results.layoutParams = results.layoutParams.apply { height = if (appsList.isEmpty()) 0 else results.rows * drawerCellH + rowTop }
+        results.setPadding(dp.appsSidePadding, rowTop, dp.appsSidePadding, 0)
+        val rowH = if (idle) drawerCellH else dp.cellHeight
+        results.layoutParams = results.layoutParams.apply { height = if (appsList.isEmpty()) 0 else results.rows * rowH + rowTop }
         val line = idle && appsList.isNotEmpty()
         recentLine.visibility = if (line) VISIBLE else GONE
         val left = space() - results.layoutParams.height - (if (line) dp.dpi(SECTION_GAP_DP) + recentLine.layoutParams.height else 0)
