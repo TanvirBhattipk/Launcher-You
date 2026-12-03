@@ -522,7 +522,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             val r = Rect(sb.left, sb.top, sb.right, sb.bottom)
             if (r != insets) {
                 insets = r
-                if (root.width > 0) (root.width, root.height)
+                if (root.width > 0) setupProfile(root.width, root.height)
             }
             wi
         }
