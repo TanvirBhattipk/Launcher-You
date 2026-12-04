@@ -182,6 +182,7 @@ class SettingsSectionActivity : OneUiPage() {
         card {
             toggle("Hide search bar and page indicators", "Remove the Search button and page dots from the Home screen.", prefs.hideSearchRow) { prefs.hideSearchRow = it }
             toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
+            toggle("Icon press animation", "Icons next to the one you touch bounce away from your finger, including when you start swiping pages.", prefs.pressBounce) { prefs.pressBounce = it }
             toggle("Strict grid", "Equal margins and gaps between Home icons, like iOS.", prefs.iosGrid) { prefs.iosGrid = it }
             padRow("Top padding", "Space above the icon grid", prefs.homePadTop) { prefs.homePadTop = it }
             padRow("Bottom padding", "Space below the icon grid", prefs.homePadBottom) { prefs.homePadBottom = it }

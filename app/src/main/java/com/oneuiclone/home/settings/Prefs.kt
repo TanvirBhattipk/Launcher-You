@@ -33,6 +33,8 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var appsLetterRail: Boolean get() = sp.getBoolean("apps_letter_rail", true); set(v) = sp.edit().putBoolean("apps_letter_rail", v).apply()
     /** Home › Dock background: an iOS-style smooth-cornered frosted plate behind the dock icons. */
     var dockPlate: Boolean get() = sp.getBoolean("dock_plate", false); set(v) = sp.edit().putBoolean("dock_plate", v).apply()
+    /** Pressing an icon makes its neighbours bounce away from the finger (also when the press turns into a page swipe). Off by default. */
+    var pressBounce: Boolean get() = sp.getBoolean("press_bounce", false); set(v) = sp.edit().putBoolean("press_bounce", v).apply()
     /** Layout › extra space (dp) above / below the Home icon grid. */
     var homePadTop: Int get() = sp.getInt("home_pad_top", 0); set(v) = sp.edit().putInt("home_pad_top", v).apply()
     var homePadBottom: Int get() = sp.getInt("home_pad_bottom", 0); set(v) = sp.edit().putInt("home_pad_bottom", v).apply()
