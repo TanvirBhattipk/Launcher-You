@@ -24,6 +24,9 @@ class DeviceProfile(
     val homePadTopDp: Float = 0f,
     val homePadBottomDp: Float = 0f,
     val strictGrid: Boolean = false,
+    val stSideDp: Float = 0f, val stLabelPillDp: Float = 0f, val stPillPlateDp: Float = 0f,
+    val stPlateHDp: Float = 0f, val stPlateInsetDp: Float = 0f, val stDockSpacingDp: Float = 0f,
+    val stPlateBottomDp: Float = 0f,
 ) {
     fun dp(v: Float) = v * density
     fun dpi(v: Float) = (v * density).roundToInt()
@@ -31,25 +34,31 @@ class DeviceProfile(
     // ---- workspace (home) ----
     val pageTopPadding = (heightPx * 0.062f).roundToInt()          // page_top_padding_height_ratio
     private val iconRatio = 0.66f * iconScale
-    /** Strict grid: the cell width at which the edge-to-icon distance equals the gap between icons. */
-    private val strictCell = widthPx / (homeCols + 1f - iconRatio)
-    private val strictIcon = strictCell * iconRatio
+    /** The icon size comes from the preference alone (a 4-column reference): changing the grid (4×6, 4×5 …) never resizes icons. */
+    private val refIcon: Float = if (strictGrid) widthPx / (5f - iconRatio) * iconRatio
+        else widthPx * (1f - 2f * 0.018f) / 4f * iconRatio
+    /** Strict: the cell width at which the edge-to-icon distance equals the gap between icons, for this many columns. */
+    private val strictCell = (widthPx + refIcon) / (homeCols + 1f)
+    /** Strict: the 4-column edge distance, kept for the dock plate's margins whatever the grid. */
+    private val refEdge = ((widthPx / (5f - iconRatio) - refIcon) / 2f).roundToInt().coerceAtLeast(0)
     /**
      * page_bottom_padding_height_ratio, plus the navigation bar inset: Samsung's ratios are of the area above
      * its own gesture hint, so on a Pixel the dock would otherwise sit right on the gesture handle.
      */
     val pageBottomPadding = (heightPx * 0.002f).roundToInt() + insets.bottom
-    val pageSidePadding: Int = if (strictGrid) (strictCell * (1f - iconRatio) / 2f).roundToInt()
+    val pageSidePadding: Int = if (strictGrid) (((strictCell - refIcon) / 2f) + dp(stSideDp)).roundToInt().coerceAtLeast(0)
         else (widthPx * 0.018f).roundToInt()                       // page_left/right_padding_width_ratio
 
-    // strict grid, measured from an iOS home screen (fractions of the icon size)
-    private val strictPlateH = (strictIcon * 1.706f).roundToInt()           // icon + 0.353 padding on each side
-    private val strictPlateBottom = heightPx - insets.bottom - pageSidePadding
+    // strict grid, measured from an iOS home screen (fractions of the icon size) plus the preferences' offsets
+    private val strictPlateH = (refIcon * 1.706f + dp(stPlateHDp)).roundToInt().coerceAtLeast(dpi(40f))
+    private val strictPlateBottom = heightPx - insets.bottom - refEdge - dpi(stPlateBottomDp)
     private val strictPlateTop = strictPlateBottom - strictPlateH
     /** Strict: from the top of the pill row to the pill: space under the last label's cell, then label → pill. */
-    val pillTopOffset: Int = (strictIcon * 0.16f).roundToInt() + (strictIcon * 0.59f).roundToInt()
+    val pillTopOffset: Int = (refIcon * 0.75f + dp(stLabelPillDp)).roundToInt().coerceAtLeast(0)
+    /** The dock plate's side margin (strict). */
+    val plateSide: Int = (refEdge + dp(stPlateInsetDp)).roundToInt().coerceAtLeast(0)
 
-    val indicatorAreaHeight = if (strictGrid) pillTopOffset + (strictIcon * (0.40f + 0.44f)).roundToInt()
+    val indicatorAreaHeight = if (strictGrid) (pillTopOffset + refIcon * 0.84f + dp(stPillPlateDp)).roundToInt().coerceAtLeast(dpi(24f))
         else (heightPx * 0.041f).roundToInt()                      // indicator_area_height_ratio
     val hotseatHeight = if (strictGrid) strictPlateH else (heightPx * 0.124f).roundToInt()   // hotseat_bar_height_ratio
     private val gridBottom = if (strictGrid) strictPlateTop - indicatorAreaHeight
@@ -65,8 +74,9 @@ class DeviceProfile(
     val cellHeight = workspaceGrid.height() / homeRows
 
     val indicatorRect = Rect(0, gridBottom, widthPx, gridBottom + indicatorAreaHeight)
-    /** The dock's icon row: strict = 0.957 of the grid's column pitch (iOS), otherwise One UI's side padding. */
-    private val hotseatSide = if (strictGrid) ((widthPx - homeCols * strictCell * 0.957f) / 2f).roundToInt()
+    /** The dock's icon row: strict = 4 icons at 0.957 of the 4-column pitch (iOS), moved by the spacing offset. */
+    private val hotseatSide = if (strictGrid)
+        (((widthPx - 4f * 0.957f * widthPx / (5f - iconRatio)) / 2f) + dp(stDockSpacingDp)).roundToInt().coerceAtLeast(0)
         else (widthPx * 0.036f).roundToInt()                         // hotseat_page_side_padding_width_ratio
     val hotseatRect = Rect(
         hotseatSide,
@@ -76,7 +86,7 @@ class DeviceProfile(
     )
 
     /** 66 % of the cell width (= 15.25 % of the screen at 4 columns, matching One UI screenshots). */
-    val iconSizePx = (cellWidth * 0.66f * iconScale).roundToInt().coerceAtMost((cellHeight * 0.62f).roundToInt()).let { if (it % 2 == 1) it + 1 else it }
+    val iconSizePx = refIcon.roundToInt().coerceAtMost((cellWidth * 0.92f).roundToInt()).let { if (it % 2 == 1) it + 1 else it }
     val labelTextSizePx = dp(13f) * labelScale
     val iconLabelGapPx = dp(5.5f)
 
