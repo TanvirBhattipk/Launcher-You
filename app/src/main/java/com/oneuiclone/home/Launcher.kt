@@ -1093,7 +1093,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             isLongClickable = false                       // the widget container owns the long-press
             setOnClickListener { openBubbles(item.appWidgetId, this) }
             setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) ripple.bounce(homeSiblings(), ev.rawX, ev.rawY)
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN && prefs.pressBounce) ripple.bounce(homeSiblings(), ev.rawX, ev.rawY)
                 false
             }
         }
@@ -1145,7 +1145,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 hole = { Rect().also { icon.iconBoundsOnScreen(it) }.apply { inset(-width() / 8, -height() / 8) } },
                 hide = { icon.iconVisible = !it })) }
             setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) ripple.bounce(homeSiblings(), ev.rawX, ev.rawY)
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN && prefs.pressBounce) ripple.bounce(homeSiblings(), ev.rawX, ev.rawY)
                 false
             }
         }
@@ -1159,7 +1159,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             centred = com.oneuiclone.home.widgets.QuickOpenWidget.pairCentred(activity, appWidgetId)
             label = ""
             contentDescription = activity.getString(R.string.quick_pair_widget)
-            onPress = { ev, down -> if (down) ripple.bounce(homeSiblings(), ev.rawX, ev.rawY) }
+            onPress = { ev, down -> if (down && prefs.pressBounce) ripple.bounce(homeSiblings(), ev.rawX, ev.rawY) }
             onTap = { kind -> openQuickOpen(kind, null) }
         }
 
@@ -1513,7 +1513,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                     gliding = false
                     glideOk = null
                     app?.let { shortcutLoader.prefetch(it) }      // ready by the time a long-press fires
-                    ripple.bounce(siblings(), ev.rawX, ev.rawY)   // one bounce in and back; hold and lift don't touch it
+                    if (prefs.pressBounce) ripple.bounce(siblings(), ev.rawX, ev.rawY)   // one bounce in and back; hold and lift don't touch it
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (drag.isDragging) { drag.move(ev.rawX, ev.rawY); return@setOnTouchListener true }
