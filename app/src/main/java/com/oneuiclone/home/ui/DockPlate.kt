@@ -37,6 +37,9 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     private val now = Matrix()
         /** Corner radius in px; the Launcher sets it for the strict grid. */
     var cornerPx = dp.dp(CORNER_DP)
+    /** Strength (0..100) of the 45° light edge. */
+    var contour = 60
+        set(v) { field = v; buildRim(); invalidate() }
     private val moveWatch = ViewTreeObserver.OnPreDrawListener {
         now.reset(); transformMatrixToGlobal(now)
         if (now != at) invalidate()
@@ -68,6 +71,20 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         val s = border.strokeWidth
         squircle(body, s / 2f, s / 2f, w - s / 2f, h - s / 2f, radius)
         squircle(rimPath, s, s, w - s, h - s, radius - s / 2f)
+        buildRim()
+    }
+
+    /** The light edge runs at 45°: bright at the top-left and bottom-right corners, fading out between them. */
+    private fun buildRim() {
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f) return
+        val k = (w + h) / 4f
+        val cx = w / 2f; val cy = h / 2f
+        val a = contour / 100f
+        fun white(al: Float) = ((255 * al.coerceIn(0f, 1f)).toInt() shl 24) or 0xFFFFFF
+        rim.shader = LinearGradient(cx - k, cy - k, cx + k, cy + k,
+            intArrayOf(white(0.85f * a), white(0.10f * a), white(0.06f * a), white(0.60f * a)),
+            floatArrayOf(0f, 0.30f, 0.70f, 1f), Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -85,8 +102,6 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         }
         canvas.drawPath(body, fill)
         canvas.drawPath(body, border)
-        rimMatrix.setScale(1f, height.toFloat())
-        rim.shader.setLocalMatrix(rimMatrix)
         canvas.drawPath(rimPath, rim)
     }
 
