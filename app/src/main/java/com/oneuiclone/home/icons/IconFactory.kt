@@ -114,6 +114,8 @@ class IconFactory(private val context: Context) {
         @Volatile var comicBorder = true
         /** The icons' contour (One UI's emboss: a light rim along the top, a faint dark one all round; Satin's light rim; Icons › Icon contour, Prefs.iconShine). */
         @Volatile var iconShine = true
+        /** Icons › 45° contour, 0–100 %: iOS's lit edge (bright top-left, softer bottom-right) instead of One UI's emboss; 0 = off. */
+        @Volatile var contour45 = 0
         /** Icons › Icon colour: the colour Themed and Frosted icons take (opaque ARGB), or 0 for the colour palette's (Prefs.themeColor). */
         @Volatile var themeColor = 0
 
@@ -2417,11 +2419,31 @@ class IconFactory(private val context: Context) {
 
     private fun applyEmboss(c: Canvas, size: Int) {
         if (!iconShine) return
+        if (contour45 > 0) { drawContour45(c, size); return }
         // the bitmaps follow the squircle's edge; another shape gets the same rims drawn along its own
         if (!IconShape.isSquircle) { IconShape.drawEmboss(c, size); return }
         val dst = Rect(0, 0, size, size)
         c.drawBitmap(highlight, null, dst, highlightPaint)
         c.drawBitmap(shadow, null, dst, shadowPaint)
+    }
+
+    /** iOS's 45° contour: a light line just inside the edge, bright at the top left, softer at the bottom right, faint between. */
+    private fun drawContour45(c: Canvas, size: Int) {
+        val s = size.toFloat()
+        val a = contour45 / 100f
+        fun white(x: Float): Int = (((x * a).coerceIn(0f, 1f) * 255).roundToInt() shl 24) or 0x00FFFFFF
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = s * 0.034f                              // half of it is clipped away: the line inside the edge is ~1.7 % of the icon
+            shader = android.graphics.LinearGradient(0f, 0f, s, s,
+                intArrayOf(white(0.90f), white(0.12f), white(0.06f), white(0.60f)), floatArrayOf(0f, 0.30f, 0.70f, 1f),
+                Shader.TileMode.CLAMP)
+        }
+        val path = maskPath(s)
+        c.save()
+        c.clipPath(path)
+        c.drawPath(path, p)
+        c.restore()
     }
 
     /**
