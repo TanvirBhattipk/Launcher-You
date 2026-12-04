@@ -13,7 +13,8 @@ class Prefs(context: Context) {
         com.oneuiclone.home.icons.IconFactory.themeColor = themeColor
         com.oneuiclone.home.ui.FolderIconView.style = folderIcons
         com.oneuiclone.home.ui.FolderIconView.popupFolders = popupFolders
-        com.oneuiclone.home.icons.IconShape.keepSquircle = keepSquircle }
+        com.oneuiclone.home.icons.IconShape.keepSquircle = keepSquircle
+        com.oneuiclone.home.icons.IconFactory.contour45 = iconContour45 }
  
         /** Layout › Strict grid: equal margins and gaps between Home icons. */
     var iosGrid: Boolean get() = sp.getBoolean("ios_grid", false); set(v) = sp.edit().putBoolean("ios_grid", v).apply()
@@ -35,6 +36,19 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     /** Layout › extra space (dp) above / below the Home icon grid. */
     var homePadTop: Int get() = sp.getInt("home_pad_top", 0); set(v) = sp.edit().putInt("home_pad_top", v).apply()
     var homePadBottom: Int get() = sp.getInt("home_pad_bottom", 0); set(v) = sp.edit().putInt("home_pad_bottom", v).apply()
+    // Strict grid fine-tuning (dp, relative to the iOS reference: 0 = as measured)
+    var stSide: Int get() = sp.getInt("st_side", 0); set(v) = sp.edit().putInt("st_side", v).apply()
+    var stLabelPill: Int get() = sp.getInt("st_label_pill", 0); set(v) = sp.edit().putInt("st_label_pill", v).apply()
+    var stPillPlate: Int get() = sp.getInt("st_pill_plate", 0); set(v) = sp.edit().putInt("st_pill_plate", v).apply()
+    var stPlateH: Int get() = sp.getInt("st_plate_h", 0); set(v) = sp.edit().putInt("st_plate_h", v).apply()
+    var stPlateInset: Int get() = sp.getInt("st_plate_inset", 0); set(v) = sp.edit().putInt("st_plate_inset", v).apply()
+    var stDockSpacing: Int get() = sp.getInt("st_dock_spacing", 0); set(v) = sp.edit().putInt("st_dock_spacing", v).apply()
+    var stPlateBottom: Int get() = sp.getInt("st_plate_bottom", 0); set(v) = sp.edit().putInt("st_plate_bottom", v).apply()
+    /** Strength (0..100 %) of the dock plate's 45° light edge. */
+    var dockContour: Int get() = sp.getInt("dock_contour", 60); set(v) = sp.edit().putInt("dock_contour", v).apply()
+    /** Icons › 45° contour strength in % (0 = off: One UI's own contour). Setting it moves IconFactory.contour45 along with it. */
+    var iconContour45: Int get() = sp.getInt("icon_contour45", 0)
+        set(v) { sp.edit().putInt("icon_contour45", v).apply(); com.oneuiclone.home.icons.IconFactory.contour45 = v }
     /** Home settles in when you unlock to it: wallpaper eases in, apps ripple in from the fingerprint sensor (0.262). */
     var unlockSettle: Boolean get() = sp.getBoolean("unlock_settle", true); set(v) = sp.edit().putBoolean("unlock_settle", v).apply()
     var appsLabels: Boolean get() = sp.getBoolean("apps_labels", true); set(v) = sp.edit().putBoolean("apps_labels", v).apply()

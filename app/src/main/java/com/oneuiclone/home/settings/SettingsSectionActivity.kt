@@ -167,6 +167,14 @@ class SettingsSectionActivity : OneUiPage() {
         val next = { set(padSteps[(padSteps.indexOf(value).coerceAtLeast(0) + 1) % padSteps.size]); build() }
         row(title, summary, sub, pill(if (value == 0) "None" else "$value dp", ghost = true) { next() }, { next() })
     }
+    private val offSteps = (-24..40 step 4).toList()
+    private val offLabel = { v: Int -> if (v == 0) "Default" else if (v > 0) "+$v dp" else "$v dp" }
+
+    private fun stepRow(title: String, summary: String, steps: List<Int>, value: Int, label: (Int) -> String, set: (Int) -> Unit) {
+        val next = { set(steps[(steps.indexOf(value).let { if (it < 0) 0 else it } + 1) % steps.size]); build() }
+        row(title, summary, sub, pill(label(value), ghost = true) { next() }, { next() })
+    }
+
     private fun layoutPage() {
         gridTiles("Home screen grid", prefs.homeCols, prefs.homeRows) { (c, r) -> prefs.homeCols = c; prefs.homeRows = r }
         gridTiles("Apps screen grid", prefs.appsCols, prefs.appsRows) { (c, r) -> prefs.appsCols = c; prefs.appsRows = r }
@@ -179,6 +187,18 @@ class SettingsSectionActivity : OneUiPage() {
             padRow("Bottom padding", "Space below the icon grid", prefs.homePadBottom) { prefs.homePadBottom = it }
             toggle("Add new apps to Home screen", null, prefs.addNewApps) { prefs.addNewApps = it }
             toggle("Lock Home screen layout", "Prevent items on the Home screen from being removed or repositioned.", prefs.lockLayout) { prefs.lockLayout = it }
+        }
+        groupHeader("Strict grid")
+        card {
+            stepRow("Icon side margin", "Space from the screen edge to the first icon", offSteps, prefs.stSide, offLabel) { prefs.stSide = it }
+            stepRow("Last label to search pill", "Gap under the last row of icons", offSteps, prefs.stLabelPill, offLabel) { prefs.stLabelPill = it }
+            stepRow("Search pill to dock plate", "Gap between the pill and the dock", offSteps, prefs.stPillPlate, offLabel) { prefs.stPillPlate = it }
+            stepRow("Dock plate height", "Taller or shorter plate", offSteps, prefs.stPlateH, offLabel) { prefs.stPlateH = it }
+            stepRow("Dock plate width", "Bigger numbers make the plate narrower", offSteps, prefs.stPlateInset, offLabel) { prefs.stPlateInset = it }
+            stepRow("Dock icon spacing", "Bigger numbers bring the dock icons closer", offSteps, prefs.stDockSpacing, offLabel) { prefs.stDockSpacing = it }
+            stepRow("Dock plate from bottom", "Bigger numbers lift the dock", offSteps, prefs.stPlateBottom, offLabel) { prefs.stPlateBottom = it }
+            stepRow("Dock plate contour", "Strength of the 45° light edge", listOf(0, 20, 40, 60, 80, 100), prefs.dockContour, { "$it %" }) { prefs.dockContour = it }
+            stepRow("Icon contour (45°)", "iOS-style lit edge on icons; Off keeps One UI's contour", listOf(0, 20, 40, 60, 80, 100), prefs.iconContour45, { if (it == 0) "Off" else "$it %" }) { prefs.iconContour45 = it }
         }
         groupHeader("Apps screen")
         card {
