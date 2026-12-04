@@ -217,6 +217,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private var railHooked = false
     private var dockPlate: com.oneuiclone.home.ui.DockPlate? = null
     private var dockHooked = false
+    private var lastContour45 = -1
     lateinit var searchPill: SearchPill; private set
     /** One UI 9 Finder-style Search button left of the page dots. */
     lateinit var homeSearch: HomeSearchButton; private set
@@ -552,7 +553,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val newDp = DeviceProfile(w, h, activity.resources.displayMetrics.density, insets,
             homeCols = prefs.homeCols, homeRows = prefs.homeRows, appsCols = prefs.appsCols, appsRows = prefs.appsRows,
             iconScale = prefs.iconScale / 100f, labelScale = prefs.labelScale / 100f,
-            homePadTopDp = prefs.homePadTop.toFloat(), homePadBottomDp = prefs.homePadBottom.toFloat(), strictGrid = prefs.iosGrid)
+            homePadTopDp = prefs.homePadTop.toFloat(), homePadBottomDp = prefs.homePadBottom.toFloat(),
+            strictGrid = prefs.iosGrid,
+            stSideDp = prefs.stSide.toFloat(), stLabelPillDp = prefs.stLabelPill.toFloat(),
+            stPillPlateDp = prefs.stPillPlate.toFloat(), stPlateHDp = prefs.stPlateH.toFloat(),
+            stPlateInsetDp = prefs.stPlateInset.toFloat(), stDockSpacingDp = prefs.stDockSpacing.toFloat(),
+            stPlateBottomDp = prefs.stPlateBottom.toFloat())
         ripple = com.oneuiclone.home.ui.TouchRipple(newDp.samsungPxScale)
         val iconChanged = !::dp.isInitialized || dp.iconSizePx != newDp.iconSizePx
         dp = newDp
@@ -566,17 +572,20 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 it.themeColor = prefs.themeColor
             }
             repo = nr
+            lastContour45 = prefs.iconContour45
             // read the layout now, not when the app list arrives: until then the model is empty, and a save in between
             // (a new page, a widget) wrote that over the real layout
             model = WorkspaceModel(activity, nr).also { it.load() }
             nr.addListener(this)
             nr.reload()
         } else {
+            val contourChanged = lastContour45 != prefs.iconContour45
+            lastContour45 = prefs.iconContour45
             val themeChanged = r.themedIcons != prefs.themedIcons || r.themeAllApps != prefs.themeAllApps ||
                 r.plateAlpha != prefs.iconPlateAlpha || r.darkIcons != prefs.darkIcons ||
                 r.minimalIcons != prefs.minimalIcons || r.iconLook != prefs.iconLook || r.iconMode != prefs.iconMode ||
                 r.iconShape != prefs.iconShape || r.comicBorder != prefs.comicBorder || r.iconShine != prefs.iconShine ||
-                r.themeColor != prefs.themeColor
+                r.themeColor != prefs.themeColor || contourChanged
             r.themedIcons = prefs.themedIcons
             r.iconShape = prefs.iconShape
             r.comicBorder = prefs.comicBorder
@@ -652,11 +661,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
           dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, widgetGlass).also { plate ->
             val r = dp.hotseatRect
             val strict = prefs.iosGrid
-            val l = if (strict) dp.pageSidePadding else maxOf(dp.dpi(8f), r.left - dp.dpi(8f))
-            val rt = if (strict) dp.widthPx - dp.pageSidePadding else minOf(dp.widthPx - dp.dpi(8f), r.right + dp.dpi(8f))
+            val l = if (strict) dp.plateSide else maxOf(dp.dpi(8f), r.left - dp.dpi(8f))
+            val rt = if (strict) dp.widthPx - dp.plateSide else minOf(dp.widthPx - dp.dpi(8f), r.right + dp.dpi(8f))
             val t = if (strict) r.top else r.top - dp.dpi(4f)
             val b = if (strict) r.bottom else r.bottom + dp.dpi(4f)
             if (strict) plate.cornerPx = dp.iconSizePx * 0.53f
+            plate.contour = prefs.dockContour
             homeLayer.addView(plate, FrameLayout.LayoutParams(rt - l, b - t).apply { leftMargin = l; topMargin = t })
         }
         // the plate follows the dock wherever the dock goes (edit mode, transitions, drag); hooked once, as views rebuild
