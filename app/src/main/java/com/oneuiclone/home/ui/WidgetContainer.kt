@@ -23,7 +23,7 @@ class WidgetContainer(context: Context, val item: HomeItem.Widget, child: View, 
     private var dy = 0f
     private var fired = false
     private val lp = Runnable { fired = true; parent?.requestDisallowInterceptTouchEvent(true); performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLongPress?.invoke(this) }
-        /** Liquid glass behind the widget (its Style › Blur): what it looks through, window coordinates; null = none. */
+    /** Liquid glass behind the widget (its Style › Blur): what it looks through, window coordinates; null = none. */
     var backdrop: ((android.graphics.Canvas) -> Unit)? = null
     /** The widget's corner radius (px). */
     var glassRadius = 0f
@@ -72,7 +72,7 @@ class WidgetContainer(context: Context, val item: HomeItem.Widget, child: View, 
 
     init {
         setPadding(pad, pad, pad, pad)
-                setWillNotDraw(false)                             // draws the liquid glass behind its widget
+        setWillNotDraw(false)                             // draws the liquid glass behind its widget
         clipToPadding = false
         addView(child, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }

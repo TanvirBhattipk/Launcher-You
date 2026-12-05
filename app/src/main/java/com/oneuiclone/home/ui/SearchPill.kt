@@ -22,6 +22,7 @@ import kotlin.math.roundToInt
 class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false,
     /** The blurred wallpaper the open search bar is frosted with (the same one [AppsSearch] gets); null for a plain pill. */
     private val glass: WidgetGlass? = null,
+    /** Liquid glass: what it looks through (the sharp wallpaper, window coordinates); null keeps the old frost. */
     private val backdrop: ((Canvas) -> Unit)? = null,
 ) : View(context) {
 
@@ -50,6 +51,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     private val liquid = LiquidGlass(context)
     private val liquidRect = RectF()
     private val liquidPath = Path()
+
     // the open bar's frosted glass: the blurred wallpaper (fixed to the window) under the fill, then the Apps screen's dim
     private val glassPaint = GlassPaint()
     private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() }

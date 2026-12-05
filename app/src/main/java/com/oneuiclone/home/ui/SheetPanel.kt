@@ -33,6 +33,7 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
     private val liquid = LiquidGlass(context).apply {
         lens = false; frostBlurDp = 28f; frostResolution = 0.2f; tintAlpha = 0.10f; highlightAlpha = 0.35f
     }
+
     /**
      * The top stretch of the list (fraction, 0 = none), which the handle follows like the search bar and the icons: scaled
      * and moved by the same map about the top of the screen. The sheet's own edge stays put. Set by [DrawerScrollView].

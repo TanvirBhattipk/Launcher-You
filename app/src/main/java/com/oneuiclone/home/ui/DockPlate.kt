@@ -37,6 +37,10 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     private val now = Matrix()
         /** Corner radius in px; the Launcher sets it for the strict grid. */
     var cornerPx = dp.dp(CORNER_DP)
+    var backdrop: ((Canvas) -> Unit)? = null
+    private val liquid = LiquidGlass(context)
+    private val liquidRect = RectF()
+    private val outer = Path()
     /** Strength (0..100) of the 45° light edge. */
     var contour = 60
         set(v) { field = v; buildRim(); invalidate() }
@@ -71,6 +75,7 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         val s = border.strokeWidth
         squircle(body, s / 2f, s / 2f, w - s / 2f, h - s / 2f, radius)
         squircle(rimPath, s, s, w - s, h - s, radius - s / 2f)
+        squircle(outer, 0f, 0f, w.toFloat(), h.toFloat(), radius)
         buildRim()
     }
 
@@ -88,6 +93,11 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     }
 
     override fun onDraw(canvas: Canvas) {
+        val b = backdrop
+        if (b != null) {
+            liquidRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            if (liquid.draw(canvas, this, liquidRect, outer, cornerPx, b)) return
+        }
         val c = SearchColors.of(context)
         fill.color = if (glass?.bitmap != null) c.frost else c.frostBare
         at.reset(); transformMatrixToGlobal(at)
