@@ -2889,7 +2889,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         homeResumed = true
         stoppedSinceResume = false
         AppUpdate.onResumed(activity)
-        AppUpdate.checkIfDue()
+        // AppUpdate.checkIfDue()
         // back before the app covered Home (an app that closed at once, Back mid-open): the card shrinks back
         retractLaunchCard("resumed")
         endEffect(animate = true)
