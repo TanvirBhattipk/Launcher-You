@@ -124,7 +124,7 @@ class BackgroundController(
         /** Share of One UI's full blur radius the Pixel drawer uses. */
         const val GLASS_BLUR = 0.6f
         /** Opacity of the Dynamic Color surface over the blurred wallpaper. */
-        const val GLASS_TINT = 0.62f
+        const val GLASS_TINT = 0.20f
     }
 }
 
