@@ -27,6 +27,10 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = dp.dp(1f); color = 0x14FFFFFF
     }
+    var backdrop: ((Canvas) -> Unit)? = null
+    private val liquid = LiquidGlass(context)
+    private val liquidRect = RectF()
+    private val outer = Path()
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp.dp(1f) }
     private val rimMatrix = Matrix()
     private val glassPaint = GlassPaint()
@@ -71,6 +75,7 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         val s = border.strokeWidth
         squircle(body, s / 2f, s / 2f, w - s / 2f, h - s / 2f, radius)
         squircle(rimPath, s, s, w - s, h - s, radius - s / 2f)
+        squircle(outer, 0f, 0f, w.toFloat(), h.toFloat(), radius)
         buildRim()
     }
 
@@ -88,6 +93,11 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     }
 
     override fun onDraw(canvas: Canvas) {
+        val b = backdrop
+        if (b != null) {
+            liquidRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            if (liquid.draw(canvas, this, liquidRect, outer, cornerPx, b)) return
+        }
         val c = SearchColors.of(context)
         fill.color = if (glass?.bitmap != null) c.frost else c.frostBare
         at.reset(); transformMatrixToGlobal(at)
