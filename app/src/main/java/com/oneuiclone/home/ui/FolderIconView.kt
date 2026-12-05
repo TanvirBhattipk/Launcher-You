@@ -113,6 +113,10 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
     private val toWindow = Matrix()
     private val drawnAt = Matrix()
     private val glassAt = Matrix()
+        /** Liquid glass: what it looks through (the sharp wallpaper, window coordinates); null keeps the old Blur look. */
+    var backdrop: ((Canvas) -> Unit)? = null
+    private val liquid = LiquidGlass(context)
+    private val liquidRect = RectF()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
         if (glass != null) {
             toWindow.reset(); transformMatrixToGlobal(toWindow)
@@ -169,17 +173,30 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
         drawnAt.reset(); transformMatrixToGlobal(drawnAt)
         val at = glassFixed
         if (at != null) glassAt.set(at) else { glassAt.set(drawnAt); glassAt.preTranslate(left.toFloat(), top.toFloat()) }
-        if (glassPaint.aim(glass, glassAt)) {
-            glassPaint.paint.alpha = (255 * containerAlpha).toInt()
-            canvas.drawPath(path, glassPaint.paint)
-        }
         val tint = if (GlassPaint.overrideActive && GlassPaint.overrideFolderTint != 0 &&
             (item as? com.oneuiclone.home.model.HomeItem.Folder)?.color == 0 && glass != null) GlassPaint.overrideFolderTint else bgColor
-        val prevColor = fillPaint.color
-        if (tint != prevColor) fillPaint.color = tint
-        fillPaint.alpha = (android.graphics.Color.alpha(tint) * containerAlpha * fillOpacity).toInt()
-        canvas.drawPath(path, fillPaint)
-        if (tint != prevColor) fillPaint.color = prevColor
+        val lb = backdrop
+        var liquidOn = false
+        if (lb != null && glass != null && android.os.Build.VERSION.SDK_INT >= 31) {
+            path.computeBounds(liquidRect, true)
+            // the folder keeps its own colour and Style › Blur transparency: they are the glass's tint
+            val a = (android.graphics.Color.alpha(tint) * fillOpacity).toInt().coerceIn(0, 255)
+            liquid.tintOverride = (tint and 0x00FFFFFF) or (a shl 24)
+            val saved = canvas.saveLayerAlpha(liquidRect, (255 * containerAlpha).toInt())
+            liquidOn = liquid.draw(canvas, this, liquidRect, path, iconSize * 0.27f, lb, left.toFloat(), top.toFloat())
+            canvas.restoreToCount(saved)
+        }
+        if (!liquidOn) {
+            if (glassPaint.aim(glass, glassAt)) {
+                glassPaint.paint.alpha = (255 * containerAlpha).toInt()
+                canvas.drawPath(path, glassPaint.paint)
+            }
+            val prevColor = fillPaint.color
+            if (tint != prevColor) fillPaint.color = tint
+            fillPaint.alpha = (android.graphics.Color.alpha(tint) * containerAlpha * fillOpacity).toInt()
+            canvas.drawPath(path, fillPaint)
+            if (tint != prevColor) fillPaint.color = prevColor
+        }
     }
 
     private val outlinePath = Path()
