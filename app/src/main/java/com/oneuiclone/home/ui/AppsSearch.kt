@@ -105,6 +105,7 @@ class AppsSearch(
     private val recent: RecentRow,
     /** The blurred wallpaper the open bar is frosted with (fixed to the window); null for a plain translucent bar. */
     private val glass: WidgetGlass? = null,
+    private val backdrop: ((Canvas) -> Unit)? = null,
     /** Contacts: the launcher starts [Intent] with its open animation. */
     private val onOpenIntent: (View, Intent) -> Unit,
     private val onRequestContacts: () -> Unit,
@@ -221,6 +222,9 @@ class AppsSearch(
      * then the fill and stroke, then a rim lit from above that makes the open bar read as a pane of frosted glass.
      */
     private inner class GlassPill : android.graphics.drawable.DrawableWrapper(pillBg) {
+        private val liquid = LiquidGlass(context)
+        private val liquidRect = RectF()
+        private val liquidPath = Path()
         private val glassPaint = GlassPaint()
         private val rect = RectF()
         private val rimMatrix = android.graphics.Matrix()
