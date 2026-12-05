@@ -18,6 +18,8 @@ class Prefs(context: Context) {
  
         /** Layout › Strict grid: equal margins and gaps between Home icons. */
     var iosGrid: Boolean get() = sp.getBoolean("ios_grid", false); set(v) = sp.edit().putBoolean("ios_grid", v).apply()
+    /** Liquid glass (BitChord's blur, refraction and rim) on the search pill and dock plate; needs Android 12+. */
+    var liquidGlass: Boolean get() = sp.getBoolean("liquid_glass", true); set(v) = sp.edit().putBoolean("liquid_glass", v).apply()
     var homeCols: Int get() = sp.getInt("home_cols", 4); set(v) = sp.edit().putInt("home_cols", v).apply()
     var homeRows: Int get() = sp.getInt("home_rows", 6); set(v) = sp.edit().putInt("home_rows", v).apply()
     var appsCols: Int get() = sp.getInt("apps_cols", 4); set(v) = sp.edit().putInt("apps_cols", v).apply()
