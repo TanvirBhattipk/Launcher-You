@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Bubble widget (widgets/QuickOpenWidget.kt): one cell, nothing to configure -->
+<!-- The Bubble widget (widgets/QuickOpenWidget.kt): one cell, its settings (name under it or not) from the host's widget settings -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="40dp"
     android:minHeight="40dp"
@@ -10,4 +10,6 @@
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/quick_open_widget"
     android:previewImage="@drawable/bubble_widget_preview"
-    android:description="@string/bubble_widget_description" />
+    android:description="@string/bubble_widget_description"
+    android:configure="com.oneuiclone.home.widgets.HostWidgetSettingsActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

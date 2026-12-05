@@ -108,13 +108,31 @@ object QuickOpenWidget {
     fun pairTile(w: Int, h: Int, frost: Int? = null): Bitmap {
         val out = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        val fw = w.toFloat(); val fh = h.toFloat()
-        val box = android.graphics.RectF(0f, 0f, fw, fh)
-        c.drawRoundRect(box, fh / 2f, fh / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        drawPairPlate(c, w, h, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             if (frost != null) color = frost
-            else shader = android.graphics.LinearGradient(0f, 0f, fw, fh, 0xF2262633.toInt(), 0xF2141419.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            else shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), 0xF2262633.toInt(), 0xF2141419.toInt(), android.graphics.Shader.TileMode.CLAMP)
         })
-        // the hairline between the halves
+        drawPairGlyphs(c, w, h)
+        return out
+    }
+
+    /** The pill alone in white and its glyphs (and hairline) alone in white, for other launchers to tint in the phone's theme. */
+    private fun hostPairParts(w: Int, h: Int): Pair<Bitmap, Bitmap> {
+        val plate = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        drawPairPlate(Canvas(plate), w, h, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() })
+        val glyphs = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        drawPairGlyphs(Canvas(glyphs), w, h)
+        return plate to glyphs
+    }
+
+    private fun drawPairPlate(c: Canvas, w: Int, h: Int, paint: Paint) {
+        val fh = h.toFloat()
+        c.drawRoundRect(android.graphics.RectF(0f, 0f, w.toFloat(), fh), fh / 2f, fh / 2f, paint)
+    }
+
+    /** Bubble's glyph on the left half, Split's on the right, a hairline between them, all white. */
+    private fun drawPairGlyphs(c: Canvas, w: Int, h: Int) {
+        val fw = w.toFloat(); val fh = h.toFloat()
         c.drawLine(fw / 2, fh * 0.3f, fw / 2, fh * 0.7f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0x4DFFFFFF; strokeWidth = (fh * 0.016f).coerceAtLeast(1f)
         })
@@ -127,6 +145,20 @@ object QuickOpenWidget {
             glyph.setBounds(x.roundToInt(), ((fh - g) / 2).roundToInt(), (x + g).roundToInt(), ((fh + g) / 2).roundToInt())
             glyph.draw(c)
         }
+    }
+
+    /** The 1×1 tile's plate alone in white, in the host's icon shape ([mask]), for other launchers to tint. */
+    private fun hostPlate(size: Int, mask: Path): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawPath(mask, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() })
+        return out
+    }
+
+    /** The 1×1 tile's glyph alone in white, as [tile] places it. */
+    private fun hostGlyph(kind: Kind, size: Int, scale: Float): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val g = (size * scale * 0.27f).roundToInt()
+        glyph(kind, 0xFFFFFFFF.toInt()).apply { setBounds(size / 2 - g, size / 2 - g, size / 2 + g, size / 2 + g) }.draw(Canvas(out))
         return out
     }
 
@@ -140,22 +172,61 @@ object QuickOpenWidget {
     private const val PAIR_PREFS = "quick_pair_widget"
 
     /**
+     * Whether widget [appWidgetId] in another launcher shows its name under it, so it lines up with the icons beside
+     * it (the default), or sits centred in its cell with no name. Set from the host's widget settings
+     * ([HostWidgetSettingsActivity]).
+     */
+    fun named(context: Context, appWidgetId: Int) =
+        context.getSharedPreferences(PAIR_PREFS, Context.MODE_PRIVATE).getBoolean("named_$appWidgetId", true)
+
+    fun setNamed(context: Context, appWidgetId: Int, named: Boolean) =
+        context.getSharedPreferences(PAIR_PREFS, Context.MODE_PRIVATE).edit().putBoolean("named_$appWidgetId", named).apply()
+
+    fun forget(context: Context, appWidgetIds: IntArray) = context.getSharedPreferences(PAIR_PREFS, Context.MODE_PRIVATE).edit().apply {
+        appWidgetIds.forEach { remove("named_$it"); remove("centred_$it") }
+    }.apply()
+
+    /** Redraws widget [appWidgetId] of ours in another launcher (after its settings change). */
+    fun updateAnyRemote(context: Context, appWidgetId: Int) {
+        val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(appWidgetId)?.provider ?: return
+        if (provider == pairProvider(context)) updatePairRemote(context, appWidgetId)
+        else kindOf(context, provider)?.let { updateRemote(context, it, appWidgetId) }
+    }
+
+    /**
      * The 2×1 widget in other launchers: its pill, each half opening its panel through [QuickOpenActivity]. As on
-     * Home, the pill's ends are at the two cells' icons' edges and it's 1.1× their height, centred in the row.
+     * Home, the pill's ends are at the two cells' icons' edges and it's 1.1× their height, centred in the row, or
+     * ([named]) on the icons' centre line with each half's name under its cell, where the icons' names are. The
+     * pill and glyphs are tinted in the phone's theme colours (host_icon_*), as Pixel Launcher's themed icons.
      */
     fun updatePairRemote(context: Context, appWidgetId: Int, options: Bundle? = null) {
         fun tap(kind: Kind) = PendingIntent.getActivity(context, kind.ordinal,
             Intent(context, QuickOpenActivity::class.java).putExtra(QuickOpenActivity.EXTRA_KIND, kind.name),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val d = context.resources.displayMetrics.density
+        val named = named(context, appWidgetId)
         val views = HostLook.responsive(HostLook.sizes(context, appWidgetId, spanX = 2, options)) { size ->
             val look = HostLook.of(context, size, spanX = 2)
             val w = (size.width * d - (look.cellPx - look.shapePx)).roundToInt()
             val h = (look.shapePx * PAIR_HEIGHT).roundToInt()
+            val (plate, glyphs) = hostPairParts(w, h)
             RemoteViews(context.packageName, R.layout.quick_pair_widget).apply {
-                setImageViewBitmap(R.id.quick_pair_tile, pairTile(w, h))
+                setImageViewBitmap(R.id.quick_pair_plate, plate)
+                setImageViewBitmap(R.id.quick_pair_glyphs, glyphs)
                 setViewLayoutWidth(R.id.quick_pair_tile, w.toFloat(), TypedValue.COMPLEX_UNIT_PX)
                 setViewLayoutHeight(R.id.quick_pair_tile, h.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                // hosts reapply an update onto the views they have, so the names are hidden explicitly too
+                setViewVisibility(R.id.quick_pair_labels, if (named) android.view.View.VISIBLE else android.view.View.GONE)
+                if (named) {
+                    // each name under its own cell, its top where an icon's name starts (the pill is a hair taller than the icon box)
+                    setViewLayoutMargin(R.id.quick_pair_labels, RemoteViews.MARGIN_TOP,
+                        (look.gapPx - (h - look.iconPx)).coerceAtLeast(0).toFloat(), TypedValue.COMPLEX_UNIT_PX)
+                    for (label in intArrayOf(R.id.quick_pair_bubble_label, R.id.quick_pair_split_label)) {
+                        setTextViewTextSize(label, TypedValue.COMPLEX_UNIT_PX, look.labelPx)
+                        setViewLayoutWidth(label, look.cellPx, TypedValue.COMPLEX_UNIT_PX)
+                    }
+                    setViewLayoutMargin(R.id.quick_pair_split_label, RemoteViews.MARGIN_START, look.cellGapPx, TypedValue.COMPLEX_UNIT_PX)
+                }
                 setOnClickPendingIntent(R.id.quick_pair_bubble, tap(Kind.BUBBLE))
                 setOnClickPendingIntent(R.id.quick_pair_split, tap(Kind.SPLIT))
             }
@@ -183,19 +254,26 @@ object QuickOpenWidget {
     }
 
     /**
-     * The widget as other launchers show it: the tile alone, centred, sized and shaped like the icons around it
-     * ([HostLook]); a tap opens the panel in [QuickOpenActivity].
+     * The widget as other launchers show it: the tile sized and shaped like the icons around it ([HostLook]), its
+     * plate and glyph tinted in the phone's theme colours as Pixel Launcher's themed icons (host_icon_*, which the
+     * host resolves in its own light/dark mode), with its name under it like an icon ([named]) or alone and centred;
+     * a tap opens the panel in [QuickOpenActivity].
      */
     fun updateRemote(context: Context, kind: Kind, appWidgetId: Int, options: Bundle? = null) {
         val tap = PendingIntent.getActivity(context, kind.ordinal,
             Intent(context, QuickOpenActivity::class.java).putExtra(QuickOpenActivity.EXTRA_KIND, kind.name),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val named = named(context, appWidgetId)
         val views = HostLook.responsive(HostLook.sizes(context, appWidgetId, options = options)) { size ->
             val look = HostLook.of(context, size)
             RemoteViews(context.packageName, R.layout.quick_open_widget).apply {
-                setImageViewBitmap(R.id.quick_open_tile, tile(kind, look.iconPx, mask = look.mask(look.iconPx), scale = look.shapeScale))
+                setImageViewBitmap(R.id.quick_open_plate, hostPlate(look.iconPx, look.mask(look.iconPx)))
+                setImageViewBitmap(R.id.quick_open_glyph, hostGlyph(kind, look.iconPx, look.shapeScale))
                 setContentDescription(R.id.quick_open_root, label(context, kind))
-                look.applyIcon(this, R.id.quick_open_tile)
+                // hosts reapply an update onto the views they have, so the label is hidden explicitly too
+                setTextViewText(R.id.quick_open_label, label(context, kind))
+                setViewVisibility(R.id.quick_open_label, if (named) android.view.View.VISIBLE else android.view.View.GONE)
+                look.applyIcon(this, R.id.quick_open_tile, if (named) R.id.quick_open_label else null)
                 setOnClickPendingIntent(R.id.quick_open_root, tap)
             }
         }
@@ -205,6 +283,8 @@ object QuickOpenWidget {
 
 /** Redrawn whenever the host says how big the widget is (it's placed, the grid changes, the screen turns). */
 class BubbleWidgetProvider : AppWidgetProvider() {
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) = QuickOpenWidget.forget(context, appWidgetIds)
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { QuickOpenWidget.updateRemote(context, QuickOpenWidget.Kind.BUBBLE, it) }
     }
@@ -215,6 +295,8 @@ class BubbleWidgetProvider : AppWidgetProvider() {
 
 /** The 2×1 Bubble & Split widget (Bubble on the left). */
 class QuickPairWidgetProvider : AppWidgetProvider() {
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) = QuickOpenWidget.forget(context, appWidgetIds)
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { QuickOpenWidget.updatePairRemote(context, it) }
     }
@@ -225,6 +307,8 @@ class QuickPairWidgetProvider : AppWidgetProvider() {
 
 /** Multi Bubble: apps added one by one, all opened in bubbles at Done. */
 class MultiBubbleWidgetProvider : AppWidgetProvider() {
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) = QuickOpenWidget.forget(context, appWidgetIds)
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { QuickOpenWidget.updateRemote(context, QuickOpenWidget.Kind.MULTI, it) }
     }
@@ -234,6 +318,8 @@ class MultiBubbleWidgetProvider : AppWidgetProvider() {
 }
 
 class SplitWidgetProvider : AppWidgetProvider() {
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) = QuickOpenWidget.forget(context, appWidgetIds)
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { QuickOpenWidget.updateRemote(context, QuickOpenWidget.Kind.SPLIT, it) }
     }

@@ -360,7 +360,20 @@ class WidgetManager(private val activity: Activity) {
         private val styled get() = backgroundOpacity < 1f || glass != null
         val isKeyed get() = keyed && keyColor != 0
         private val wrapped = ArrayList<GlassDrawable>()
-        private val keepStyled = ViewTreeObserver.OnPreDrawListener { applyStyle(); true }
+        /**
+         * Before each frame. A widget that can't be seen (Home hidden, another page) is left as it is: the frame it
+         * shows again runs this before it's drawn, and updates restyle it straight away ([updateAppWidget]).
+         */
+        private val keepStyled = ViewTreeObserver.OnPreDrawListener {
+            if ((styled || wrapped.isNotEmpty() || keyed) && isShown) {
+                styleAt.reset(); transformMatrixToGlobal(styleAt)
+                if (com.oneuiclone.home.ui.GlassMoves.onWindow(this, styleAt)) applyStyle()
+            }
+            true
+        }
+        private val styleAt = Matrix()
+        /** [applyStyle]'s views to wrap, reused frame to frame. */
+        private val styleTargets = ArrayList<View>()
         private val overrideClip = android.graphics.Path()
         private val overrideToWindow = Matrix()
 
@@ -458,7 +471,10 @@ class WidgetManager(private val activity: Activity) {
         private fun applyStyle() {
             if (!styled && wrapped.isEmpty() && !keyed) return
             val root = getChildAt(0) ?: return
-            val targets = backgroundImages(root) + listOfNotNull(backgroundView(root))
+            val targets = styleTargets
+            targets.clear()
+            backgroundImages(root, targets)
+            backgroundView(root)?.let { targets += it }
             wrapped.clear()
             for (v in targets) {
                 val d = (if (v is ImageView) v.drawable else v.background) ?: continue
@@ -494,6 +510,9 @@ class WidgetManager(private val activity: Activity) {
         private val keyToWindow = Matrix()
         private val keyGlassMatrix = Matrix()
         private var keyBitmap: Bitmap? = null
+        /** The glass's shader for the key effect, for [keyGlassFor]; moved, not made again, as the widget moves. */
+        private var keyGlassShader: BitmapShader? = null
+        private var keyGlassFor: Bitmap? = null
         private var keyOpacity = -1f
         private var keyW = 0
         private var keyH = 0
@@ -522,7 +541,9 @@ class WidgetManager(private val activity: Activity) {
             val sh = keyShader ?: RuntimeShader(ColourKey.AGSL).also { keyShader = it }
             val glassShader = if (bmp != null && keyToWindow.invert(keyGlassMatrix)) {
                 keyGlassMatrix.preScale(g.scale, g.scale)                 // glass pixels → window → this view
-                BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(keyGlassMatrix) }
+                (keyGlassShader?.takeIf { keyGlassFor === bmp }
+                    ?: BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also { keyGlassShader = it; keyGlassFor = bmp })
+                    .apply { setLocalMatrix(keyGlassMatrix) }
             } else ColourKey.NO_GLASS
             sh.setInputShader("glass", glassShader)
             sh.setFloatUniform("key", android.graphics.Color.red(key) / 255f, android.graphics.Color.green(key) / 255f,
@@ -618,7 +639,7 @@ class WidgetManager(private val activity: Activity) {
                 .append(", wrapped ").append(wrapped.size).append(", colour key ").append(keyed)
                 .append(" #").append(Integer.toHexString(keyColor)).append(" inner #").append(Integer.toHexString(keyInner)).append('\n')
             sb.append("background view: ").append(root?.let { backgroundView(it) }?.let { name(it) })
-                .append(", background images: ").append(root?.let { backgroundImages(it).size }).append("\n\n")
+                .append(", background images: ").append(root?.let { ArrayList<View>().also { out -> backgroundImages(it, out) }.size }).append("\n\n")
             fun walk(v: View, depth: Int) {
                 sb.append("  ".repeat(depth)).append(name(v))
                     .append(" [").append(v.left).append(',').append(v.top).append(' ').append(v.width).append('x').append(v.height).append(']')
@@ -668,18 +689,16 @@ class WidgetManager(private val activity: Activity) {
          * Older widgets (Google's search bar) draw their background as images instead: the ImageViews that fill
          * their parent before any content, at the first level down the single-child chain that has several views.
          */
-        private fun backgroundImages(root: View): List<ImageView> {
-            var g = root as? ViewGroup ?: return emptyList()
-            while (g.childCount == 1) g = g.getChildAt(0) as? ViewGroup ?: return emptyList()
-            if (g.width == 0 || g.height == 0) return emptyList()
-            val out = ArrayList<ImageView>()
+        private fun backgroundImages(root: View, out: MutableList<View>) {
+            var g = root as? ViewGroup ?: return
+            while (g.childCount == 1) g = g.getChildAt(0) as? ViewGroup ?: return
+            if (g.width == 0 || g.height == 0) return
             for (i in 0 until g.childCount) {
                 val c = g.getChildAt(i)
                 if (c.visibility == GONE) continue
                 if (c !is ImageView || c.width < g.width * 0.9f || c.height < g.height * 0.9f) break
                 out += c
             }
-            return out
         }
     }
 

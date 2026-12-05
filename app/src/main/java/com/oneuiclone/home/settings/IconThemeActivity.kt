@@ -28,8 +28,9 @@ class IconThemeActivity : OneUiPage() {
         // 13 Glass: each app's own icon with a subtle glass finish, light or dark.
         // 14 Clear Colour: each app's symbol in its own colours on clear frosted glass.
         // 15 Minimal Colour: Clear Colour's symbol alone, no plate.
+        // 16 Puffy: glossy stickers on dark frosted glass. 17 Liquid Silk: each app's colour with liquid waves.
         val STYLES = listOf("Default", "Themed", "Frosted", "Dark", "Minimal", "Dot", "Prism", "Stencil", "Satin",
-            "Doodle", "Sprinkles", "Comic", "Groovy", "Glass", "Clear Colour", "Minimal Colour")
+            "Doodle", "Sprinkles", "Comic", "Groovy", "Glass", "Clear Colour", "Minimal Colour", "Puffy", "Liquid Silk")
         val SUMMARIES = listOf(
             "Each app's own icon",
             "Your colour palette, or a colour you pick, on app icons",
@@ -47,10 +48,12 @@ class IconThemeActivity : OneUiPage() {
             "Each app's own icon with a subtle glass effect. Dark plates in dark mode",
             "Each app's colours on clear frosted glass over your wallpaper",
             "Just the symbols in each app's own colours, with no shape behind them",
+            "Glossy puffed-up colour symbols on dark frosted glass with a fine dot mesh",
+            "Each app's colour filled with soft liquid waves, with pearl white symbols",
         )
         /** The Icon theme page's groups, in order, and the styles in each. */
-        val GROUPS = listOf("Simple" to listOf(0, 1, 2, 14, 3, 4, 15, 13), "Stylish" to (5..8).toList(), "Playful" to (9..12).toList())
-        private val THEMED = setOf(1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+        val GROUPS = listOf("Simple" to listOf(0, 1, 2, 14, 3, 4, 15, 13), "Stylish" to listOf(5, 6, 7, 8, 16, 17), "Playful" to (9..12).toList())
+        private val THEMED = setOf(1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
         /** The styles with a light and a dark version (Dot, Prism, the playful ones and Glass), which get Light or dark. */
         private val LIGHT_AND_DARK = setOf(5, 6, 9, 10, 11, 12, 13)
         private const val COMIC = 11
@@ -59,7 +62,7 @@ class IconThemeActivity : OneUiPage() {
         /** The see-through styles (Frosted's plate, Clear Colour's veil), which get Icon transparency. */
         private val SEE_THROUGH = setOf(2, 14)
         /** The styles whose plate has a contour (One UI's emboss, Satin's, Glass's or Clear Colour's rim), which get Icon contour. */
-        private val CONTOURED = setOf(0, 1, 2, 3, 5, 6, 7, 8, 10, 12, 13, 14, 15)
+        private val CONTOURED = setOf(0, 1, 2, 3, 5, 6, 7, 8, 10, 12, 13, 14, 15, 16, 17)
         /** Each look's style index. */
         private val LOOKS = mapOf(
             5 to com.oneuiclone.home.icons.IconFactory.LOOK_DOT,
@@ -73,6 +76,8 @@ class IconThemeActivity : OneUiPage() {
             13 to com.oneuiclone.home.icons.IconFactory.LOOK_IOS,
             14 to com.oneuiclone.home.icons.IconFactory.LOOK_CLEAR_COLOUR,
             15 to com.oneuiclone.home.icons.IconFactory.LOOK_MINIMAL_COLOUR,
+            16 to com.oneuiclone.home.icons.IconFactory.LOOK_PUFFY,
+            17 to com.oneuiclone.home.icons.IconFactory.LOOK_FLUID,
         )
 
         /** Saves style [s] (Default, Themed, …, Glass). The icon shape stays as it is (the user's choice, 0.209). */

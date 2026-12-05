@@ -36,6 +36,14 @@ class TouchRipple(private val samsungPxScale: Float) {
     private class Entry(val view: View, val anim: ValueAnimator, val baseX: Float, val baseY: Float)
 
     private val active = ArrayList<Entry>()
+    /** [pulse]'s pending turn back, and the view it was posted on: a new press, settle or reset drops it. */
+    private var pendingReverse: Runnable? = null
+    private var pendingReverseOn: View? = null
+
+    private fun cancelPendingReverse() {
+        pendingReverse?.let { pendingReverseOn?.removeCallbacks(it) }
+        pendingReverse = null; pendingReverseOn = null
+    }
 
     /** @param tx,ty touch point in screen coordinates. */
     fun start(views: List<View>, tx: Float, ty: Float) = launch(views, tx, ty, DURATION, Easing.RIPPLE)
@@ -99,6 +107,7 @@ class TouchRipple(private val samsungPxScale: Float) {
      * (a folder about to open out of it measures where it rests).
      */
     fun settle(ms: Long = 120L, snap: View? = null) {
+        cancelPendingReverse()
         val back = ArrayList<Entry>()
         for (e in active) {
             e.anim.cancel()
@@ -126,10 +135,13 @@ class TouchRipple(private val samsungPxScale: Float) {
     fun pulse(views: List<View>, tx: Float, ty: Float) {
         start(views, tx, ty)
         val first = active.firstOrNull()?.view ?: return
-        first.postDelayed({ reverse() }, DURATION / 2)
+        val r = Runnable { pendingReverse = null; pendingReverseOn = null; reverse() }
+        pendingReverse = r; pendingReverseOn = first
+        first.postDelayed(r, DURATION / 2)
     }
 
     fun reset() {
+        cancelPendingReverse()
         for (e in active) {
             e.anim.cancel()
             e.view.translationX = e.baseX

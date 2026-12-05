@@ -42,6 +42,8 @@ class StateController(
 
     /** The next transition is Lift-Off (set before [begin]; cleared when it settles). */
     var liftHome = false
+    /** The Lift-Off blur radius on [home] now (0 = none, −1 = not known: set on the next frame whatever it is). */
+    private var liftRadius = -1f
     /** No blur on low-RAM (Go) phones: Home only grows and fades there. */
     private val liftBlur = if (home.context.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice) 0f
         else home.resources.displayMetrics.density * LIFT_BLUR_DP
@@ -55,6 +57,7 @@ class StateController(
         // composite cached layers while scaling/fading (no per-frame redraw of every icon)
         home.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         apps.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        liftRadius = -1f
         onTransitionStart?.invoke(towardApps)
     }
 
@@ -127,7 +130,7 @@ class StateController(
         val showApps = newState == State.APPS
         home.setLayerType(View.LAYER_TYPE_NONE, null)
         apps.setLayerType(View.LAYER_TYPE_NONE, null)
-        home.setRenderEffect(null)
+        home.setRenderEffect(null); liftRadius = 0f
         liftHome = false
         // settle exactly
         setScreen(apps, showApps)
@@ -174,7 +177,12 @@ class StateController(
         home.translationY = 0f
         home.alpha = 1f - ((g - 0.12f) / 0.63f).coerceIn(0f, 1f)
         val r = liftBlur * e
-        home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        val want = if (r < 0.5f) 0f else r
+        // a faded-out Home isn't drawn: its blur waits, and is brought up to date on the first frame it shows again
+        if (home.alpha > 0f && want != liftRadius) {
+            liftRadius = want
+            home.setRenderEffect(if (want == 0f) null else RenderEffect.createBlurEffect(want, want, Shader.TileMode.CLAMP))
+        }
         // the Apps screen only lends its background here (its grid stays hidden under the search)
         apps.scaleX = 1f; apps.scaleY = 1f; apps.translationY = 0f
         apps.alpha = g

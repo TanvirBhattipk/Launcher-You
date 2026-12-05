@@ -2,16 +2,23 @@ package com.oneuiclone.home.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.view.MotionEvent
 import android.view.View
+import com.oneuiclone.home.motion.Easing
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Zoom In open (iOS-style): the tapped icon grows into a card in the app's splash colour, its icon growing into
@@ -64,7 +71,13 @@ class LaunchCard(context: Context) : View(context) {
      */
     var retracting = false
 
-    /** Spring progress 0 → 1 (may overshoot a little). */
+    /**
+     * Glass Unfold (0.302, mockup 4): [progress] runs linearly 0 → 1 over [UNFOLD_MS]; the first [UNFOLD_DIP] is a
+     * weighted keycap press, then the card unfolds with 3D perspective tilt, frosted rim and a diagonal specular glint.
+     */
+    var unfold = false
+
+    /** Spring progress 0 → 1 (may overshoot a little), or linear 0 → 1 when [unfold] is true. */
     var progress = 0f
         set(v) { field = v; invalidate() }
 
@@ -74,14 +87,24 @@ class LaunchCard(context: Context) : View(context) {
     private val dimPaint = Paint().apply { color = Color.BLACK }
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val iconPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shaped = com.oneuiclone.home.icons.ShapedIcon()
+    private val camera = Camera()
+    private val camMatrix = Matrix()
+    private val unfoldSpring = Easing.spring(310f, 0.85f, 440L)
     private val rect = RectF()
+    private val shadowRect = RectF()
     private val iconRect = RectF()
     private val iconBounds = Rect()
     private val clip = Path()
+    private val cardClip = Path()
     private val shapeClip = Path()
+    private var sheenWidth = 0f
 
     override fun onDraw(canvas: Canvas) {
+        if (unfold) { drawUnfold(canvas); return }
         val p = progress
         val pc = p.coerceIn(0f, 1f)
         dimPaint.alpha = (DIM * pc * 255).toInt()
@@ -146,6 +169,168 @@ class LaunchCard(context: Context) : View(context) {
         canvas.restore()
     }
 
+    /**
+     * Glass Unfold (0.302, mockup 4): weighted keycap dip → 3D perspective card rise with dynamic elevation shadow,
+     * frosted edge rim, and a diagonal specular glint sweeping across the tilting face as it levels flat.
+     */
+    private fun drawUnfold(canvas: Canvas) {
+        val t = progress.coerceIn(0f, 1f)
+        val density = resources.displayMetrics.density
+        val side = ((from.centerX() - width / 2f) / (width / 2f).coerceAtLeast(1f)).coerceIn(-1f, 1f)
+
+        // Phase 1: weighted keycap dip (first 60 ms on open, skipped when retracting)
+        if (!retracting && t < UNFOLD_DIP) {
+            val d = smoothstep(t / UNFOLD_DIP)
+            rect.set(from)
+            val sc = lerp(1f, 0.89f, d)
+            applyCamera(canvas, rect.centerX(), rect.centerY(), -10f * d, 6f * side * d, sc)
+            drawIconOnly(canvas, rect, 0f, 1f)
+            canvas.restore()
+            return
+        }
+
+        // Phase 2: 3D perspective rise & unfold
+        val u = if (retracting) t else ((t - UNFOLD_DIP) / (1f - UNFOLD_DIP)).coerceIn(0f, 1f)
+        val p = if (retracting) u else unfoldSpring.getInterpolation(u)
+        val pc = p.coerceIn(0f, 1f)
+
+        // Dim scrim over receding Home plane
+        dimPaint.alpha = (UNFOLD_DIM * smoothstep((u / 0.78f).coerceIn(0f, 1f)) * 255).toInt()
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
+
+        val ex = width * (1f - endScale) / 2f
+        val ey = height * (1f - endScale) / 2f
+        rect.set(lerp(from.left, ex, p), lerp(from.top, ey, p), lerp(from.right, width - ex, p), lerp(from.bottom, height - ey, p))
+        val r = lerp(startRadius, endRadius, smoothstep(pc))
+
+        // 3D perspective tilt peaking mid-flight and leveling flat at full screen
+        val tiltU = (u / 0.82f).coerceIn(0f, 1f)
+        val tiltEnv = (sin(tiltU * PI) * (1.0 - 0.35 * tiltU)).toFloat().coerceAtLeast(0f)
+        val rx = (if (retracting) -9f else 14f) * tiltEnv
+        val ry = (if (retracting) 10f else -14f) * side * tiltEnv
+        applyCamera(canvas, rect.centerX(), rect.centerY(), rx, ry, 1f)
+
+        // Dynamic soft elevation shadow widening with 3D lift
+        if (tiltEnv > 0.01f) {
+            val lift = (8f + 26f * tiltEnv) * density
+            val spread = (4f + 16f * tiltEnv) * density
+            shadowRect.set(rect.left - spread * 0.45f, rect.top + lift * 0.35f, rect.right + spread * 0.45f, rect.bottom + lift)
+            shadowPaint.alpha = (54f * tiltEnv).toInt()
+            canvas.drawRoundRect(shadowRect, r + spread * 0.3f, r + spread * 0.3f, shadowPaint)
+            shadowRect.set(rect.left - spread * 0.18f, rect.top + lift * 0.18f, rect.right + spread * 0.18f, rect.bottom + lift * 0.55f)
+            shadowPaint.alpha = (66f * tiltEnv).toInt()
+            canvas.drawRoundRect(shadowRect, r + spread * 0.15f, r + spread * 0.15f, shadowPaint)
+        }
+
+        // Card fill (honours dark/themed/glass plates and custom icon shapes)
+        val dark = fromColor
+        val c = if (dark == null) color else androidx.core.graphics.ColorUtils.blendARGB(dark, color,
+            ((pc - DARK_HOLD) / DARK_TURN).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) })
+        cardPaint.color = c
+        val shown = if (fadeIn) (pc / FADE_IN).coerceAtMost(1f) else 1f
+        val surfaceIn = smoothstep((u / 0.36f).coerceIn(0f, 1f))
+        val solid = lerp(fromAlpha, 1f, (pc / FROM_ALPHA_GONE).coerceAtMost(1f))
+        cardPaint.alpha = (Color.alpha(c) * shown * solid * (if (fadeIn) 1f else lerp(0.15f, 1f, surfaceIn))).toInt()
+        val shape = fromShape?.takeIf { pc < SHAPE_GONE }
+        if (shape != null) {
+            val size = lerp(from.width(), com.oneuiclone.home.icons.IconShape.cover(rect.width(), rect.height()), pc / SHAPE_GONE)
+            com.oneuiclone.home.icons.IconShape.path(shapeClip, rect.centerX(), rect.centerY(), size, shape)
+            canvas.save()
+            canvas.clipPath(shapeClip)
+        }
+        canvas.drawRoundRect(rect, r, r, cardPaint)
+        if (shape != null) canvas.restore()
+
+        // Diagonal specular sheen sweeping across the tilting glass face
+        if (!retracting && u > 0.04f && u < 0.88f) {
+            val su = Easing.STANDARD.getInterpolation(((u - 0.04f) / 0.84f).coerceIn(0f, 1f))
+            val sheenAlpha = (sin(su * PI).toFloat() * (if (isLight) 0.78f else 0.30f)).coerceIn(0f, 1f)
+            if (sheenAlpha > 0.01f) {
+                val bandW = rect.width().coerceAtLeast(from.width()) * 0.65f
+                if (kotlin.math.abs(bandW - sheenWidth) > 8f) {
+                    sheenWidth = bandW
+                    sheenPaint.shader = LinearGradient(-bandW / 2f, 0f, bandW / 2f, 0f,
+                        intArrayOf(0x00FFFFFF, 0xFFFFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+                }
+                cardClip.rewind()
+                cardClip.addRoundRect(rect, r, r, Path.Direction.CW)
+                canvas.save()
+                canvas.clipPath(cardClip)
+                val travel = lerp(-rect.width() * 0.75f, rect.width() * 0.75f, su)
+                canvas.translate(rect.centerX() + travel, rect.centerY() + travel * 0.35f)
+                canvas.rotate(28f)
+                sheenPaint.alpha = (sheenAlpha * 255).toInt()
+                val bandH = kotlin.math.hypot(rect.width(), rect.height()) * 1.2f
+                canvas.drawRect(-bandW / 2f, -bandH / 2f, bandW / 2f, bandH / 2f, sheenPaint)
+                canvas.restore()
+            }
+        }
+
+        // Crisp frosted glass border rim while card is elevated
+        val borderVis = smoothstep((u / 0.14f).coerceIn(0f, 1f)) * (1f - smoothstep(((u - 0.72f) / 0.24f).coerceIn(0f, 1f)))
+        if (borderVis > 0.01f) {
+            borderPaint.strokeWidth = 1.5f * density
+            borderPaint.color = Color.argb((148f * borderVis).toInt(), 255, 255, 255)
+            canvas.drawRoundRect(rect, r, r, borderPaint)
+        }
+
+        // Centered icon morphing from Home size into splash circle
+        val size = lerp(if (fromIconPx < 0f) from.width() else fromIconPx, splashIconPx, pc)
+        iconRect.set(rect.centerX() - size / 2f, rect.centerY() - size / 2f, rect.centerX() + size / 2f, rect.centerY() + size / 2f)
+        drawIconOnly(canvas, iconRect, pc, shown)
+        canvas.restore()
+    }
+
+    private fun applyCamera(canvas: Canvas, cx: Float, cy: Float, rx: Float, ry: Float, scale: Float) {
+        canvas.save()
+        camera.save()
+        camera.setLocation(0f, 0f, -12f * (width / 450f).coerceAtLeast(1f))
+        camera.rotateX(rx)
+        camera.rotateY(ry)
+        camera.getMatrix(camMatrix)
+        camera.restore()
+        camMatrix.preTranslate(-cx, -cy)
+        camMatrix.postScale(scale, scale)
+        camMatrix.postTranslate(cx, cy)
+        canvas.concat(camMatrix)
+    }
+
+    private fun drawIconOnly(canvas: Canvas, bounds: RectF, pc: Float, shown: Float) {
+        val ir = lerp(ICON_RADIUS, 0.5f, (pc * 1.6f).coerceAtMost(1f)) * bounds.width()
+        clip.rewind()
+        clip.addRoundRect(bounds, ir, ir, Path.Direction.CW)
+        if (shown < 1f) canvas.saveLayerAlpha(bounds, (shown * 255).toInt()) else canvas.save()
+        val big = splashIcon
+        if (fromColor != null && pc < DARK_HOLD && big != null) splashIconAt = android.os.SystemClock.uptimeMillis()
+        var bigAlpha = if (big == null) 0f else ((android.os.SystemClock.uptimeMillis() - splashIconAt) / SWAP_MS.toFloat()).coerceIn(0f, 1f)
+        if (retracting) bigAlpha = minOf(bigAlpha, ((pc - RETRACT_ICON_GONE) / RETRACT_ICON_TURN).coerceIn(0f, 1f))
+        icon?.let {
+            iconPaint.alpha = ((1f - bigAlpha) * 255).toInt()
+            if (iconPaint.alpha > 0) shaped.draw(canvas, it, bounds, iconPaint)
+        }
+        canvas.clipPath(clip)
+        if (big != null && bigAlpha > 0f) {
+            if (bigAlpha < 1f) canvas.saveLayerAlpha(bounds, (bigAlpha * 255).toInt())
+            if (big is AdaptiveIconDrawable) {
+                val out = bounds.width() / 4f
+                iconBounds.set((bounds.left - out).toInt(), (bounds.top - out).toInt(), (bounds.right + out).toInt(), (bounds.bottom + out).toInt())
+                big.background?.let { it.bounds = iconBounds; it.draw(canvas) }
+                big.foreground?.let { it.bounds = iconBounds; it.draw(canvas) }
+            } else {
+                bounds.roundOut(iconBounds)
+                big.bounds = iconBounds
+                big.draw(canvas)
+            }
+            if (bigAlpha < 1f) { canvas.restore(); postInvalidateOnAnimation() }
+        }
+        canvas.restore()
+    }
+
+    private fun smoothstep(v: Float): Float {
+        val c = v.coerceIn(0f, 1f)
+        return c * c * (3f - 2f * c)
+    }
+
     /** Covers Home until it's gone: taps mustn't reach the icons underneath (they may again once it's shrinking back). */
     override fun onTouchEvent(event: MotionEvent) = !retracting
 
@@ -154,6 +339,9 @@ class LaunchCard(context: Context) : View(context) {
     companion object {
         /** How much Home darkens behind the card. */
         const val DIM = 0.25f
+        /** Glass Unfold: how much Home darkens behind the 3D tilting card, and fraction of [progress] spent in the dip. */
+        const val UNFOLD_DIM = 0.36f
+        const val UNFOLD_DIP = 0.12f
         /** Corner radius of a Home icon as a fraction of its size; the card's clip morphs from it to a circle. */
         const val ICON_RADIUS = 0.3f
         private const val SWAP_MS = 120L

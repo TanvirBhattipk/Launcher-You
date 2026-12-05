@@ -114,10 +114,7 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
     private val drawnAt = Matrix()
     private val glassAt = Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
-        if (glass != null) {
-            toWindow.reset(); transformMatrixToGlobal(toWindow)
-            if (toWindow != drawnAt) invalidate()
-        }
+        if (glass != null && GlassMoves.moved(this, toWindow, drawnAt)) invalidate()
         true
     }
 
@@ -183,8 +180,28 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
     }
 
     private val outlinePath = Path()
-    private var outlineKey: List<Any>? = null
     private val outlineRect = RectF()
+    private val outlineMatrix = Matrix()
+    // what [outlinePath] was made from (no list per frame: the hover plate grows over 100 ms)
+    private var outlineValid = false
+    private var outlineSize = 0
+    private var outlineScale = 0f
+    private var outlineN = 0
+    private var outlineLayout = ""
+    private var outlineShape = ""
+    private var outlineContainer = ""
+    private var outlineHidden: Set<Int> = emptySet()
+    /** [appShapes] for the outline, kept while the preview's apps stay put (a hover only grows the plate). */
+    private val outlineApps = Path()
+    private var outlineAppsValid = false
+    private var outlineAppsSize = 0
+    private var outlineAppsN = 0
+    private var outlineAppsCount = 0
+    private var outlineAppsLayout = ""
+    private var outlineAppsShape = ""
+    private var outlineAppsContainer = ""
+    private var outlineAppsPlate = 0f
+    private var outlineAppsHidden: Set<Int> = emptySet()
 
     /**
      * The container's outline at [scale] about its centre, in icon coordinates: its shape, joined with each preview
@@ -193,13 +210,33 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
     private fun outline(scale: Float): Path {
         // every layout: Pixel's four poke past the plate a little too (0.235 joined them only for Outside)
         val n = if (previewAlpha > 0f) minOf(previewSlots, previews.size) else 0
-        val key = listOf(iconSize, scale, n, layout, IconShape.current, IconShape.container, hiddenPreviews)
-        if (key == outlineKey) return outlinePath
-        outlineKey = key
+        val lay = layout; val cur = IconShape.current; val con = IconShape.container; val hid = hiddenPreviews
+        if (outlineValid && outlineSize == iconSize && outlineScale == scale && outlineN == n && outlineLayout == lay &&
+            outlineShape == cur && outlineContainer == con && outlineHidden == hid) return outlinePath
+        outlineValid = true
+        outlineSize = iconSize; outlineScale = scale; outlineN = n; outlineLayout = lay
+        outlineShape = cur; outlineContainer = con; outlineHidden = hid
         outlinePath.reset()
-        shape.transform(Matrix().apply { setScale(scale, scale, iconSize / 2f, iconSize / 2f) }, outlinePath)
-        if (n > 0) outlinePath.op(appShapes(), Path.Op.UNION)
+        outlineMatrix.setScale(scale, scale, iconSize / 2f, iconSize / 2f)
+        shape.transform(outlineMatrix, outlinePath)
+        if (n > 0) outlinePath.op(outlineAppShapes(n, lay, cur, con, hid), Path.Op.UNION)
         return outlinePath
+    }
+
+    /** [appShapes], made again only when what places the preview's apps changed. */
+    private fun outlineAppShapes(n: Int, lay: String, cur: String, con: String, hid: Set<Int>): Path {
+        val plate = plateScale
+        val count = previews.size
+        if (!outlineAppsValid || outlineAppsSize != iconSize || outlineAppsN != n || outlineAppsCount != count ||
+            outlineAppsLayout != lay || outlineAppsShape != cur || outlineAppsContainer != con || outlineAppsPlate != plate ||
+            outlineAppsHidden != hid) {
+            outlineAppsValid = true
+            outlineAppsSize = iconSize; outlineAppsN = n; outlineAppsCount = count; outlineAppsLayout = lay
+            outlineAppsShape = cur; outlineAppsContainer = con; outlineAppsPlate = plate; outlineAppsHidden = hid
+            outlineApps.reset()
+            buildAppShapes(outlineApps)
+        }
+        return outlineApps
     }
 
     /**
@@ -207,8 +244,10 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
      * (Pixel's four, Outside). A pop-up or full folder closing into the icon lands on the plate and these together, so
      * the icon taking over doesn't add them in one frame (recording 7000: Pixel folders landed as a plain circle).
      */
-    fun appShapes(): Path {
-        val out = Path()
+    fun appShapes(): Path = Path().also { buildAppShapes(it) }
+
+    /** [appShapes] into [out] (empty). */
+    private fun buildAppShapes(out: Path) {
         for (i in 0 until minOf(previewSlots, previews.size)) {
             if (i in hiddenPreviews) continue
             childRect(i, outlineRect)
@@ -216,7 +255,6 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
             app.offset(outlineRect.left, outlineRect.top)
             out.op(app, Path.Op.UNION)
         }
-        return out
     }
 
     /** Position of preview child [rank] relative to icon top-left. */

@@ -385,8 +385,18 @@ class StylePreview(private val activity: Activity) {
                     hasCustomTint = item.color != 0
                 } else FolderIconView(activity, dp).apply { previews = content.map { it.first } }).apply {
                     label = item.title
+                    val smoked = look.dark || (look.themed && (look.look == IconFactory.LOOK_PUFFY ||
+                        (look.look == IconFactory.LOOK_IOS && IconFactory.lookNight(look.mode, iconFactory.isNight()))))
                     val seeThrough = look.themed && !look.dark && (look.plateAlpha < 1f || look.look == IconFactory.LOOK_CLEAR_COLOUR)
-                    if (this !is LargeFolderIconView && item.color == 0 && seeThrough) {
+                    if (this !is LargeFolderIconView && item.color == 0 && smoked) {
+                        bgColor = com.oneuiclone.home.icons.Puffy.FOLDER_TINT
+                        fillOpacity = 1f
+                        glass = this@StylePreview.glass
+                    } else if (this !is LargeFolderIconView && item.color == 0 && look.themed && look.look == IconFactory.LOOK_FLUID) {
+                        bgColor = com.oneuiclone.home.icons.Fluid.FOLDER_TINT
+                        fillOpacity = 1f
+                        glass = this@StylePreview.glass
+                    } else if (this !is LargeFolderIconView && item.color == 0 && seeThrough) {
                         val acc = if (look.themeColor != 0) look.themeColor else IconFactory.themeAccent(activity)
                         val ta = look.plateAlpha * (if (look.look == IconFactory.LOOK_CLEAR_COLOUR) (1f + IconFactory.CLEAR_VEIL_FOOT) / 2f else 1f)
                         bgColor = (acc and 0x00FFFFFF) or ((ta.coerceIn(0f, 1f) * 255).toInt() shl 24)

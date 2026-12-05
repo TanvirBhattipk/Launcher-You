@@ -51,7 +51,7 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
     var iconVisible = true
         set(v) { field = v; invalidate() }
     var labelAlpha = 1f
-        set(v) { field = v; invalidate() }
+        set(v) { if (field != v) { field = v; invalidate() } }
     /** The icon's own fade (its label keeps [labelAlpha]), for apps that come into a folder without flying there. */
     var iconAlpha = 1f
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -103,6 +103,19 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
     private var shadowAlpha = 0x59
     private var drawnLabel: CharSequence = ""
     private val dst = Rect()
+    /** [textPaint]'s font metrics, read again only when its text size or typeface changes. */
+    private val labelMetrics = Paint.FontMetrics()
+    private var metricsSize = Float.NaN
+    private var metricsFace: Typeface? = null
+
+    /** [textPaint]'s metrics, as [Paint.getFontMetrics] gives them (letter spacing doesn't change them). */
+    private fun labelMetrics(): Paint.FontMetrics {
+        if (textPaint.textSize != metricsSize || textPaint.typeface !== metricsFace) {
+            textPaint.getFontMetrics(labelMetrics)
+            metricsSize = textPaint.textSize; metricsFace = textPaint.typeface
+        }
+        return labelMetrics
+    }
 
     init {
         isClickable = true
@@ -112,7 +125,7 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
 
     /** Top of the icon inside this view: icon+gap+label block is centred vertically. */
     open fun iconTop(): Int {
-        val fm = textPaint.fontMetrics
+        val fm = labelMetrics()
         val labelH = if (showLabel) (fm.descent - fm.ascent) + dp.iconLabelGapPx else 0f
         val block = iconHeight + labelH
         return ((height - block) / 2f).toInt().coerceAtLeast(0)
@@ -173,7 +186,7 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
         val la = if (showLabel) labelAlpha else peekLabel * labelAlpha
         if (la > 0f) {
             if (drawnLabel.isEmpty() && label.isNotEmpty()) fitLabel()
-            val fm = textPaint.fontMetrics
+            val fm = labelMetrics()
             val baseline = top + iconHeight + dp.iconLabelGapPx - fm.ascent
             val overrideDark = if (GlassPaint.overrideActive) GlassPaint.overrideDarkText else null
             if (overrideDark != null && overrideDark != darkText) {
@@ -204,6 +217,12 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
         setShadowLayer(dp.dp(1f), 0f, 0f, 0x33000000)                      // BADGE_SHADOW
     }
     private val badgeRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val badgeRect = android.graphics.RectF()
+    /** Which shadow [badgePaint] has (orange's or the cream badges'), null before the first badge. */
+    private var badgeShadowOrange: Boolean? = null
+    private val badgeFace600 by lazy(LazyThreadSafetyMode.NONE) { Fonts.ui(context, 600) }
+    private val badgeFace700 by lazy(LazyThreadSafetyMode.NONE) { Fonts.ui(context, 700) }
+    private val badgeMetrics = Paint.FontMetrics()
     private val badgeText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFCFCFC.toInt()                                          // badge_number_color
         textAlign = Paint.Align.CENTER
@@ -219,10 +238,16 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
         if (badgeCount <= 0) return
         val s = iconSize.toFloat()
         val orange = badgeStyle == com.oneuiclone.home.settings.Prefs.BADGE_ORANGE
-        if (orange) { badgePaint.color = BADGE_ORANGE_BG; badgePaint.setShadowLayer(dp.dp(1f), 0f, 0f, 0x33000000); badgeText.color = 0xFFFCFCFC.toInt() }
-        else {
+        if (orange) {
+            badgePaint.color = BADGE_ORANGE_BG
+            if (badgeShadowOrange != true) { badgePaint.setShadowLayer(dp.dp(1f), 0f, 0f, 0x33000000); badgeShadowOrange = true }
+            badgeText.color = 0xFFFCFCFC.toInt()
+        } else {
             badgePaint.color = BADGE_CREAM
-            badgePaint.setShadowLayer(dp.dp(3f), 0f, dp.dp(1.2f), 0x4D000000)        // mockup: 0 3px 9px rgba(0,0,0,.3)
+            if (badgeShadowOrange != false) {
+                badgePaint.setShadowLayer(dp.dp(3f), 0f, dp.dp(1.2f), 0x4D000000)        // mockup: 0 3px 9px rgba(0,0,0,.3)
+                badgeShadowOrange = false
+            }
             badgeText.color = deepShade(context)
         }
         if (!orange && (!badgeNumber || badgeStyle == com.oneuiclone.home.settings.Prefs.BADGE_QUIET)) {
@@ -244,7 +269,7 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
         val d = s * (if (orange) 0.327f else 0.345f)
         val txt = if (badgeCount > 999) "999+" else badgeCount.toString()
         badgeText.textSize = if (s > dp.dp(48f)) dp.dp(12f) else dp.dp(9f)
-        badgeText.typeface = Fonts.ui(context, if (orange) 600 else 700)
+        badgeText.typeface = if (orange) badgeFace600 else badgeFace700
         val pad = dp.dp(2f)
         val (cx, w) = when {
             badgeCount < 10 -> s * (0.5f + 0.3965f - pullIn) to d
@@ -253,7 +278,8 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
             else -> s * (0.5f + 0.24f - pullIn) - pad to s * 0.64f + 2 * pad
         }
         val half = maxOf(w, badgeText.measureText(txt) + 2 * pad) / 2f
-        val r = android.graphics.RectF(left + cx - half, cy - d / 2f, left + cx + half, cy + d / 2f)
+        val r = badgeRect
+        r.set(left + cx - half, cy - d / 2f, left + cx + half, cy + d / 2f)
         canvas.drawRoundRect(r, d / 2f, d / 2f, badgePaint)
         if (!orange) {
             // a hairline warm rim so the cream reads on light glass too (mockup: inset 1.5px rgba(90,45,20,.14))
@@ -262,7 +288,8 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
             r.inset(h, h)
             canvas.drawRoundRect(r, d / 2f - h, d / 2f - h, badgeRing)
         }
-        val fm = badgeText.fontMetrics
+        val fm = badgeMetrics
+        badgeText.getFontMetrics(fm)
         canvas.drawText(txt, r.centerX(), r.centerY() - (fm.ascent + fm.descent) / 2f, badgeText)
     }
 
@@ -331,8 +358,7 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
         set(v) { field = v; shaped.container = v; platePathSize = -1; invalidate() }
     private val shapeId get() = if (containerShape) com.oneuiclone.home.icons.IconShape.container else com.oneuiclone.home.icons.IconShape.current
     private val plateMoved = android.view.ViewTreeObserver.OnPreDrawListener {
-        plateToWindow.reset(); transformMatrixToGlobal(plateToWindow)
-        if (plateToWindow != plateDrawnAt) invalidate()
+        if (GlassMoves.moved(this, plateToWindow, plateDrawnAt)) invalidate()
         true
     }
 

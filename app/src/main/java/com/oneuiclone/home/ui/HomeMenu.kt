@@ -257,6 +257,13 @@ class HomeMenu(
 
         init { isClickable = true }
 
+        private val box = RectF()
+        /** The colours' gradient and what it was made for (it redraws on each press). */
+        private var swatch: android.graphics.LinearGradient? = null
+        private var swatchW = Float.NaN
+        private var swatchH = Float.NaN
+        private var swatchCols: IntArray? = null
+
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
             clip.reset(); clip.addRoundRect(0f, 0f, w, h, radius, radius, Path.Direction.CW)
@@ -274,18 +281,21 @@ class HomeMenu(
                     val b = t.thumb
                     val f = maxOf(w / b.width, h / b.height)
                     val dw = b.width * f; val dh = b.height * f
-                    c.drawBitmap(b, null, RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f), p)
+                    box.set((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f)
+                    c.drawBitmap(b, null, box, p)
                 }
                 else -> {
                     // set elsewhere: Launchii can't read it, so its colours stand in
-                    val cols = t.colours?.takeIf { it.size >= 2 } ?: intArrayOf(0xFF3A4A6B.toInt(), 0xFF1C2333.toInt())
-                    p.shader = android.graphics.LinearGradient(0f, 0f, w * 0.3f, h, cols, null, android.graphics.Shader.TileMode.CLAMP)
+                    val cols = t.colours?.takeIf { it.size >= 2 } ?: SWATCH_FALLBACK
+                    val made = swatch?.takeIf { w == swatchW && h == swatchH && cols.contentEquals(swatchCols) }
+                    p.shader = made ?: android.graphics.LinearGradient(0f, 0f, w * 0.3f, h, cols, null, android.graphics.Shader.TileMode.CLAMP)
+                        .also { swatch = it; swatchW = w; swatchH = h; swatchCols = cols.copyOf() }
                     c.drawRect(0f, 0f, w, h, p)
                     p.shader = null
                 }
             }
             val overlay = t.overlay ?: home
-            if (!t.add && overlay != null) c.drawBitmap(overlay, null, RectF(0f, 0f, w, h), p)
+            if (!t.add && overlay != null) { box.set(0f, 0f, w, h); c.drawBitmap(overlay, null, box, p) }
             c.restore()
         }
 
@@ -365,3 +375,6 @@ class HomeMenu(
         companion object { const val WIDGETS = 0; const val ICONS = 1; const val EDIT = 2; const val SETTINGS = 3 }
     }
 }
+
+/** A wallpaper set elsewhere with no colours to show: these stand in. */
+private val SWATCH_FALLBACK = intArrayOf(0xFF3A4A6B.toInt(), 0xFF1C2333.toInt())

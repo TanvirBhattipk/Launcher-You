@@ -4,12 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
+import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
@@ -43,6 +46,8 @@ class OpeningAnimationActivity : OneUiPage() {
     private val styles = listOf(
         Style(Prefs.OPEN_SMOOTH, "Smooth", "Home sinks back a little and the app fades in. Quick and quiet.", null),
         Style(Prefs.OPEN_ZOOM_IN, "Zoom In", "The icon grows into a card in the app's colour, which becomes the app.", null),
+        Style(Prefs.OPEN_GLASS_UNFOLD, "Glass Unfold", "The icon dips like a keycap, then unfolds as a 3D tilting glass card with a sweeping specular glint.", null),
+        Style(Prefs.OPEN_SILK_BLOOM, "Silk Bloom", "Three soft colour lobes from the icon diffuse across frosted wallpaper while the icon glides to the middle.", LiveWallpaper.Kind.SILK_BLOOM),
         Style(Prefs.OPEN_AURA, "Aura", "Your wallpaper blurs and dims while a glow in the app's colours rises to the middle.", LiveWallpaper.Kind.AURA),
         Style(Prefs.OPEN_SHUTTER, "Shutter", "Slats in the app's colour roll down from the icon's row, and the icon slides to the middle.", LiveWallpaper.Kind.SHUTTER),
         Style(Prefs.OPEN_ORBIT, "Orbit", "Lights in the app's colours circle a point that glides to the middle of a darker wallpaper.", LiveWallpaper.Kind.ORBIT),
@@ -113,6 +118,7 @@ class OpeningAnimationActivity : OneUiPage() {
         note.visibility = if (s.kind != null && !LiveWallpaper.isActive(this)) View.VISIBLE else View.GONE
         player.style = s.kind
         player.zoomIn = s.key == Prefs.OPEN_ZOOM_IN
+        player.glassUnfold = s.key == Prefs.OPEN_GLASS_UNFOLD
         if (play) player.restart()
     }
 
@@ -146,15 +152,16 @@ class OpeningAnimationActivity : OneUiPage() {
             minLines = 2
         }
         list.addView(what)
-        // the chips, four to a row
+        // the chips: 3 built-in styles on row 1, then 3 + 4 live wallpaper styles so longer names never clip
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8f), 0, dp(8f), 0) }
-        styles.chunked(4).forEach { rowStyles ->
+        val rows = listOf(styles.subList(0, 3), styles.subList(3, 6), styles.subList(6, styles.size))
+        rows.forEach { rowStyles ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             rowStyles.forEach { s ->
                 val chip = TextView(this).apply {
                     text = s.name
                     gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     typeface = Fonts.ui(this@OpeningAnimationActivity, 600)
                     isSingleLine = true
                     setOnClickListener {
@@ -190,7 +197,7 @@ class OpeningAnimationActivity : OneUiPage() {
             val summary = (r.getChildAt(1) as LinearLayout).getChildAt(1) as TextView
             liveShown = {
                 summary.text = (if (LiveWallpaper.isActive(this)) "On" else "Off") +
-                    " · Aura, Shutter, Orbit, Anticipate, Scan and Mist are drawn by it. In Wallpaper."
+                    " · Silk Bloom, Aura, Shutter, Orbit, Anticipate, Scan and Mist are drawn by it. In Wallpaper."
             }
         }
         card {
@@ -229,13 +236,20 @@ class OpeningAnimationActivity : OneUiPage() {
         val painter = OpenEffectPainter(context.resources.displayMetrics.density)
         var style: LiveWallpaper.Kind? = null
         var zoomIn = false
+        var glassUnfold = false
         private var scene: StylePreview.OpenScene? = null
         private var wall: Bitmap? = null
         private var splash = Color.WHITE
         private var t0 = 0L
         private val clip = Path()
+        private val cardClip = Path()
         private val bmp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val camera = Camera()
+        private val camMatrix = Matrix()
+        private val unfoldSpring = Easing.spring(310f, 0.85f, 440L)
         private val wallMatrix = Matrix()
         private val base = WallpaperLayer.systemScale()
         private val rect = RectF()
@@ -251,12 +265,14 @@ class OpeningAnimationActivity : OneUiPage() {
             t0 = SystemClock.uptimeMillis()
             val k = style
             effect = if (k == null) null else LiveWallpaper.OpenEffect(k, s.icon, s.iconRect.centerX(), s.iconRect.centerY(),
-                s.iconRect.width(), TAP_MS, splash).also { if (k == LiveWallpaper.Kind.SHUTTER) { it.splashIcon = s.icon; it.splashIconAt = TAP_MS } }
+                s.iconRect.width(), TAP_MS, splash).also {
+                if (k == LiveWallpaper.Kind.SHUTTER || k == LiveWallpaper.Kind.SILK_BLOOM) { it.splashIcon = s.icon; it.splashIconAt = TAP_MS }
+            }
             postInvalidateOnAnimation()
         }
 
         /** When the app has covered the screen, in ms after the tap. */
-        private fun appAt() = when { style != null -> 1050f; zoomIn -> 520f; else -> 230f }
+        private fun appAt() = when { style != null -> 1050f; zoomIn || glassUnfold -> 520f; else -> 230f }
 
         override fun onDraw(c: Canvas) {
             val s = scene ?: return
@@ -280,7 +296,7 @@ class OpeningAnimationActivity : OneUiPage() {
                 wallMatrix.postScale(base, base, W / 2f, H / 2f)
                 painter.draw(c, wallBmp, wallMatrix, e, W, H, now = now, minZoom = 1f / base)
             } else {
-                val z = if (e == null && m > 0f) 1f + 0.06f * Easing.CUBIC_OUT.getInterpolation(((if (back > 0f) RETURN_MS - back else m) / 280f).coerceIn(0f, 1f)) else 1f
+                val z = if (e == null && !glassUnfold && m > 0f) 1f + 0.06f * Easing.CUBIC_OUT.getInterpolation(((if (back > 0f) RETURN_MS - back else m) / 280f).coerceIn(0f, 1f)) else 1f
                 wallMatrix.postScale(base * z, base * z, W / 2f, H / 2f)
                 c.drawBitmap(wallBmp, wallMatrix, bmp)
             }
@@ -330,10 +346,67 @@ class OpeningAnimationActivity : OneUiPage() {
                 }
             }
 
+            // ---- Glass Unfold's 3D tilting card with keycap dip & specular sheen ----
+            if (glassUnfold && m > 0f && m < app) {
+                val t = (m / app).coerceIn(0f, 1f)
+                val ir = s.iconRect
+                val side = ((ir.centerX() - W / 2f) / (W / 2f).coerceAtLeast(1f)).coerceIn(-1f, 1f)
+                if (t < 0.12f) {
+                    val d = (t / 0.12f).let { it * it * (3f - 2f * it) }
+                    c.save()
+                    camera.save(); camera.setLocation(0f, 0f, -12f * (W / 450f).coerceAtLeast(1f))
+                    camera.rotateX(-10f * d); camera.rotateY(6f * side * d); camera.getMatrix(camMatrix); camera.restore()
+                    camMatrix.preTranslate(-ir.centerX(), -ir.centerY())
+                    camMatrix.postScale(1f - 0.11f * d, 1f - 0.11f * d)
+                    camMatrix.postTranslate(ir.centerX(), ir.centerY())
+                    c.concat(camMatrix)
+                    c.drawBitmap(s.icon, null, ir, bmp)
+                    c.restore()
+                } else {
+                    val u = ((t - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                    val p = unfoldSpring.getInterpolation(u)
+                    val pc = p.coerceIn(0f, 1f)
+                    fill.color = Color.argb((0.36f * u * 255).toInt(), 0, 0, 0)
+                    c.drawRect(0f, 0f, W, H, fill)
+                    rect.set(ir.left * (1f - p), ir.top * (1f - p), ir.right + (W - ir.right) * p, ir.bottom + (H - ir.bottom) * p)
+                    val r = ir.width() * 0.3f * (1f - pc) + radius / k * pc
+                    val tiltU = (u / 0.82f).coerceIn(0f, 1f)
+                    val tiltEnv = (kotlin.math.sin(tiltU * Math.PI) * (1.0 - 0.35 * tiltU)).toFloat().coerceAtLeast(0f)
+                    c.save()
+                    camera.save(); camera.setLocation(0f, 0f, -12f * (W / 450f).coerceAtLeast(1f))
+                    camera.rotateX(14f * tiltEnv); camera.rotateY(-14f * side * tiltEnv); camera.getMatrix(camMatrix); camera.restore()
+                    camMatrix.preTranslate(-rect.centerX(), -rect.centerY()); camMatrix.postTranslate(rect.centerX(), rect.centerY())
+                    c.concat(camMatrix)
+                    fill.color = splash
+                    fill.alpha = (255 * ((u / 0.3f).coerceAtMost(1f))).toInt()
+                    c.drawRoundRect(rect, r, r, fill)
+                    if (u > 0.04f && u < 0.88f) {
+                        val su = Easing.STANDARD.getInterpolation(((u - 0.04f) / 0.84f).coerceIn(0f, 1f))
+                        val bandW = rect.width().coerceAtLeast(ir.width()) * 0.65f
+                        sheen.shader = LinearGradient(-bandW / 2f, 0f, bandW / 2f, 0f,
+                            intArrayOf(0x00FFFFFF, 0xFFFFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+                        sheen.alpha = (kotlin.math.sin(su * Math.PI).toFloat() * (if (Color.luminance(splash) > 0.5f) 0.78f else 0.32f) * 255).toInt()
+                        cardClip.rewind(); cardClip.addRoundRect(rect, r, r, Path.Direction.CW)
+                        c.save(); c.clipPath(cardClip)
+                        val travel = -rect.width() * 0.75f + rect.width() * 1.5f * su
+                        c.translate(rect.centerX() + travel, rect.centerY() + travel * 0.35f); c.rotate(28f)
+                        val bh = kotlin.math.hypot(rect.width(), rect.height()) * 1.2f
+                        c.drawRect(-bandW / 2f, -bh / 2f, bandW / 2f, bh / 2f, sheen)
+                        c.restore()
+                    }
+                    border.strokeWidth = W * 0.005f
+                    border.color = Color.argb((148f * (1f - u)).toInt().coerceAtLeast(0), 255, 255, 255)
+                    c.drawRoundRect(rect, r, r, border)
+                    val size = ir.width() + (W * 0.3f - ir.width()) * pc
+                    c.drawBitmap(s.icon, null, RectF(rect.centerX() - size / 2f, rect.centerY() - size / 2f, rect.centerX() + size / 2f, rect.centerY() + size / 2f), bmp)
+                    c.restore()
+                }
+            }
+
             // ---- the app: its splash, faded in as Android shows a launched app, out again on the way back ----
             val appIn = ((m - app) / 120f).coerceIn(0f, 1f)
             val appOut = if (back > 0f) 1f - (back / (RETURN_MS * 0.6f)).coerceIn(0f, 1f) else 1f
-            val appAlpha = if (zoomIn && m >= app) appOut else appIn * appOut
+            val appAlpha = if ((zoomIn || glassUnfold) && m >= app) appOut else appIn * appOut
             if (appAlpha > 0.01f) {
                 c.saveLayerAlpha(0f, 0f, W, H, (appAlpha * 255).toInt())
                 c.drawColor(splash)
@@ -354,7 +427,8 @@ class OpeningAnimationActivity : OneUiPage() {
             LiveWallpaper.Kind.ANTICIPATE -> Motion(0.8f, 410f, 140f, 200f)
             LiveWallpaper.Kind.SCAN -> Motion(0.96f, 300f, 80f, 220f)
             LiveWallpaper.Kind.MIST -> Motion(0.95f, 320f, 100f, 220f)
-            null -> if (zoomIn) Motion(0.92f, 500f, 0f, 0f) else Motion(0.85f, 280f, 0f, 0f)
+            LiveWallpaper.Kind.SILK_BLOOM -> Motion(0.92f, 240f, 20f, 200f)
+            null -> if (glassUnfold) Motion(0.89f, 500f, 0f, 0f) else if (zoomIn) Motion(0.92f, 500f, 0f, 0f) else Motion(0.85f, 280f, 0f, 0f)
         }
 
         private data class Motion(val scale: Float, val ms: Float, val fadeDelay: Float, val fadeMs: Float)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Bubble, Split and Multi Bubble widgets in other launchers follow the phone's theme as Pixel Launcher's
+         themed icons do (its themed_icon_background_color / themed_icon_color, read from NexusLauncher on Android 16).
+         The host resolves these in its own light/dark mode and wallpaper colours. -->
+    <color name="host_icon_plate">@android:color/system_accent1_100</color>
+    <color name="host_icon_glyph">@android:color/system_accent1_700</color>
+</resources>

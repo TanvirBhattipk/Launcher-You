@@ -293,6 +293,20 @@ class FolderController(
         finishClose()
     }
 
+    /**
+     * The drag that took an app out of the folder was cancelled without its touch ending (Home intent, say): the
+     * folder lets go of it at once, with no animation. A folder the drag left (still attached, see-through, until the
+     * touch would have ended) goes away; one still open stays open. Does nothing when no such drag is going on, so
+     * it's safe to call any time.
+     */
+    fun cancelDetachedDrag() {
+        if (!dragging && lingering.isEmpty()) return
+        dragging = false
+        lingering.forEach { overlay.removeView(it) }
+        lingering.clear()
+        if (!isOpen && panel != null) finishClose()
+    }
+
     /** Home was bound again while the folder is up: its icon is a new view now (hidden while the folder is open). */
     fun rebound(find: (HomeItem.Folder) -> FolderIconView?) {
         val f = folder ?: return
@@ -526,8 +540,9 @@ class FolderController(
         private val preview = preview?.takeIf { it !== bmp }
         var mix = 1f
             set(v) { if (field != v) { field = v; if (preview != null) invalidate() } }
+        private val dst = Rect()
         override fun onDraw(canvas: Canvas) {
-            val dst = Rect(0, 0, width, height)
+            dst.set(0, 0, width, height)
             val p = preview
             if (p == null) { paint.alpha = 255; bmp?.let { shaped.draw(canvas, it, dst, paint) }; return }
             if (mix < 1f) { paint.alpha = (255 * (1f - mix)).toInt(); shaped.draw(canvas, p, dst, paint) }
@@ -737,6 +752,7 @@ class FolderPanel(
     /** The folder icon's apps where they poke past its plate, in card coordinates ([prepareReveal]). */
     private val revealApps = android.graphics.Path()
     private val revealAppsNow = android.graphics.Path()
+    private val revealAppsMatrix = android.graphics.Matrix()
     /** The poking-out apps have sunk into the card this far into the reveal. */
     private val APPS_GONE = 0.15f
     /** The folder icon's colour over the card while it's still icon-sized (Original style). */
@@ -792,7 +808,8 @@ class FolderPanel(
                 if (!revealApps.isEmpty && f < APPS_GONE) {
                     val g = (f / APPS_GONE).let { it * it * (3f - 2f * it) }
                     val s = 1f - 0.6f * g
-                    revealApps.transform(android.graphics.Matrix().apply { setScale(s, s, view.width / 2f, view.height / 2f) }, revealAppsNow)
+                    revealAppsMatrix.setScale(s, s, view.width / 2f, view.height / 2f)
+                    revealApps.transform(revealAppsMatrix, revealAppsNow)
                     revealPath.op(revealAppsNow, android.graphics.Path.Op.UNION)
                 }
                 outline.setPath(revealPath)

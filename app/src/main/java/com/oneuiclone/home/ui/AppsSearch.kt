@@ -183,6 +183,8 @@ class AppsSearch(
     private var opening = false
     private var pendingSources: Runnable? = null
     private val searchPrefs = context.getSharedPreferences("search", Context.MODE_PRIVATE)
+    /** One for the whole search (each read is live), not one per keystroke. */
+    private val settings by lazy { com.oneuiclone.home.settings.Prefs(context) }
     /** The result IME "go" opens. */
     private var enterTarget: View? = null
     private lateinit var origin: Origin
@@ -685,7 +687,7 @@ class AppsSearch(
 
     private fun fetchSuggestions(q: String, query: String) {
         pendingFetch?.let { main.removeCallbacks(it) }
-        if (q.isEmpty() || !com.oneuiclone.home.settings.Prefs(context).webSuggestions) return
+        if (q.isEmpty() || !settings.webSuggestions) return
         val r = Runnable {
             net.execute {
                 if (!isOpen) return@execute
@@ -712,7 +714,7 @@ class AppsSearch(
         pendingPlay?.let { main.removeCallbacks(it) }
         if (appsList.isNotEmpty() || answer != null) return
         if (!SearchAnswers.mayBeApp(raw, query) || query in playCache) return
-        if (!com.oneuiclone.home.settings.Prefs(context).webSuggestions || playIcon() == null) return
+        if (!settings.webSuggestions || playIcon() == null) return
         val r = Runnable {
             playNet.execute {
                 if (!isOpen) return@execute
@@ -1222,9 +1224,15 @@ class AppsSearch(
         // whichever is higher: the bar's own motion, or the keyboard pushing it up (never behind the keyboard)
         val top = if (ime > 0) minOf(own, barTop(ime.toFloat(), h)) else own
         val lp = pill.layoutParams
-        if (lp.width != w.roundToInt() || lp.height != h.roundToInt()) {
-            lp.width = w.roundToInt(); lp.height = h.roundToInt()
-            pill.layoutParams = lp
+        val pw = w.roundToInt(); val ph = h.roundToInt()
+        if (lp.width != pw || lp.height != ph) {
+            lp.width = pw; lp.height = ph
+            if (pill.isLaidOut && !isLayoutRequested) {
+                // the size and place this frame's layout would give it (exact, at its top-start spot), without a layout
+                // pass of the whole window on every frame of the morph
+                pill.measure(MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ph, MeasureSpec.EXACTLY))
+                pill.layout(pill.left, pill.top, pill.left + pw, pill.top + ph)
+            } else pill.layoutParams = lp
         }
         pill.x = lerp(r.left, margin, g)
         // a fading bar comes and goes with the results: in Lift-Off it rises (or drops), grows, sharpens and fades in
@@ -1431,6 +1439,17 @@ class AppsSearch(
         field.isCursorVisible = false
     }
 
+    /**
+     * The launcher is going away (its activity destroyed) with this search still around: its web and Play lookups
+     * stop and nothing it queued runs or posts back. Idempotent; a closed search has already stopped them.
+     */
+    fun shutdown() {
+        isOpen = false
+        net.shutdownNow()
+        playNet.shutdownNow()
+        main.removeCallbacksAndMessages(null)
+    }
+
     /** The query dissolves into the hint, so the pill lands showing "Search" like the one it becomes. */
     private fun dissolveQuery() {
         if (field.length() > 0) field.animate().alpha(0f).setDuration(110).withEndAction {
@@ -1605,11 +1624,17 @@ class AppsSearch(
         return exp(-zw * t) * (d0 * cos(wd * t) + (v0 + zw * d0) / wd * sin(wd * t))
     }
 
-    /** How far past its rest the landing spring would carry a bar [d0] px below it moving at [v0] px/s (down). */
+    /**
+     * How far past its rest the landing spring would carry a bar [d0] px below it moving at [v0] px/s (down).
+     * [landing] sampled every 4 ms over 0.6 s, its exp / cos / sin worked out once ([LAND_SAMPLES]): the same sums.
+     */
     private fun overshoot(d0: Float, v0: Float): Float {
+        val zw = BAR_LAND_ZETA * BAR_LAND_OMEGA
+        val wd = BAR_LAND_OMEGA * sqrt(1f - BAR_LAND_ZETA * BAR_LAND_ZETA)
+        val k = LAND_SAMPLES
         var low = 0f
-        var t = 0f
-        while (t < 0.6f) { low = minOf(low, landing(d0, v0, t)); t += 0.004f }
+        var i = 0
+        while (i < k.size) { low = minOf(low, k[i] * (d0 * k[i + 1] + (v0 + zw * d0) / wd * k[i + 2])); i += 3 }
         return -low
     }
 
@@ -1741,6 +1766,18 @@ class AppsSearch(
          */
         private const val BAR_LAND_OMEGA = 32f
         private const val BAR_LAND_ZETA = 0.7f
+        /**
+         * [landing]'s exp(−ζω·t), cos(ω_d·t), sin(ω_d·t) at the t [overshoot] samples (every 4 ms below 0.6 s, stepped
+         * exactly as it steps), three per sample.
+         */
+        private val LAND_SAMPLES: FloatArray = run {
+            val zw = BAR_LAND_ZETA * BAR_LAND_OMEGA
+            val wd = BAR_LAND_OMEGA * sqrt(1f - BAR_LAND_ZETA * BAR_LAND_ZETA)
+            val out = ArrayList<Float>()
+            var t = 0f
+            while (t < 0.6f) { out += exp(-zw * t); out += cos(wd * t); out += sin(wd * t); t += 0.004f }
+            out.toFloatArray()
+        }
         private const val FADE_MS = 150L
         /** The frosted bar's ink: white (as the Home pill and the results), or dark over frost brighter than this. */
         private const val FROST_DARK_INK_ABOVE = 0.30f

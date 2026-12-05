@@ -85,21 +85,35 @@ object SearchMatch {
     /** Edits (insert, delete, change, swap two neighbours) from [a] to [b]; stops early past [max]. */
     fun distance(a: String, b: String, max: Int = Int.MAX_VALUE): Int {
         if (kotlin.math.abs(a.length - b.length) > max) return max + 1
-        val d = Array(a.length + 1) { IntArray(b.length + 1) }
-        for (i in 0..a.length) d[i][0] = i
-        for (j in 0..b.length) d[0][j] = j
+        // the table's last three rows (all a swap looks back to), reused from call to call on this thread
+        val rows = rowsFor(b.length + 1)
+        var before = rows[0]                      // row i − 2
+        var prev = rows[1]                        // row i − 1
+        var cur = rows[2]                         // row i
+        for (j in 0..b.length) prev[j] = j
         for (i in 1..a.length) {
+            cur[0] = i
             var rowMin = Int.MAX_VALUE
             for (j in 1..b.length) {
                 val cost = if (a[i - 1] == b[j - 1]) 0 else 1
-                var v = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
-                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) v = minOf(v, d[i - 2][j - 2] + 1)
-                d[i][j] = v
+                var v = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) v = minOf(v, before[j - 2] + 1)
+                cur[j] = v
                 rowMin = minOf(rowMin, v)
             }
             if (rowMin > max) return max + 1
+            val t = before; before = prev; prev = cur; cur = t
         }
-        return d[a.length][b.length]
+        return prev[b.length]
+    }
+
+    private val distanceRows = ThreadLocal<Array<IntArray>>()
+
+    /** Three rows of at least [n] for [distance] on this thread. */
+    private fun rowsFor(n: Int): Array<IntArray> {
+        val r = distanceRows.get()
+        if (r != null && r[0].size >= n) return r
+        return Array(3) { IntArray(maxOf(n, 32)) }.also { distanceRows.set(it) }
     }
 
     /** Package-name words that say nothing about the app. */

@@ -31,6 +31,9 @@ object AnimLog {
         else io.execute { f.delete() }
     }
 
+    /** Whether lines are kept (debug builds): per-frame logging can skip its work otherwise. */
+    val enabled: Boolean get() = file != null
+
     fun log(event: String) {
         val f = file ?: return
         val now = SystemClock.uptimeMillis()

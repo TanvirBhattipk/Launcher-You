@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pixel Launcher's dark-mode themed icons (see values/colors.xml) -->
+    <color name="host_icon_plate">@android:color/system_accent2_800</color>
+    <color name="host_icon_glyph">@android:color/system_accent1_200</color>
+</resources>

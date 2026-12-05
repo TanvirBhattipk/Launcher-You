@@ -1,17 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The 2×1 Bubble & Split widget in other launchers: its pill (QuickOpenWidget.pairTile, sized to the host's icons), each half a tap target -->
+<!-- The 2×1 Bubble & Split widget in other launchers: its pill (QuickOpenWidget.pairTile, sized to the host's icons,
+     tinted in the phone's theme colours), optionally with each half's name under its cell so it lines up with the
+     icons; each half a tap target -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <ImageView
-        android:id="@+id/quick_pair_tile"
-        android:layout_width="136dp"
-        android:layout_height="62dp"
-        android:layout_gravity="center"
-        android:importantForAccessibility="no"
-        android:scaleType="fitCenter"
-        android:src="@drawable/quick_pair_widget_preview" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <FrameLayout
+            android:id="@+id/quick_pair_tile"
+            android:layout_width="136dp"
+            android:layout_height="62dp">
+
+            <ImageView
+                android:id="@+id/quick_pair_plate"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:tint="@color/host_icon_plate" />
+
+            <ImageView
+                android:id="@+id/quick_pair_glyphs"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:tint="@color/host_icon_glyph" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/quick_pair_labels"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/quick_pair_bubble_label"
+                style="@style/HostWidgetLabel"
+                android:layout_width="78dp"
+                android:layout_marginTop="0dp"
+                android:gravity="center_horizontal"
+                android:text="@string/bubble_widget" />
+
+            <TextView
+                android:id="@+id/quick_pair_split_label"
+                style="@style/HostWidgetLabel"
+                android:layout_width="78dp"
+                android:layout_marginTop="0dp"
+                android:gravity="center_horizontal"
+                android:text="@string/split_widget" />
+        </LinearLayout>
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"

@@ -248,7 +248,10 @@ object AppUpdate {
 
     private fun isNewer(version: String) = compareVersions(version, thisVersion) > 0
 
-    private fun metered() = app.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+    /** Treated as metered when the network state can't be read, so nothing big downloads by surprise. */
+    private fun metered() = try {
+        app.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+    } catch (_: SecurityException) { true }
 
     /** The APK on disk (null on failure), on the main thread; downloads it once, however many ask meanwhile. */
     private fun apkFor(release: Release, then: (File?) -> Unit) {

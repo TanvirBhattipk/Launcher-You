@@ -17,6 +17,8 @@ class LauncherActivity : Activity() {
     lateinit var launcher: Launcher
         private set
     private var resumedOnce = false
+    /** Between onResume and onPause (resumedOnce stays true for good; Home-press detection relies on that). */
+    private var resumedNow = false
     private var setupChecked = false
     private var lastUiMode = 0
 
@@ -51,12 +53,14 @@ class LauncherActivity : Activity() {
         super.onResume()
         AnimLog.log("onResume")
         resumedOnce = true
+        resumedNow = true
         launcher.onResume()
         window.decorView.post { showSetupIfDue() }
     }
 
     override fun onPause() {
         super.onPause()
+        resumedNow = false
         AnimLog.log("onPause")
         launcher.onPause()
     }
@@ -98,7 +102,7 @@ class LauncherActivity : Activity() {
      * front after it made us Home. Waits for Home's own first-run widget dialog, which would otherwise cover it.
      */
     fun showSetupIfDue() {
-        if (isFinishing || !isResumedCompat() || !launcher.readyForSetup) return
+        if (isFinishing || !resumedNow || !window.decorView.isAttachedToWindow || !launcher.readyForSetup) return
         com.oneuiclone.home.settings.SetupActivity.resumeAfterHome(this)
         if (!setupChecked) {
             setupChecked = true
@@ -131,6 +135,11 @@ class LauncherActivity : Activity() {
         if (requestCode == AppBubbles.REQUEST_NOTIFICATIONS) {
             AppBubbles.onPermissionResult(this, grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::launcher.isInitialized) launcher.onTrimMemory(level)
     }
 
     override fun onDestroy() {

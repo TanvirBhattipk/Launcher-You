@@ -10,4 +10,6 @@
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/quick_pair_widget"
     android:previewImage="@drawable/quick_pair_widget_preview"
-    android:description="@string/quick_pair_widget_description" />
+    android:description="@string/quick_pair_widget_description"
+    android:configure="com.oneuiclone.home.widgets.HostWidgetSettingsActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

@@ -83,14 +83,30 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
     private val listeners = mutableListOf<Listener>()
 
     @Volatile var apps: List<AppInfo> = emptyList(); private set
+    /** Packages installed, updated or changed since the reload before the one [apps] came from (main thread). */
+    var lastChangedPackages: Set<String> = emptySet(); private set
     private val byKey = HashMap<AppKey, AppInfo>()
 
+    /**
+     * Packages whose icons must be drawn again on the next reload: an update can change the icon and keep the label,
+     * which the cache check below can't see.
+     */
+    private val changedPkgs = HashSet<Pair<String, UserHandle?>>()
+    private val reloadChanged = Runnable { reload() }
+
+    /** A package changed: one reload for a burst of them (Play's auto-updates arrive one after another). */
+    private fun packagesChanged(pkgs: Array<out String>?, user: UserHandle?) {
+        synchronized(changedPkgs) { pkgs?.forEach { changedPkgs += it to user } }
+        main.removeCallbacks(reloadChanged)
+        main.postDelayed(reloadChanged, 250)
+    }
+
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String?, user: UserHandle?) = reload()
-        override fun onPackageAdded(packageName: String?, user: UserHandle?) = reload()
-        override fun onPackageChanged(packageName: String?, user: UserHandle?) = reload()
-        override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = reload()
-        override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = reload()
+        override fun onPackageRemoved(packageName: String?, user: UserHandle?) = packagesChanged(null, user)
+        override fun onPackageAdded(packageName: String?, user: UserHandle?) = packagesChanged(packageName?.let { arrayOf(it) }, user)
+        override fun onPackageChanged(packageName: String?, user: UserHandle?) = packagesChanged(packageName?.let { arrayOf(it) }, user)
+        override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = packagesChanged(packageNames, user)
+        override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = packagesChanged(null, user)
     }
 
     init {
@@ -136,6 +152,7 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
             val collator = Collator.getInstance()
             val result = ArrayList<AppInfo>()
             val old = synchronized(byKey) { HashMap(byKey) }
+            val changed = synchronized(changedPkgs) { HashSet(changedPkgs).also { changedPkgs.clear() } }
             for (user in userManager.userProfiles) {
                 val serial = userManager.getSerialNumberForUser(user)
                 for (info in launcherApps.getActivityList(null, user)) {
@@ -143,7 +160,8 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
                     val key = AppKey(info.componentName, serial)
                     val prev = old[key]
                     val pkg = info.componentName.packageName
-                    val kept = prev != null && prev.icon.width == size && prev.label == info.label.toString() && !force
+                    val kept = prev != null && prev.icon.width == size && prev.label == info.label.toString() && !force &&
+                        (pkg to user) !in changed
                     var preview: Bitmap? = null
                     val (icon, plain) = if (kept) {
                         preview = prev!!.previewIcon
@@ -152,7 +170,9 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
                         val raw = info.getIcon(context.resources.displayMetrics.densityDpi)
                         val d = if (user == Process.myUserHandle()) raw else context.packageManager.getUserBadgedIcon(raw, user)
                         // the see-through themes' folder previews: the symbol alone (see AppInfo.previewIcon)
-                        preview = when {
+                        // Puffy: the sticker alone on the folder's smoked glass (no added contour: it has its own rim)
+                        preview = if (themedIcons && !darkIcons && !minimalIcons && iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_PUFFY)
+                            iconFactory.puffyPreview(d, size, pkg) else when {
                             !themedIcons || darkIcons || minimalIcons -> null
                             iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_CLEAR_COLOUR -> iconFactory.clearPreview(d, size, night, themeAllApps, pkg, iconMode)
                             iconLook.isEmpty() && plateAlpha < 1f -> iconFactory.homeIcon(d, size, night, true, themeAllApps, 1f, false, pkg, true, "", iconMode).first
@@ -170,6 +190,7 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
             }
             main.post {
                 apps = result
+                lastChangedPackages = changed.mapTo(HashSet()) { it.first }
                 listeners.forEach { it.onAppsChanged(result) }
             }
         }
@@ -182,6 +203,7 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
     }
 
     fun destroy() {
+        main.removeCallbacks(reloadChanged)
         launcherApps.unregisterCallback(callback)
         worker.shutdownNow()
     }

@@ -11,8 +11,9 @@ import com.oneuiclone.home.settings.SettingsSectionActivity.Companion as S
 object SettingsIndex {
 
     /** App opening animation styles and their names, in the Motion page's order. */
-    val OPEN_STYLES = listOf(Prefs.OPEN_SMOOTH to "Smooth", Prefs.OPEN_ZOOM_IN to "Zoom In", Prefs.OPEN_AURA to "Aura",
-        Prefs.OPEN_SHUTTER to "Shutter", Prefs.OPEN_ORBIT to "Orbit", Prefs.OPEN_ANTICIPATE to "Anticipate", Prefs.OPEN_SCAN to "Scan", Prefs.OPEN_MIST to "Mist")
+    val OPEN_STYLES = listOf(Prefs.OPEN_SMOOTH to "Smooth", Prefs.OPEN_ZOOM_IN to "Zoom In", Prefs.OPEN_GLASS_UNFOLD to "Glass Unfold",
+        Prefs.OPEN_SILK_BLOOM to "Silk Bloom", Prefs.OPEN_AURA to "Aura", Prefs.OPEN_SHUTTER to "Shutter",
+        Prefs.OPEN_ORBIT to "Orbit", Prefs.OPEN_ANTICIPATE to "Anticipate", Prefs.OPEN_SCAN to "Scan", Prefs.OPEN_MIST to "Mist")
 
     fun openName(key: String) = OPEN_STYLES.firstOrNull { it.first == key }?.second ?: "Zoom In"
 

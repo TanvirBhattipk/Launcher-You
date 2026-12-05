@@ -66,10 +66,7 @@ class HomeSearchButton(
     private val toWindow = android.graphics.Matrix()
     private val drawnAt = android.graphics.Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
-        if (glass != null) {
-            toWindow.reset(); transformMatrixToGlobal(toWindow)
-            if (toWindow != drawnAt) invalidate()
-        }
+        if (glass != null && GlassMoves.moved(this, toWindow, drawnAt)) invalidate()
         true
     }
 

@@ -34,6 +34,9 @@ class SearchSources(
 ) {
     class Contact(val id: Long, val uri: Uri, val name: String, val photo: Bitmap?)
 
+    /** A contact as read, its photo not decoded yet (only the ones kept are). */
+    private class Row(val id: Long, val uri: Uri, val name: String, val photoUri: String?)
+
     class Snapshot(val scores: Map<AppKey, Double>, val contacts: List<Contact>)
 
     /**
@@ -66,11 +69,33 @@ class SearchSources(
 
     val contactsAllowed get() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
+    /** Set by [shutdown]: nothing more runs, and work already done doesn't post back. */
+    @Volatile private var dead = false
+
+    /** Runs [block] on [worker] unless [shutdown]. */
+    private fun work(block: () -> Unit) {
+        if (dead) return
+        try { worker.execute(block) } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+    /** Posts [block] to the main thread unless [shutdown] by the time it runs. */
+    private fun post(block: () -> Unit) { if (!dead) main.post { if (!dead) block() } }
+
+    /**
+     * The launcher is going away (its activity destroyed): the worker finishes what it's doing (a snapshot being saved
+     * still is) and stops, and nothing posts back. Idempotent.
+     */
+    fun shutdown() {
+        dead = true
+        worker.shutdown()
+        main.removeCallbacksAndMessages(null)
+    }
+
     init {
-        worker.execute {
+        work {
             val s = restore()
             val q = loadPicks()
-            main.post {
+            post {
                 if (snapshot.scores.isEmpty() && snapshot.contacts.isEmpty()) snapshot = s
                 if (byQuery.isEmpty() && searchUse.isEmpty()) { byQuery = q.first; searchUse = q.second }
             }
@@ -154,19 +179,20 @@ class SearchSources(
         if (refreshing || (!force && System.currentTimeMillis() - saved.getLong(KEY_AT, 0L) < REFRESH_MS)) return
         val list = apps()
         if (list.isEmpty()) return                                  // not loaded yet: try again next time
+        if (dead) return
         refreshing = true
-        worker.execute {
+        work {
             val s = Snapshot(usage.scores(list), if (contactsAllowed) suggestedContacts(MAX_SUGGESTED) else emptyList())
             save(s)
-            main.post { snapshot = s; refreshing = false; done?.invoke() }
+            post { snapshot = s; refreshing = false; done?.invoke() }
         }
     }
 
     /** Contacts whose name matches [q] (the provider folds accents itself). */
     fun query(q: String, done: (List<Contact>) -> Unit) {
-        worker.execute {
+        work {
             val ct = if (contactsAllowed) matching(q) else emptyList()
-            main.post { done(ct) }
+            post { done(ct) }
         }
     }
 
@@ -193,7 +219,7 @@ class SearchSources(
         }
         val uris = saved.getString(KEY_CONTACTS, null)?.let { JSONArray(it) }
         val contacts = if (uris == null || !contactsAllowed) emptyList()
-            else (0 until uris.length()).flatMap { read(Uri.parse(uris.getString(it)), null, null, 1) }
+            else (0 until uris.length()).flatMap { read(Uri.parse(uris.getString(it)), null, null, 1) }.map { it.contact() }
         Snapshot(scores, contacts)
     } catch (_: Exception) {
         Snapshot(emptyMap(), emptyList())
@@ -206,15 +232,15 @@ class SearchSources(
     private fun matching(q: String): List<Contact> =
         read(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(q)), null,
             "${ContactsContract.Contacts.STARRED} DESC, ${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED ASC", 50)
-            .sortedBy { if (it.name.startsWith(q, ignoreCase = true)) 0 else 1 }.take(MAX_MATCHES)
+            .sortedBy { if (it.name.startsWith(q, ignoreCase = true)) 0 else 1 }.take(MAX_MATCHES).map { it.contact() }
 
     /**
      * Most likely to be wanted first: contacts opened from search before, starred ones, then people from recent
      * conversations (messaging apps' conversation shortcuts), then whoever was contacted or edited most recently.
      */
     private fun suggestedContacts(max: Int): List<Contact> {
-        val out = LinkedHashMap<Long, Contact>()
-        fun add(list: List<Contact>) { for (c in list) if (out.size < max) out.putIfAbsent(c.id, c) }
+        val out = LinkedHashMap<Long, Row>()
+        fun add(list: List<Row>) { for (c in list) if (out.size < max) out.putIfAbsent(c.id, c) }
         opened.all.entries.sortedByDescending { it.value as? Int ?: 0 }.forEach { (uri, _) ->
             if (out.size < max) add(read(Uri.parse(uri), null, null, 1))
         }
@@ -228,7 +254,7 @@ class SearchSources(
         if (out.size < max) add(read(ContactsContract.Contacts.CONTENT_URI, "${ContactsContract.Contacts.HAS_PHONE_NUMBER}=1",
             "${ContactsContract.Contacts.LAST_TIME_CONTACTED} DESC, ${ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP} DESC",
             max + out.size))
-        return out.values.toList()
+        return out.values.map { it.contact() }
     }
 
     /** Titles of conversation shortcuts (one per chat), most recently active first. */
@@ -246,22 +272,27 @@ class SearchSources(
         emptyList()
     }
 
-    private fun read(uri: Uri, selection: String?, order: String?, limit: Int): List<Contact> = try {
+    private fun read(uri: Uri, selection: String?, order: String?, limit: Int): List<Row> = try {
         context.contentResolver.query(uri, cols, selection, null, order)?.use { c ->
-            val out = ArrayList<Contact>()
-            while (c.moveToNext() && out.size < limit) contact(c)?.let { out += it }
+            val out = ArrayList<Row>()
+            while (c.moveToNext() && out.size < limit) row(c)?.let { out += it }
             out
         } ?: emptyList()
     } catch (_: Exception) {
         emptyList()
     }
 
-    private fun contact(c: Cursor): Contact? {
+    private fun row(c: Cursor): Row? {
         val name = c.getString(2) ?: return null
-        val photo = c.getString(3)?.let { p ->
+        return Row(c.getLong(0), ContactsContract.Contacts.getLookupUri(c.getLong(0), c.getString(1)), name, c.getString(3))
+    }
+
+    /** The contact with its photo decoded. */
+    private fun Row.contact(): Contact {
+        val photo = photoUri?.let { p ->
             try { context.contentResolver.openInputStream(Uri.parse(p))?.use { BitmapFactory.decodeStream(it) } } catch (_: Exception) { null }
         }
-        return Contact(c.getLong(0), ContactsContract.Contacts.getLookupUri(c.getLong(0), c.getString(1)), name, photo)
+        return Contact(id, uri, name, photo)
     }
 
     companion object {

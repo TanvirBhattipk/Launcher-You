@@ -163,7 +163,9 @@ object WallpaperBlur {
         val h = max(1, src.height / WallpaperLayer.DOWNSCALE)
         val small = Bitmap.createScaledBitmap(src, w, h, true)
         val radius = level * src.width * 0.16f / WallpaperLayer.DOWNSCALE        // BackgroundController.maxRadiusPx
-        return Bitmap.createScaledBitmap(boxBlur(small, radius), src.width, src.height, true)
+        val blurred = boxBlur(small, radius)
+        if (small !== src) small.recycle()
+        return Bitmap.createScaledBitmap(blurred, src.width, src.height, true).also { if (it !== blurred) blurred.recycle() }
     }
 
     /** [src] blurred as RenderEffect's [radius] (px of [src]) would: radius → sigma, three box passes (≈ Gaussian). */

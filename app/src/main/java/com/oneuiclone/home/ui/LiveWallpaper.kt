@@ -54,8 +54,8 @@ object LiveWallpaper {
         engines.forEach { it.requestDraw() }
     }
 
-    /** The opening animations the wallpaper draws (2026-11-06 mockups): Aura (0.177), then Shutter, Orbit, Anticipate, Scan and Mist (0.178). */
-    enum class Kind { AURA, SHUTTER, ORBIT, ANTICIPATE, SCAN, MIST }
+    /** The opening animations the wallpaper draws: Aura (0.177), Shutter/Orbit/Anticipate/Scan/Mist (0.178), and Silk Bloom (0.302). */
+    enum class Kind { AURA, SHUTTER, ORBIT, ANTICIPATE, SCAN, MIST, SILK_BLOOM }
 
     /**
      * An opening animation drawn over the picture from the tap until the app covers the wallpaper. Android fades
@@ -150,7 +150,9 @@ object LiveWallpaper {
     fun turnOff(context: Context): Boolean {
         val wm = WallpaperManager.getInstance(context)
         val bmp = BitmapFactory.decodeFile(java.io.File(context.filesDir, WallpaperLayer.OWN_FILE).path) ?: return false
-        val lockToo = try { wm.getWallpaperInfo(WallpaperManager.FLAG_LOCK)?.packageName == context.packageName } catch (_: Exception) { false } ||
+        // getWallpaperInfo(which) is API 34; on 33 only a lock screen sharing Home's wallpaper (no id of its own) is known
+        val lockToo = (android.os.Build.VERSION.SDK_INT >= 34 &&
+            try { wm.getWallpaperInfo(WallpaperManager.FLAG_LOCK)?.packageName == context.packageName } catch (_: Exception) { false }) ||
             wm.getWallpaperId(WallpaperManager.FLAG_LOCK) <= 0
         // a blurred Home's lock screen showed the sharp original: it keeps it
         val sharp = if (lockToo && WallpaperBlur.isBlurred(context))
@@ -232,12 +234,13 @@ class LiveWallpaperService : WallpaperService() {
                 WallpaperManager.getInstance(this@LiveWallpaperService).getWallpaperId(WallpaperManager.FLAG_LOCK) <= 0
             } catch (_: Exception) { false }
             lockBitmap = if (!lockShared || !WallpaperBlur.isBlurred(this@LiveWallpaperService)) null
-                else BitmapFactory.decodeFile(java.io.File(filesDir, WallpaperBlur.SHARP_FILE).path)?.let { it.copy(Bitmap.Config.HARDWARE, false) ?: it }
+                else BitmapFactory.decodeFile(java.io.File(filesDir, WallpaperBlur.SHARP_FILE).path)?.let { it.hardwareCopy() }
             val small = Bitmap.createScaledBitmap(src, max(1, src.width / 8), max(1, src.height / 8), true)
             colors = try { WallpaperColors.fromBitmap(small) } catch (_: Exception) { null }
+            if (small !== src) small.recycle()
             // a hardware bitmap stays on the GPU, so each zoom frame is a single textured draw
             val old = bitmap
-            bitmap = src.copy(Bitmap.Config.HARDWARE, false) ?: src
+            bitmap = src.hardwareCopy()
             if (!isPreview && LiveWallpaper.crossfadeNext) {
                 LiveWallpaper.crossfadeNext = false
                 if (old != null && visible) {
@@ -251,6 +254,9 @@ class LiveWallpaperService : WallpaperService() {
             notifyColorsChanged()
             draw()
         }
+
+        /** A GPU copy of this decoded picture (the decoded one is let go), or itself when the copy can't be made. */
+        private fun Bitmap.hardwareCopy(): Bitmap = copy(Bitmap.Config.HARDWARE, false)?.also { recycle() } ?: this
 
         override fun onComputeColors(): WallpaperColors? = colors
 
@@ -285,7 +291,7 @@ class LiveWallpaperService : WallpaperService() {
             if (!isPreview) try { unregisterReceiver(unlocked) } catch (_: Exception) {}
             LiveWallpaper.detach(this)
             synchronized(lock) { surfaceReady = false }
-            handler.post { choreographer?.removeFrameCallback(effectFrame) }
+            handler.post { choreographer?.removeFrameCallback(effectFrame); choreographer?.removeFrameCallback(fadeFrame) }
             thread.quitSafely()
             super.onDestroy()
         }
@@ -329,6 +335,9 @@ class LiveWallpaperService : WallpaperService() {
                             fadeMatrix.postScale(z, z, w / 2f, h / 2f)
                             fadePaint.alpha = (255 * (1f - com.oneuiclone.home.motion.Easing.SINE_IN_OUT_33.getInterpolation(p))).toInt()
                             c.drawBitmap(from, fadeMatrix, fadePaint)
+                            // the next step: only while it's actually drawn (locked, an effect or no surface pause the
+                            // loop; whatever draws next picks it up again, on the same clock)
+                            if (fadeAt != 0L) nextFadeFrame()
                         } else fadeFrom = null
                     } else if (effect == null) c.drawBitmap(b, matrix, paint) else painter.draw(c, b, matrix, effect, w, h, minZoom = 1f / (baseScale * drawZoom))
                 } finally {
@@ -347,17 +356,19 @@ class LiveWallpaperService : WallpaperService() {
             handler.post {
                 if (fadeFrom == null || fadeAt != 0L) return@post
                 fadeAt = at
-                val ch = choreographer ?: android.view.Choreographer.getInstance().also { choreographer = it }
-                ch.removeFrameCallback(fadeFrame)
-                ch.postFrameCallback(fadeFrame)
+                nextFadeFrame()
             }
+        }
+        /** Drawing thread: one [fadeFrame] on the next vsync (never two). */
+        private fun nextFadeFrame() {
+            val ch = choreographer ?: android.view.Choreographer.getInstance().also { choreographer = it }
+            ch.removeFrameCallback(fadeFrame)
+            ch.postFrameCallback(fadeFrame)
         }
         private val fadeMatrix = Matrix()
         private val fadePaint = Paint(Paint.FILTER_BITMAP_FLAG)
-        private val fadeFrame: android.view.Choreographer.FrameCallback = android.view.Choreographer.FrameCallback {
-            draw()
-            if (fadeFrom != null) choreographer?.postFrameCallback(fadeFrame)
-        }
+        /** Draws the crossfade's next step; [draw] posts the one after while the crossfade is still on screen. */
+        private val fadeFrame: android.view.Choreographer.FrameCallback = android.view.Choreographer.FrameCallback { draw() }
 
         // ---- Opening effects (drawing thread, except [effectDrawing]) ----
         private val painter = OpenEffectPainter(resources.displayMetrics.density)

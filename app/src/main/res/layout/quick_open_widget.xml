@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Bubble and Split widgets in other launchers: the tile (QuickOpenWidget.tile) alone, centred in the cell, with
-     no name. The tile's size is the host's own icons' (HostLook.applyIcon). -->
+<!-- The Bubble, Split and Multi Bubble widgets in other launchers: the tile, sized as the host's own icons
+     (HostLook.applyIcon), its plate and symbol tinted in the phone's theme colours (host_icon_*), centred in the cell,
+     or with its name under it so it lines up with the icons (QuickOpenWidget.named). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/quick_open_root"
     android:layout_width="match_parent"
@@ -8,10 +9,28 @@
     android:gravity="center"
     android:orientation="vertical">
 
-    <ImageView
+    <FrameLayout
         android:id="@+id/quick_open_tile"
         android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:importantForAccessibility="no"
-        android:src="@drawable/bubble_widget_preview" />
+        android:layout_height="56dp">
+
+        <ImageView
+            android:id="@+id/quick_open_plate"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:tint="@color/host_icon_plate" />
+
+        <ImageView
+            android:id="@+id/quick_open_glyph"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:tint="@color/host_icon_glyph" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/quick_open_label"
+        style="@style/HostWidgetLabel"
+        android:visibility="gone" />
 </LinearLayout>

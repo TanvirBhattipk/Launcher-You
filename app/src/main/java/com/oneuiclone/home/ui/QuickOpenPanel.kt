@@ -856,20 +856,47 @@ class QuickOpenPanel(
         private var glowAnim: ValueAnimator? = null
         private val spin = ValueAnimator.ofFloat(0f, 360f).apply {
             duration = SPIN_MS; repeatCount = ValueAnimator.INFINITE; interpolator = Easing.LINEAR
-            addUpdateListener { angle = it.animatedValue as Float; if (glow > 0f) { halo.invalidate(); skin.invalidate() } }
+            addUpdateListener {
+                angle = it.animatedValue as Float
+                if (glow > 0f) { halo.invalidate(); skin.invalidate() } else keepSpinning()
+            }
         }
         private val sweepMatrix = Matrix()
 
-        private fun sweep(): Shader = SweepGradient(shape.centerX(), shape.centerY(), GLOW, null).apply {
-            sweepMatrix.setRotate(angle, shape.centerX(), shape.centerY()); setLocalMatrix(sweepMatrix)
+        /**
+         * The turning colours only show while the bar glows: with no glow (and none coming) the spin is paused, so an
+         * idle bar doesn't wake the UI thread every frame. It carries on from its angle when the glow comes back.
+         */
+        private fun keepSpinning() {
+            val needed = isAttachedToWindow && (glow > 0f || glowAnim?.isRunning == true)
+            when {
+                needed && !spin.isStarted -> spin.start()
+                needed && spin.isPaused -> spin.resume()
+                !needed && spin.isStarted && !spin.isPaused -> spin.pause()
+            }
         }
+
+        /** One sweep per paint, made again only when the bar's centre moves; [angle] turns it. */
+        private inner class Sweep {
+            private var cx = Float.NaN
+            private var cy = Float.NaN
+            private var shader: SweepGradient? = null
+            fun get(): Shader {
+                val x = shape.centerX(); val y = shape.centerY()
+                val sh = shader?.takeIf { x == cx && y == cy } ?: SweepGradient(x, y, GLOW, null).also { shader = it; cx = x; cy = y }
+                sweepMatrix.setRotate(angle, x, y); sh.setLocalMatrix(sweepMatrix)
+                return sh
+            }
+        }
+        private val haloSweep = Sweep()
+        private val edgeSweep = Sweep()
 
         private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(7f) }
         private val halo = object : View(context) {
             override fun onDraw(c: Canvas) {
                 val g = glow * (1f - tileAlpha)
                 if (g <= 0f) return
-                haloPaint.shader = sweep(); haloPaint.alpha = (g * 230).toInt()
+                haloPaint.shader = haloSweep.get(); haloPaint.alpha = (g * 230).toInt()
                 c.drawPath(path, haloPaint)
             }
         }.apply { setRenderEffect(RenderEffect.createBlurEffect(dp(11f), dp(11f), Shader.TileMode.DECAL)) }
@@ -883,7 +910,7 @@ class QuickOpenPanel(
                 val bar = 1f - tileAlpha
                 if (bar > 0f) glassy.draw(c, path, shape, bar)
                 val g = glow * bar
-                if (g > 0f) { edge.shader = sweep(); edge.alpha = (g * 255).toInt(); c.drawPath(path, edge) }
+                if (g > 0f) { edge.shader = edgeSweep.get(); edge.alpha = (g * 255).toInt(); c.drawPath(path, edge) }
                 // the widget's own tile, as the bar leaves it and lands back on it
                 val origin = origin ?: return
                 val tile = origin.tile
@@ -902,6 +929,7 @@ class QuickOpenPanel(
         var tileAlpha = 0f
             set(v) { if (field != v) { field = v; halo.invalidate(); skin.invalidate() } }
         private var corner = 0f
+        private val outlineBox = RectF()
 
         /** The bar's contents, clipped to its current outline. */
         private val body = FrameLayout(context).apply {
@@ -909,7 +937,7 @@ class QuickOpenPanel(
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
                     val p = dp(BAR_PAD_DP)
-                    val r = RectF(shape).apply { offset(-p, -p) }
+                    val r = outlineBox.apply { set(shape); offset(-p, -p) }
                     outline.setRoundRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt(), corner)
                 }
             }
@@ -939,8 +967,13 @@ class QuickOpenPanel(
                 field = v
                 glowAnim?.cancel()
                 glowAnim = ValueAnimator.ofFloat(glow, if (v) 1f else 0f).apply {
-                    duration = 200; addUpdateListener { glow = it.animatedValue as Float; halo.invalidate(); skin.invalidate() }; start()
+                    duration = 200; addUpdateListener { glow = it.animatedValue as Float; halo.invalidate(); skin.invalidate() }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) { keepSpinning() }
+                    })
+                    start()
                 }
+                keepSpinning()
             }
 
         var contentAlpha: Float
@@ -1101,8 +1134,9 @@ class QuickOpenPanel(
             }
         }
 
-        override fun onAttachedToWindow() { super.onAttachedToWindow(); spin.start() }
-        override fun onDetachedFromWindow() { super.onDetachedFromWindow(); spin.cancel(); glowAnim?.cancel() }
+        override fun onAttachedToWindow() { super.onAttachedToWindow(); keepSpinning() }
+        // (the glow's end would start the spin again: it goes first)
+        override fun onDetachedFromWindow() { super.onDetachedFromWindow(); glowAnim?.cancel(); spin.cancel() }
     }
 
     /**
@@ -1119,8 +1153,7 @@ class QuickOpenPanel(
         private var sheenTop = Float.NaN
         private var sheenHeight = Float.NaN
         private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
-            toWindow.reset(); view.transformMatrixToGlobal(toWindow)
-            if (toWindow != drawnAt) view.invalidate()
+            if (GlassMoves.moved(view, toWindow, drawnAt)) view.invalidate()
             true
         }
 

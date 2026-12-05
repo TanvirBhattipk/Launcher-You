@@ -107,14 +107,15 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
 
     /** Snapshots of earlier layouts (newest first), see [save] and [restore]. */
     private val snapDir = File(context.filesDir, "layouts")
-    /** Item count of the file on disk, to notice a save that drops most of the layout. */
-    private var savedCount = -1
+    /** Item count of the file on disk, to notice a save that drops most of the layout. Written by [writer]. */
+    @Volatile private var savedCount = -1
 
     /**
      * Reads the layout. A file that won't parse is kept aside (never overwritten by a default) and the newest snapshot
      * is used instead; so is a snapshot when the file is missing but snapshots exist.
      */
     fun load(): Boolean {
+        flush()                                     // an older instance's save still on its way to disk
         if (file.exists()) {
             if (parse(file)) { ready = true; savedCount = items.size; return true }
             val bad = File(context.filesDir, "workspace-broken-${System.currentTimeMillis()}.json")
@@ -179,15 +180,23 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
             arr.put(o)
         }
         val root = JSONObject().put("pages", pageCount).put("nextId", nextId).put("items", arr)
-        snapshotBefore(items.size)
+        // The JSON is made here (a consistent copy of items); the disk work (fsync, rename, hourly snapshot) used to
+        // stall the frame a drop's animation starts on, so it goes to one writer thread, in order.
+        val bytes = root.toString().toByteArray()
+        val count = items.size
+        writer.execute { write(bytes, count) }
+    }
+
+    private fun write(bytes: ByteArray, count: Int) {
+        snapshotBefore(count)
         val tmp = File(file.path + ".tmp")
         try {
             java.io.FileOutputStream(tmp).use { out ->
-                out.write(root.toString().toByteArray())
+                out.write(bytes)
                 out.fd.sync()                           // a rename that lands before the data would leave an empty file
             }
             if (!tmp.renameTo(file)) android.util.Log.w("OneUiHome", "layout: rename failed")
-            savedCount = items.size
+            savedCount = count
         } catch (e: Exception) {
             android.util.Log.w("OneUiHome", "layout: save failed: $e")
         }
@@ -221,7 +230,7 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
     /** A saved earlier layout, for Settings › Restore Home screen layout. */
     class Snapshot(val file: File, val time: Long, val apps: Int, val folders: Int, val widgets: Int)
 
-    fun snapshots(): List<Snapshot> = snapshotFiles().mapNotNull { f ->
+    fun snapshots(): List<Snapshot> = flush().let { snapshotFiles() }.mapNotNull { f ->
         try {
             val arr = JSONObject(f.readText()).getJSONArray("items")
             var apps = 0; var folders = 0; var widgets = 0
@@ -234,6 +243,7 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
 
     /** Replaces the layout with [snap]'s (the current one is snapshotted first, so a restore can be undone). */
     fun restore(snap: Snapshot): Boolean {
+        flush()
         val keep = ArrayList(items); val keepPages = pageCount; val keepNext = nextId
         if (!parse(snap.file)) { items.clear(); items.addAll(keep); pageCount = keepPages; nextId = keepNext; return false }
         ready = true
@@ -248,6 +258,14 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
 
     companion object {
         const val MAX_SNAPSHOTS = 10
+
+        /** One for the process, so an old instance's write and a new instance's read (activity recreate) stay in order. */
+        private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "layout-writer") }
+
+        /** Waits for saves already handed to the writer (bounded: a stuck disk mustn't hang Home). */
+        fun flush() {
+            try { writer.submit {}.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
+        }
     }
 
     /**

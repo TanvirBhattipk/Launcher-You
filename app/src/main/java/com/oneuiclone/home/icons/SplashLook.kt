@@ -27,7 +27,28 @@ class SplashLook(private val context: Context) {
 
     private val looks = ConcurrentHashMap<String, Look>()
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "splash-look").apply { priority = Thread.MIN_PRIORITY } }
+    /** [loadIcon]'s own thread: a tapped app's icon never waits behind a [prefetch] of every app's look. */
+    private val iconWorker = Executors.newSingleThreadExecutor { Thread(it, "splash-icon").apply { priority = Thread.NORM_PRIORITY } }
     private val main = Handler(Looper.getMainLooper())
+    @Volatile private var dead = false
+
+    /**
+     * Forgets the looks of [pkg]'s activities (null: every app's), e.g. after it's updated or replaced; they're worked
+     * out again on the next [look] or [prefetch].
+     */
+    fun invalidate(pkg: String?) {
+        if (pkg == null) { looks.clear(); return }
+        val prefix = "$pkg/"
+        looks.keys.removeIf { it.startsWith(prefix) }
+    }
+
+    /** The launcher is going away (its activity destroyed): both threads stop and no icon posts back. Idempotent. */
+    fun shutdown() {
+        dead = true
+        worker.shutdownNow()
+        iconWorker.shutdownNow()
+        main.removeCallbacksAndMessages(null)
+    }
 
     private fun night() = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private fun key(info: LauncherActivityInfo) = info.componentName.flattenToShortString() + if (night()) "/night" else "/day"
@@ -71,14 +92,17 @@ class SplashLook(private val context: Context) {
 
     fun prefetch(infos: List<LauncherActivityInfo>) {
         val todo = infos.filter { !isCached(it) }
-        if (todo.isEmpty()) return
-        worker.execute { for (i in todo) try { look(i) } catch (_: Exception) {} }
+        if (todo.isEmpty() || dead) return
+        worker.execute { for (i in todo) { if (dead) break; try { look(i) } catch (_: Exception) {} } }
     }
 
     /** The app's own icon (not themed), loaded off the main thread at a density sharp enough for the 160 dp circle. */
-    fun loadIcon(info: LauncherActivityInfo, done: (Drawable) -> Unit) = worker.execute {
-        val d = try { info.getIcon(android.util.DisplayMetrics.DENSITY_XXXHIGH) } catch (_: Exception) { null } ?: return@execute
-        main.post { done(d) }
+    fun loadIcon(info: LauncherActivityInfo, done: (Drawable) -> Unit) {
+        if (dead) return
+        iconWorker.execute {
+            val d = try { info.getIcon(android.util.DisplayMetrics.DENSITY_XXXHIGH) } catch (_: Exception) { null } ?: return@execute
+            if (!dead) main.post { if (!dead) done(d) }
+        }
     }
 
     private fun resolve(info: LauncherActivityInfo): Look {

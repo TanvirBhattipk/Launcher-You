@@ -450,6 +450,34 @@ class DragController(
         val dp = dpProvider()
         val cols = dp.homeCols; val rows = dp.homeRows
         if (x < 0 || y < 0 || x + sx > cols || y + sy > rows) return null
+        // every move of the finger asks again: the same spot over the same page (nothing on it moved) has the same plan
+        var print = 17
+        val all = m.items
+        for (i in all.indices) {
+            val it = all[i]
+            if (it === dragged || it.container != Container.WORKSPACE || it.screen != page) continue
+            print = 31 * print + System.identityHashCode(it)
+            print = 31 * print + it.x; print = 31 * print + it.y
+            print = 31 * print + it.spanX; print = 31 * print + it.spanY
+        }
+        if (planValid && planModel === m && planPage == page && planX == x && planY == y && planSx == sx && planSy == sy &&
+            planDragged === dragged && planCols == cols && planRows == rows && planPrint == print) return planResult
+        val plan = makeRoom(m, page, x, y, sx, sy, dragged, cols, rows)
+        planValid = true; planModel = m; planPage = page; planX = x; planY = y; planSx = sx; planSy = sy
+        planDragged = dragged; planCols = cols; planRows = rows; planPrint = print; planResult = plan
+        return plan
+    }
+
+    // [planReorder]'s last answer and what it was for
+    private var planValid = false
+    private var planModel: WorkspaceModel? = null
+    private var planPage = 0; private var planX = 0; private var planY = 0; private var planSx = 0; private var planSy = 0
+    private var planDragged: HomeItem? = null
+    private var planCols = 0; private var planRows = 0
+    private var planPrint = 0
+    private var planResult: Map<HomeItem, Pair<Int, Int>>? = null
+
+    private fun makeRoom(m: WorkspaceModel, page: Int, x: Int, y: Int, sx: Int, sy: Int, dragged: HomeItem?, cols: Int, rows: Int): Map<HomeItem, Pair<Int, Int>>? {
         val others = m.items.filter { it !== dragged && it.container == Container.WORKSPACE && it.screen == page }
         fun overlaps(i: HomeItem) = x < i.x + i.spanX && x + sx > i.x && y < i.y + i.spanY && y + sy > i.y
         val blocking = others.filter { overlaps(it) }
@@ -989,6 +1017,7 @@ class DragController(
     private fun cleanup() {
         source?.let { it.iconVisible = true; it.labelAlpha = 1f }
         source = null; item = null; app = null
+        planValid = false; planModel = null; planDragged = null; planResult = null
     }
 
     /** Draws either an icon bitmap or, for widgets, the live source view (no software snapshot). */
@@ -1023,6 +1052,7 @@ class DragController(
             }
         }
         private val dangerP = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP) }
+        private val box = Rect()
         override fun onDraw(canvas: Canvas) {
             val tinted = danger > 0f
             if (tinted) canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
@@ -1030,7 +1060,7 @@ class DragController(
             val ds = 1f - 0.14f * danger
             canvas.scale(hover * ds, hover * ds, width / 2f, height / 2f)
             if (live != null) live.draw(canvas)
-            else bmp?.let { if (shaped != null) shaped.draw(canvas, it, Rect(0, 0, width, height), p) else canvas.drawBitmap(it, null, Rect(0, 0, width, height), p) }
+            else bmp?.let { box.set(0, 0, width, height); if (shaped != null) shaped.draw(canvas, it, box, p) else canvas.drawBitmap(it, null, box, p) }
             canvas.restore()
             if (tinted) {
                 dangerP.color = ((0x6B * danger).toInt() shl 24) or 0xE00E1A
@@ -1137,26 +1167,60 @@ class DragController(
 
         private fun argb(a: Float, r: Int, g: Int, b: Int) = ((a.coerceIn(0f, 1f) * 255).toInt() shl 24) or (r shl 16) or (g shl 8) or b
 
-        private fun vertical(depth: Float, alpha: Float, colors: IntArray, stops: FloatArray) {
-            val cs = IntArray(colors.size) { i ->
-                val c = colors[i]
-                argb(((c ushr 24) / 255f) * alpha, (c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+        /**
+         * One of the gradients drawn each frame, kept while its colours and size stay the same (all but the pulsing glow
+         * once the fade has settled), so a held item doesn't make six new gradients a frame.
+         */
+        private class Grad(colors: IntArray, val stops: FloatArray) {
+            val base = colors
+            val cs = IntArray(colors.size)
+            val made = IntArray(colors.size)
+            var g0 = Float.NaN; var g1 = Float.NaN; var g2 = Float.NaN
+            var shader: android.graphics.Shader? = null
+            /** [cs] = [base] at [alpha]; true when the shader was made from exactly these and ([a], [b], [c]). */
+            fun same(alpha: Float, a: Float, b: Float, c: Float): Boolean {
+                for (i in base.indices) {
+                    val k = base[i]
+                    cs[i] = (((((k ushr 24) / 255f) * alpha).coerceIn(0f, 1f) * 255).toInt() shl 24) or (k and 0xFFFFFF)
+                }
+                return shader != null && a == g0 && b == g1 && c == g2 && cs.contentEquals(made)
             }
-            fill.shader = android.graphics.LinearGradient(0f, 0f, 0f, depth, cs, stops, android.graphics.Shader.TileMode.CLAMP)
+            fun keep(s: android.graphics.Shader, a: Float, b: Float, c: Float) {
+                shader = s; g0 = a; g1 = b; g2 = c; cs.copyInto(made)
+            }
+        }
+
+        private fun vertical(slot: Grad, depth: Float, alpha: Float) {
+            if (!slot.same(alpha, depth, 0f, 0f)) {
+                slot.keep(android.graphics.LinearGradient(0f, 0f, 0f, depth, slot.cs, slot.stops, android.graphics.Shader.TileMode.CLAMP), depth, 0f, 0f)
+            }
+            fill.shader = slot.shader
         }
 
         /** An ellipse [rx]×[ry] from ([cx], 0), as a radial gradient squashed vertically. */
-        private fun ellipse(canvas: Canvas, cx: Float, rx: Float, ry: Float, alpha: Float, colors: IntArray, stops: FloatArray) {
+        private fun ellipse(canvas: Canvas, slot: Grad, cx: Float, rx: Float, ry: Float, alpha: Float) {
             if (alpha <= 0f || rx <= 0f || ry <= 0f) return
-            val cs = IntArray(colors.size) { i ->
-                val c = colors[i]
-                argb(((c ushr 24) / 255f) * alpha, (c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+            if (!slot.same(alpha, cx, rx, ry)) {
+                val g = android.graphics.RadialGradient(cx, 0f, rx, slot.cs, slot.stops, android.graphics.Shader.TileMode.CLAMP)
+                m.setScale(1f, ry / rx, cx, 0f); g.setLocalMatrix(m)
+                slot.keep(g, cx, rx, ry)
             }
-            val g = android.graphics.RadialGradient(cx, 0f, rx, cs, stops, android.graphics.Shader.TileMode.CLAMP)
-            m.setScale(1f, ry / rx, cx, 0f); g.setLocalMatrix(m)
-            fill.shader = g
+            fill.shader = slot.shader
             canvas.drawRect(0f, 0f, width.toFloat(), ry, fill)
         }
+
+        // at rest: a soft coral-red fade (it fades to 15 % as the crimson takes over)
+        private val restFade = Grad(intArrayOf(argb(.48f, 255, 62, 56), argb(.29f, 255, 70, 64), argb(.12f, 255, 76, 70), argb(.03f, 255, 76, 70), 0),
+            floatArrayOf(0f, .24f, .52f, .78f, 1f))
+        private val restGlow = Grad(intArrayOf(argb(.24f, 255, 74, 68), argb(.10f, 255, 68, 64), 0), floatArrayOf(0f, .44f, .84f))
+        // armed: a deep crimson tide, a darker rim at the very edge, and a softly pulsing glow above the finger
+        private val tide = Grad(intArrayOf(argb(.97f, 178, 4, 18), argb(.90f, 210, 10, 24), argb(.62f, 206, 14, 26),
+            argb(.29f, 182, 12, 24), argb(.08f, 158, 8, 20), 0), floatArrayOf(0f, .20f, .44f, .68f, .86f, 1f))
+        private val fingerGlow = Grad(intArrayOf(argb(.68f, 242, 16, 28), argb(.42f, 222, 12, 24), argb(.15f, 195, 8, 20), 0),
+            floatArrayOf(0f, .38f, .68f, .94f))
+        private val rim = Grad(intArrayOf(argb(.42f, 140, 0, 12), argb(.16f, 195, 8, 22), 0), floatArrayOf(0f, .14f, .30f))
+        /** The frost's fade-out mask, for the frost's depth it was made for. */
+        private var frostShaderAt = Float.NaN
 
         override fun onDraw(canvas: Canvas) {
             val d = drop.coerceIn(0f, 1f)
@@ -1172,9 +1236,12 @@ class DragController(
                 if (glassPaint.aim(glass, drawnAt)) {
                     val save = canvas.saveLayer(0f, 0f, w, frost, null)
                     canvas.drawRect(0f, 0f, w, frost, glassPaint.paint)
-                    frostMask.shader = android.graphics.LinearGradient(0f, 0f, 0f, frost,
-                        intArrayOf(0xFF000000.toInt(), 0x9E000000.toInt(), 0x29000000, 0), floatArrayOf(0f, .52f, .81f, .96f),
-                        android.graphics.Shader.TileMode.CLAMP)
+                    if (frost != frostShaderAt || frostMask.shader == null) {
+                        frostShaderAt = frost
+                        frostMask.shader = android.graphics.LinearGradient(0f, 0f, 0f, frost,
+                            intArrayOf(0xFF000000.toInt(), 0x9E000000.toInt(), 0x29000000, 0), floatArrayOf(0f, .52f, .81f, .96f),
+                            android.graphics.Shader.TileMode.CLAMP)
+                    }
                     canvas.drawRect(0f, 0f, w, frost, frostMask)
                     canvas.restoreToCount(save)
                 }
@@ -1182,20 +1249,16 @@ class DragController(
             if (depth < 1f) return
             // at rest: a soft coral-red fade (it fades to 15 % as the crimson takes over)
             val rest = 1f - .85f * ka
-            vertical(depth, rest, intArrayOf(argb(.48f, 255, 62, 56), argb(.29f, 255, 70, 64), argb(.12f, 255, 76, 70), argb(.03f, 255, 76, 70), 0),
-                floatArrayOf(0f, .24f, .52f, .78f, 1f))
+            vertical(restFade, depth, rest)
             canvas.drawRect(0f, 0f, w, depth, fill)
-            ellipse(canvas, w / 2f, w * .92f, depth * .78f, rest, intArrayOf(argb(.24f, 255, 74, 68), argb(.10f, 255, 68, 64), 0),
-                floatArrayOf(0f, .44f, .84f))
+            ellipse(canvas, restGlow, w / 2f, w * .92f, depth * .78f, rest)
             if (ka <= 0f) return
             // armed: a deep crimson tide, a darker rim at the very edge, and a softly pulsing glow above the finger
-            vertical(depth, ka, intArrayOf(argb(.97f, 178, 4, 18), argb(.90f, 210, 10, 24), argb(.62f, 206, 14, 26),
-                argb(.29f, 182, 12, 24), argb(.08f, 158, 8, 20), 0), floatArrayOf(0f, .20f, .44f, .68f, .86f, 1f))
+            vertical(tide, depth, ka)
             canvas.drawRect(0f, 0f, w, depth, fill)
             val ps = 1f + .03f * pulse
-            ellipse(canvas, focusX, w * .78f * ps, depth * .92f * ps, ka * (1f - .12f * pulse),
-                intArrayOf(argb(.68f, 242, 16, 28), argb(.42f, 222, 12, 24), argb(.15f, 195, 8, 20), 0), floatArrayOf(0f, .38f, .68f, .94f))
-            vertical(depth, ka, intArrayOf(argb(.42f, 140, 0, 12), argb(.16f, 195, 8, 22), 0), floatArrayOf(0f, .14f, .30f))
+            ellipse(canvas, fingerGlow, focusX, w * .78f * ps, depth * .92f * ps, ka * (1f - .12f * pulse))
+            vertical(rim, depth, ka)
             canvas.drawRect(0f, 0f, w, depth * .3f, fill)
         }
     }

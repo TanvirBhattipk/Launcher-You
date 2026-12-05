@@ -125,13 +125,16 @@ class Prefs(context: Context) {
     val homeBlurLevel: Float get() = if (homeBlur) homeBlurAmount / 100f else 0f
 
     /**
-     * App opening animation: [OPEN_ZOOM_IN] (the icon grows into a card, iOS-style; the default), [OPEN_SMOOTH] (Home
-     * shrinks), or one drawn by Launchii's live wallpaper ([openEffect]: Aura, Shutter, Orbit, Anticipate, Scan, Mist;
-     * Zoom In without it).
+     * App opening animation: [OPEN_ZOOM_IN] (the icon grows into a card, iOS-style; the default), [OPEN_GLASS_UNFOLD]
+     * (tactile 3D tilting glass card with specular sheen), [OPEN_SMOOTH] (Home shrinks), or one drawn by Launchii's
+     * live wallpaper ([openEffect]: Silk Bloom, Aura, Shutter, Orbit, Anticipate, Scan, Mist; Zoom In without it).
      */
     var openAnimation: String get() = sp.getString("open_animation", OPEN_ZOOM_IN) ?: OPEN_ZOOM_IN; set(v) = sp.edit().putString("open_animation", v).apply()
     val zoomInOpen: Boolean get() = openAnimation == OPEN_ZOOM_IN
+    val glassUnfoldOpen: Boolean get() = openAnimation == OPEN_GLASS_UNFOLD
+    val cardOpen: Boolean get() = zoomInOpen || glassUnfoldOpen
     val openEffect: com.oneuiclone.home.ui.LiveWallpaper.Kind? get() = when (openAnimation) {
+        OPEN_SILK_BLOOM -> com.oneuiclone.home.ui.LiveWallpaper.Kind.SILK_BLOOM
         OPEN_AURA -> com.oneuiclone.home.ui.LiveWallpaper.Kind.AURA
         OPEN_SHUTTER -> com.oneuiclone.home.ui.LiveWallpaper.Kind.SHUTTER
         OPEN_ORBIT -> com.oneuiclone.home.ui.LiveWallpaper.Kind.ORBIT
@@ -148,6 +151,8 @@ class Prefs(context: Context) {
         const val BADGE_QUIET = "quiet"
         const val OPEN_SMOOTH = "smooth"
         const val OPEN_ZOOM_IN = "zoom_in"
+        const val OPEN_GLASS_UNFOLD = "glass_unfold"
+        const val OPEN_SILK_BLOOM = "silk_bloom"
         const val OPEN_AURA = "aura"
         const val OPEN_SHUTTER = "shutter"
         const val OPEN_ORBIT = "orbit"
