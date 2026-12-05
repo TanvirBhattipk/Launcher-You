@@ -38,7 +38,7 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         /** Corner radius in px; the Launcher sets it for the strict grid. */
     var cornerPx = dp.dp(CORNER_DP)
     var backdrop: ((Canvas) -> Unit)? = null
-    private val liquid = LiquidGlass(context)
+    private val liquid = LiquidGlass(context).apply { tintAlpha = 0.10f }   // as the widgets' glass: clear, no milky white tint
     private val liquidRect = RectF()
     private val outer = Path()
     /** Strength (0..100) of the 45° light edge. */
@@ -160,6 +160,6 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         const val CORNER_DP = 28f       // the plate's corner radius
         const val SMOOTHING = 0.6f      // 0.6 = iOS
         /** The Apps screen's dim over the glass: 0 matches Home's own glass pills; AppsSearch.FROST_DIM matches the drawer exactly. */
-        const val DOCK_DIM = AppsSearch.FROST_DIM
+        const val DOCK_DIM = 0f
     }
 }

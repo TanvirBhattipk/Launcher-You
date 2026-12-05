@@ -23,7 +23,7 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
      * mode. The sheet no longer runs its own liquid glass over the sharp wallpaper: that was a second, brighter and more
      * saturated copy of the wallpaper that didn't match the screen around it.
      */
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66000000 }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x4D000000 }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp.dp(1f)
