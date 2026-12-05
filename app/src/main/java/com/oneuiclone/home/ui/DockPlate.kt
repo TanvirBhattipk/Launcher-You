@@ -99,7 +99,6 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
             if (liquid.draw(canvas, this, liquidRect, outer, cornerPx, b)) return
         }
         val c = SearchColors.of(context)
-        fill.color = if (glass?.bitmap != null) c.frost else c.frostBare
         at.reset(); transformMatrixToGlobal(at)
         val g = glass
         if (g != null && glassPaint.aim(g, at)) {
