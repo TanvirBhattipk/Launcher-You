@@ -22,6 +22,7 @@ import kotlin.math.roundToInt
 class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false,
     /** The blurred wallpaper the open search bar is frosted with (the same one [AppsSearch] gets); null for a plain pill. */
     private val glass: WidgetGlass? = null,
+    private val backdrop: ((Canvas) -> Unit)? = null,
 ) : View(context) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -46,7 +47,9 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     }
     private val rect = RectF()
     private val path = Path()
-
+    private val liquid = LiquidGlass(context)
+    private val liquidRect = RectF()
+    private val liquidPath = Path()
     // the open bar's frosted glass: the blurred wallpaper (fixed to the window) under the fill, then the Apps screen's dim
     private val glassPaint = GlassPaint()
     private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() }
@@ -112,11 +115,22 @@ fun origin(left: Float, top: Float): AppsSearch.Origin {
 }
 
 override fun onDraw(canvas: Canvas) {
-    val inset = border.strokeWidth / 2f
-    rect.set(inset, inset, width - inset, height - inset)
-        val r = rect.height() / 2f                              // a full pill, like the open bar
+    at.reset(); transformMatrixToGlobal(at)           // keeps the move watch quiet
+    var liquidOn = false
+    val b = backdrop
+    if (b != null) {
+        liquidRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        liquidPath.reset()
+        liquidPath.addRoundRect(liquidRect, height / 2f, height / 2f, Path.Direction.CW)
+        liquidOn = liquid.draw(canvas, this, liquidRect, liquidPath, height / 2f, b)
+    }
+    val ink = if (liquidOn) (liquid.contentColor() and 0x00FFFFFF) or 0xD9000000.toInt() else FROST_HINT
+    text.color = ink; glyph.color = ink
+    if (!liquidOn) {
+        val inset = border.strokeWidth / 2f
+        rect.set(inset, inset, width - inset, height - inset)
+        val r = rect.height() / 2f                      // a full pill, like the open bar
         fill.color = frostTint()
-        at.reset(); transformMatrixToGlobal(at)
         val g = glass
         if (g != null && glassPaint.aim(g, at)) {
             glassPaint.paint.alpha = 255
@@ -132,27 +146,28 @@ override fun onDraw(canvas: Canvas) {
         rim.shader.setLocalMatrix(rimMatrix)
         canvas.drawRoundRect(rect, r - half, r - half, rim)
         rect.inset(-half, -half)
-        if (circle) {
-            // ⋮ more button (SupportFloatingMoreMenu)
-            val cx = width / 2f; val cy = height / 2f
-            glyph.style = Paint.Style.FILL
-            for (i in -1..1) canvas.drawCircle(cx, cy + i * dp.dp(6f), dp.dp(2.2f), glyph)
-            glyph.style = Paint.Style.STROKE
-            return
-        }
-        // magnifier glyph (24dp box)
-        val box = dp.dp(24f)
-        val gx = dp.dp(16f)
-        val gy = (height - box) / 2f
-        val cr = box * 0.30f
-        val cx = gx + box * 0.42f
-        val cy = gy + box * 0.42f
-        canvas.drawCircle(cx, cy, cr, glyph)
-        canvas.drawLine(cx + cr * 0.72f, cy + cr * 0.72f, gx + box * 0.86f, gy + box * 0.86f, glyph)
-        val fm = text.fontMetrics
-        val baseline = height / 2f - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(hint, gx + box + dp.dp(6f), baseline, text)
     }
+    if (circle) {
+        // ⋮ more button (SupportFloatingMoreMenu)
+        val cx = width / 2f; val cy = height / 2f
+        glyph.style = Paint.Style.FILL
+        for (i in -1..1) canvas.drawCircle(cx, cy + i * dp.dp(6f), dp.dp(2.2f), glyph)
+        glyph.style = Paint.Style.STROKE
+        return
+    }
+    // magnifier glyph (24dp box)
+    val box = dp.dp(24f)
+    val gx = dp.dp(16f)
+    val gy = (height - box) / 2f
+    val cr = box * 0.30f
+    val cx = gx + box * 0.42f
+    val cy = gy + box * 0.42f
+    canvas.drawCircle(cx, cy, cr, glyph)
+    canvas.drawLine(cx + cr * 0.72f, cy + cr * 0.72f, gx + box * 0.86f, gy + box * 0.86f, glyph)
+    val fm = text.fontMetrics
+    val baseline = height / 2f - (fm.ascent + fm.descent) / 2f
+    canvas.drawText(hint, gx + box + dp.dp(6f), baseline, text)
+}
 }
 
 private const val FROST_HINT = 0xD9FFFFFF.toInt()    // the open bar's hint and glyph ink
