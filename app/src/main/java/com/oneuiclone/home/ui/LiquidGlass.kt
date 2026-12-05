@@ -84,10 +84,12 @@ class LiquidGlass(private val context: Context) {
     /**
      * Paints the glass for [view] over [rect] (view coordinates), cut to [outline] (also view coordinates; [radius] is its
      * corner radius, for the lens and the rim). [backdrop] draws what the glass looks through, in WINDOW coordinates
-     * (for the launcher: the sharp wallpaper, e.g. `{ c -> wallpaper.drawSnapshot(c) }`). Returns false when this device or
+     * (for the launcher: the sharp wallpaper, e.g. `{ c -> wallpaper.drawSnapshot(c) }`). [originX]/[originY] say where the
+     * canvas's origin sits inside the view when the caller has already translated it (a folder icon's container). Returns false when this device or
      * canvas can't, so the caller can paint its old look instead.
      */
-    fun draw(canvas: Canvas, view: View, rect: RectF, outline: Path, radius: Float, backdrop: (Canvas) -> Unit): Boolean {
+    fun draw(canvas: Canvas, view: View, rect: RectF, outline: Path, radius: Float, backdrop: (Canvas) -> Unit,
+             originX: Float = 0f, originY: Float = 0f): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !canvas.isHardwareAccelerated) return false
         val w = rect.width(); val h = rect.height()
         if (w <= 0f || h <= 0f) return false
@@ -105,7 +107,7 @@ class LiquidGlass(private val context: Context) {
         val rc = n.beginRecording(nw, nh)
         try {
             rc.scale(s, s)
-            rc.translate(-(loc[0] + rect.left), -(loc[1] + rect.top))
+            rc.translate(-(loc[0] + originX + rect.left), -(loc[1] + originY + rect.top))
             backdrop(rc)
         } finally {
             n.endRecording()
