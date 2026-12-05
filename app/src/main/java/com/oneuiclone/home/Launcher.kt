@@ -217,7 +217,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private var railHooked = false
     private var dockPlate: com.oneuiclone.home.ui.DockPlate? = null
     private var dockHooked = false
-        /** What liquid glass looks through: the sharp wallpaper, in window coordinates. */
+    /** What liquid glass looks through: the sharp wallpaper, in window coordinates. */
     private val liquidBackdrop: (android.graphics.Canvas) -> Unit = { c ->
         if (!wallpaper.drawSnapshot(c)) c.drawColor(0xFF2A2A30.toInt())
     }
@@ -760,6 +760,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val listStart = dp.appsListTop
         // the sheet itself: rounded top just under the status bar, behind the bar and the list
         val sheetPanel = com.oneuiclone.home.ui.SheetPanel(activity, dp)
+        sheetPanel.backdrop = if (prefs.liquidGlass) liquidBackdropDimmed else null
         appsLayer.addView(sheetPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
             topMargin = dp.sheetTop
         })
@@ -775,7 +776,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             })
         }
         searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = widgetGlass,
-            backdrop = if (prefs.liquidGlass) liquidBackdrop else null)
+            backdrop = if (prefs.liquidGlass) liquidBackdropDimmed else null)
         searchPill.setOnClickListener { openSearch() }
         // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
         appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.appsBarWidth, dp.searchBarHeight).apply {
@@ -1326,7 +1327,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     /** A folder's saved style on its closed icon: Blur shows the blurred wallpaper under its colour, faded by the transparency. */
     private fun applyFolderStyle(icon: FolderIconView, folder: HomeItem.Folder) {
-                icon.backdrop = if (prefs.liquidGlass) liquidBackdrop else null
+        icon.backdrop = if (prefs.liquidGlass) liquidBackdrop else null
         if (icon is LargeFolderIconView) {
             icon.hasCustomTint = folder.color != 0
             icon.glass = widgetGlass
@@ -3717,6 +3718,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             firstPage = { model?.firstPageApps() ?: emptySet() },
             recent = recentRow,
             glass = widgetGlass,
+            backdrop = if (prefs.liquidGlass) liquidBackdrop else null,
             onOpenIntent = { v, intent ->
                 closeSearch(toHome = false)
                 launchFrom(v) { _, opts -> activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), opts) }
