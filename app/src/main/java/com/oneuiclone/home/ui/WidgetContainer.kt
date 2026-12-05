@@ -23,6 +23,39 @@ class WidgetContainer(context: Context, val item: HomeItem.Widget, child: View, 
     private var dy = 0f
     private var fired = false
     private val lp = Runnable { fired = true; parent?.requestDisallowInterceptTouchEvent(true); performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLongPress?.invoke(this) }
+        /** Liquid glass behind the widget (its Style › Blur): what it looks through, window coordinates; null = none. */
+    var backdrop: ((android.graphics.Canvas) -> Unit)? = null
+    /** The widget's corner radius (px). */
+    var glassRadius = 0f
+    private val liquid = LiquidGlass(context).apply { tintAlpha = 0.10f }   // the widget's own faded background carries the colour
+    private val liquidRect = android.graphics.RectF()
+    private val liquidPath = android.graphics.Path()
+    private val at = android.graphics.Matrix()
+    private val now = android.graphics.Matrix()
+    /** The glass is fixed to the window, so when the widget moves (a page swipe, a drag) it must redraw. */
+    private val moveWatch = android.view.ViewTreeObserver.OnPreDrawListener {
+        if (backdrop != null) { now.reset(); transformMatrixToGlobal(now); if (now != at) invalidate() }
+        true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(moveWatch)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(moveWatch)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val b = backdrop ?: return
+        at.reset(); transformMatrixToGlobal(at)
+        liquidRect.set(paddingLeft.toFloat(), paddingTop.toFloat() - lift, (width - paddingRight).toFloat(), (height - paddingBottom).toFloat() - lift)
+        liquidPath.reset()
+        liquidPath.addRoundRect(liquidRect, glassRadius, glassRadius, android.graphics.Path.Direction.CW)
+        liquid.draw(canvas, this, liquidRect, liquidPath, glassRadius, b)
+    }
 
     /**
      * How far the widget sits above its cells' centre (px): 0 centred in its rows, or [IconView.labelLift] to line
@@ -39,6 +72,7 @@ class WidgetContainer(context: Context, val item: HomeItem.Widget, child: View, 
 
     init {
         setPadding(pad, pad, pad, pad)
+                setWillNotDraw(false)                             // draws the liquid glass behind its widget
         clipToPadding = false
         addView(child, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
