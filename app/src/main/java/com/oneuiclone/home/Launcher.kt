@@ -676,7 +676,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             val b = if (strict) r.bottom else r.bottom + dp.dpi(4f)
             if (strict) plate.cornerPx = dp.iconSizePx * 0.53f
             plate.contour = prefs.dockContour
-            plate.backdrop = if (prefs.liquidGlass) liquidBackdropDimmed else null
+            plate.backdrop = if (prefs.liquidGlass) liquidBackdrop else null
             homeLayer.addView(plate, FrameLayout.LayoutParams(rt - l, b - t).apply { leftMargin = l; topMargin = t })
         }
         // the plate follows the dock wherever the dock goes (edit mode, transitions, drag); hooked once, as views rebuild
