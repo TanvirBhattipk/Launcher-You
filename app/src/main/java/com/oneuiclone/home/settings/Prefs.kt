@@ -18,8 +18,6 @@ class Prefs(context: Context) {
  
         /** Layout › Strict grid: equal margins and gaps between Home icons. */
     var iosGrid: Boolean get() = sp.getBoolean("ios_grid", false); set(v) = sp.edit().putBoolean("ios_grid", v).apply()
-    /** Liquid glass (BitChord's blur, refraction and rim) on the search pill and dock plate; needs Android 12+. */
-    var liquidGlass: Boolean get() = sp.getBoolean("liquid_glass", true); set(v) = sp.edit().putBoolean("liquid_glass", v).apply()
     var homeCols: Int get() = sp.getInt("home_cols", 4); set(v) = sp.edit().putInt("home_cols", v).apply()
     var homeRows: Int get() = sp.getInt("home_rows", 6); set(v) = sp.edit().putInt("home_rows", v).apply()
     var appsCols: Int get() = sp.getInt("apps_cols", 4); set(v) = sp.edit().putInt("apps_cols", v).apply()
@@ -35,6 +33,8 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var appsLetterRail: Boolean get() = sp.getBoolean("apps_letter_rail", true); set(v) = sp.edit().putBoolean("apps_letter_rail", v).apply()
     /** Home › Dock background: an iOS-style smooth-cornered frosted plate behind the dock icons. */
     var dockPlate: Boolean get() = sp.getBoolean("dock_plate", false); set(v) = sp.edit().putBoolean("dock_plate", v).apply()
+    /** Liquid glass (BitChord's blur, refraction and rim); needs Android 12+. */
+    var liquidGlass: Boolean get() = sp.getBoolean("liquid_glass", true); set(v) = sp.edit().putBoolean("liquid_glass", v).apply()
     /** Pressing an icon makes its neighbours bounce away from the finger (also when the press turns into a page swipe). Off by default. */
     var pressBounce: Boolean get() = sp.getBoolean("press_bounce", false); set(v) = sp.edit().putBoolean("press_bounce", v).apply()
     /** Layout › extra space (dp) above / below the Home icon grid. */
