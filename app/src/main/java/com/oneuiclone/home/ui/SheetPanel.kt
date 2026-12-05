@@ -18,17 +18,8 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
     /** Top corner radius. */
     var radiusPx = dp.sheetRadius
 
-    /**
-     * A dark tint over what is really behind the sheet (the Apps screen's blurred wallpaper), the same in light and dark
-     * mode. The sheet no longer runs its own liquid glass over the sharp wallpaper: that was a second, brighter and more
-     * saturated copy of the wallpaper that didn't match the screen around it.
-     */
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        // dark mode: no extra tint (the Apps screen behind is already dark); light mode keeps the dark tint
-        val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        color = if (night) 0x00000000 else 0x4D000000
-    }
+    /** No tint of its own, in light or dark mode: the sheet shows the Apps screen's blurred wallpaper as it is. */
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x00000000 }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp.dp(1f)
