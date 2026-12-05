@@ -1,0 +1,339 @@
+package com.oneuiclone.home.ui
+
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
+import android.view.View
+import androidx.annotation.RequiresApi
+import kotlin.math.ceil
+import kotlin.math.min
+
+/**
+ * BitChord's liquid glass (its floating tab bar), ported from Compose to Views. The recipe, in BitChord's order:
+ *
+ *  1. the backdrop is recorded at a third of its resolution (the blur hides the upscale);
+ *  2. saturation x1.5 ("vibrancy"), then a light 8 dp blur, then the lens: an AGSL refraction that bends the picture
+ *     inward along the rim (24 dp deep, 24 dp strong, with depth and chromatic dispersion);
+ *  3. a flat tint over it: 0xFAFAFA (light) or 0x121212 (dark) at 40 %: that is the whole transparency;
+ *  4. a 0.5 dp rim, white 50 %, lit along a 45 degree axis (bright top-left and bottom-right), added on top;
+ *  5. optionally a soft shadow outside (24 dp, 4 dp down, black 10 %).
+ *
+ * Needs Android 12 (RenderEffect) for the frosted glass and Android 13 (AGSL) for the lens and the exact rim; below
+ * that [draw] returns false and the caller keeps painting what it painted before.
+ *
+ * The refraction, rim shaders and the recipe follow Kyant0/backdrop (Apache-2.0), as vendored in BitChord.
+ */
+class LiquidGlass(private val context: Context) {
+
+    // --- the look: BitChord's defaults ---
+    var blurDp = 8f
+    var resolution = 0.33f
+    var saturation = 1.5f
+    var lensHeightDp = 24f
+    var lensAmountDp = 24f
+    /** Frost only, no lens (BitChord's "glass performance"): a wider blur at a smaller recording. */
+    var lens = true
+    var frostBlurDp = 16f
+    var frostResolution = 0.25f
+    /** The tint's opacity: 0.40 = BitChord. Lower is clearer, higher is milkier. */
+    var tintAlpha = 0.40f
+    /** Replaces the theme tint (alpha included) when set. */
+    var tintOverride: Int? = null
+    var highlightAlpha = 0.5f
+    var highlightWidthDp = 0.5f
+    /** 0 = no shadow. The shadow is drawn outside the rect, so the view needs that much room around it. */
+    var shadowAlpha = 0f
+    var shadowRadiusDp = 24f
+
+    private val d = context.resources.displayMetrics.density
+    private val night get() =
+        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /** Icon/label colour for content on the glass: black on light, white on dark. */
+    fun contentColor(): Int = if (night) Color.WHITE else Color.BLACK
+
+    private var node: RenderNode? = null
+    private var effect: RenderEffect? = null
+    private var effectKey = ""
+    private var rimShader: RuntimeShader? = null
+    private var rimKey = ""
+    private val loc = IntArray(2)
+    private val local = Path()
+    private val tint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)           // BlendMode.Plus
+    }
+
+    /**
+     * Paints the glass for [view] over [rect] (view coordinates), cut to [outline] (also view coordinates; [radius] is its
+     * corner radius, for the lens and the rim). [backdrop] draws what the glass looks through, in WINDOW coordinates
+     * (for the launcher: the sharp wallpaper, e.g. `{ c -> wallpaper.drawSnapshot(c) }`). Returns false when this device or
+     * canvas can't, so the caller can paint its old look instead.
+     */
+    fun draw(canvas: Canvas, view: View, rect: RectF, outline: Path, radius: Float, backdrop: (Canvas) -> Unit): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !canvas.isHardwareAccelerated) return false
+        val w = rect.width(); val h = rect.height()
+        if (w <= 0f || h <= 0f) return false
+        val useLens = lens && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val s = if (useLens) resolution else frostResolution
+        val blurPx = (if (useLens) blurDp else frostBlurDp) * d * s
+        val wS = w * s; val hS = h * s
+        val nw = ceil(wS).toInt().coerceAtLeast(1)
+        val nh = ceil(hS).toInt().coerceAtLeast(1)
+
+        // 1. record what is behind the glass, small
+        val n = node ?: RenderNode("liquidGlass").also { node = it }
+        n.setPosition(0, 0, nw, nh)
+        view.getLocationInWindow(loc)
+        val rc = n.beginRecording(nw, nh)
+        try {
+            rc.scale(s, s)
+            rc.translate(-(loc[0] + rect.left), -(loc[1] + rect.top))
+            backdrop(rc)
+        } finally {
+            n.endRecording()
+        }
+
+        // 2. saturation -> blur -> lens, as one effect on that recording
+        val key = "$nw,$nh,$radius,$useLens,$blurPx,$saturation,$lensHeightDp,$lensAmountDp"
+        if (key != effectKey || effect == null) {
+            effect = buildEffect(useLens, blurPx, wS, hS, radius * s, lensHeightDp * d * s, lensAmountDp * d * s)
+            effectKey = key
+        }
+        n.setRenderEffect(effect)
+
+        outline.offset(-rect.left, -rect.top, local)
+        canvas.save()
+        canvas.translate(rect.left, rect.top)
+
+        // 5. shadow, outside the glass only
+        if (shadowAlpha > 0f) {
+            canvas.save()
+            canvas.clipOutPath(local)
+            shadow.color = Color.argb((255 * shadowAlpha).toInt(), 0, 0, 0)
+            shadow.maskFilter = BlurMaskFilter(shadowRadiusDp * d, BlurMaskFilter.Blur.NORMAL)
+            canvas.translate(0f, shadowRadiusDp / 6f * d)
+            canvas.drawPath(local, shadow)
+            canvas.restore()
+        }
+
+        canvas.save()
+        canvas.clipPath(local)
+        canvas.save()
+        canvas.scale(1f / s, 1f / s)
+        canvas.drawRenderNode(n)
+        canvas.restore()
+        // 3. the tint: this is the glass's transparency
+        tint.color = tintOverride ?: Color.argb((255 * tintAlpha).toInt(), if (night) 0x12 else 0xFA, if (night) 0x12 else 0xFA, if (night) 0x12 else 0xFA)
+        canvas.drawPath(local, tint)
+        canvas.restore()
+
+        // 4. the rim, lit at 45 degrees
+        val hw = ceil(highlightWidthDp * d).coerceAtMost(min(w, h) / 2f)
+        rim.strokeWidth = hw * 2f                                    // half of it is clipped away, inside stays
+        rim.maskFilter = BlurMaskFilter(highlightWidthDp * d / 2f, BlurMaskFilter.Blur.NORMAL)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            rim.shader = rimShader(w, h, radius)
+            rim.alpha = (255 * highlightAlpha).toInt()
+        } else {
+            val k = (w + h) / 4f
+            val a = highlightAlpha
+            fun white(x: Float) = Color.argb((255 * x * a).toInt().coerceIn(0, 255), 255, 255, 255)
+            rim.shader = LinearGradient(w / 2f - k, h / 2f - k, w / 2f + k, h / 2f + k,
+                intArrayOf(white(1f), white(0.14f), white(0.14f), white(1f)), floatArrayOf(0f, 0.35f, 0.65f, 1f), Shader.TileMode.CLAMP)
+            rim.alpha = 255
+        }
+        canvas.save()
+        canvas.clipPath(local)
+        canvas.drawPath(local, rim)
+        canvas.restore()
+
+        canvas.restore()
+        return true
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun buildEffect(useLens: Boolean, blurPx: Float, wS: Float, hS: Float, rS: Float, lensH: Float, lensA: Float): RenderEffect {
+        val sat = ColorMatrix().apply { setSaturation(saturation) }
+        var e = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(sat))
+        e = RenderEffect.createBlurEffect(blurPx, blurPx, e, Shader.TileMode.CLAMP)
+        if (useLens && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            e = RenderEffect.createChainEffect(lensEffect(wS, hS, rS, lensH, lensA), e)
+        }
+        return e
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun lensEffect(wS: Float, hS: Float, rS: Float, lensH: Float, lensA: Float): RenderEffect {
+        val sh = RuntimeShader(REFRACTION_AGSL)
+        val r = min(rS, min(wS, hS) / 2f)
+        sh.setFloatUniform("size", wS, hS)
+        sh.setFloatUniform("offset", 0f, 0f)
+        sh.setFloatUniform("cornerRadii", r, r, r, r)
+        sh.setFloatUniform("refractionHeight", lensH)
+        sh.setFloatUniform("refractionAmount", -lensA)               // negative: the picture is pulled in along the rim
+        sh.setFloatUniform("depthEffect", 1f)
+        sh.setFloatUniform("chromaticAberration", 1f)
+        return RenderEffect.createRuntimeShaderEffect(sh, "content")
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun rimShader(w: Float, h: Float, radius: Float): RuntimeShader {
+        val key = "$w,$h,$radius"
+        val cached = rimShader
+        if (cached != null && key == rimKey) return cached
+        val sh = RuntimeShader(RIM_AGSL)
+        val r = min(radius, min(w, h) / 2f)
+        sh.setFloatUniform("size", w, h)
+        sh.setFloatUniform("cornerRadii", r, r, r, r)
+        sh.setColorUniform("color", Color.WHITE)
+        sh.setFloatUniform("angle", Math.toRadians(45.0).toFloat())
+        sh.setFloatUniform("falloff", 1f)
+        rimShader = sh; rimKey = key
+        return sh
+    }
+
+    private companion object {
+        const val SDF = """
+float radiusAt(float2 coord, float4 radii) {
+    if (coord.x >= 0.0) {
+        if (coord.y <= 0.0) return radii.y;
+        else return radii.z;
+    } else {
+        if (coord.y <= 0.0) return radii.x;
+        else return radii.w;
+    }
+}
+
+float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    float outside = length(max(cornerCoord, 0.0)) - radius;
+    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);
+    return outside + inside;
+}
+
+float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
+    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
+        return sign(coord) * normalize(max(cornerCoord, 0.0));
+    } else {
+        float gradX = step(cornerCoord.y, cornerCoord.x);
+        return sign(coord) * float2(gradX, 1.0 - gradX);
+    }
+}"""
+
+        /** The lens: refraction along the rim with chromatic dispersion (Kyant0/backdrop, RefractionWithDispersion). */
+        const val REFRACTION_AGSL = """
+uniform shader content;
+
+uniform float2 size;
+uniform float2 offset;
+uniform float4 cornerRadii;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+uniform float chromaticAberration;
+
+$SDF
+
+float circleMap(float x) {
+    return 1.0 - sqrt(1.0 - x * x);
+}
+
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float radius = radiusAt(coord, cornerRadii);
+
+    float sd = sdRoundedRect(centeredCoord, halfSize, radius);
+    if (-sd >= refractionHeight) {
+        return content.eval(coord);
+    }
+    sd = min(sd, 0.0);
+
+    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
+
+    float2 refractedCoord = coord + d * grad;
+    float dispersionIntensity = chromaticAberration * ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));
+    float2 dispersedCoord = d * grad * dispersionIntensity;
+
+    half4 color = half4(0.0);
+
+    half4 red = content.eval(refractedCoord + dispersedCoord);
+    color.r += red.r / 3.5;
+    color.a += red.a / 7.0;
+
+    half4 orange = content.eval(refractedCoord + dispersedCoord * (2.0 / 3.0));
+    color.r += orange.r / 3.5;
+    color.g += orange.g / 7.0;
+    color.a += orange.a / 7.0;
+
+    half4 yellow = content.eval(refractedCoord + dispersedCoord * (1.0 / 3.0));
+    color.r += yellow.r / 3.5;
+    color.g += yellow.g / 3.5;
+    color.a += yellow.a / 7.0;
+
+    half4 green = content.eval(refractedCoord);
+    color.g += green.g / 3.5;
+    color.a += green.a / 7.0;
+
+    half4 cyan = content.eval(refractedCoord - dispersedCoord * (1.0 / 3.0));
+    color.g += cyan.g / 3.5;
+    color.b += cyan.b / 3.0;
+    color.a += cyan.a / 7.0;
+
+    half4 blue = content.eval(refractedCoord - dispersedCoord * (2.0 / 3.0));
+    color.b += blue.b / 3.0;
+    color.a += blue.a / 7.0;
+
+    half4 purple = content.eval(refractedCoord - dispersedCoord);
+    color.r += purple.r / 7.0;
+    color.b += purple.b / 3.0;
+    color.a += purple.a / 7.0;
+
+    return color;
+}"""
+
+        /** The rim's light: strongest where the edge faces 45 degrees (top-left, bottom-right), nothing at the other two corners. */
+        const val RIM_AGSL = """
+uniform float2 size;
+uniform float4 cornerRadii;
+layout(color) uniform half4 color;
+uniform float angle;
+uniform float falloff;
+
+$SDF
+
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = coord - halfSize;
+    float radius = radiusAt(coord, cornerRadii);
+
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    float2 grad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius);
+    float2 normal = float2(cos(angle), sin(angle));
+    float d = dot(grad, normal);
+    float intensity = pow(abs(d), falloff);
+    return color * intensity;
+}"""
+    }
+}
