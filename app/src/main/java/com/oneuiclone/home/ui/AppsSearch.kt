@@ -105,6 +105,8 @@ class AppsSearch(
     private val recent: RecentRow,
     /** The blurred wallpaper the open bar is frosted with (fixed to the window); null for a plain translucent bar. */
     private val glass: WidgetGlass? = null,
+    /** What liquid glass looks through (the sharp wallpaper, in window coordinates); null keeps the old frost. */
+    private val backdrop: ((android.graphics.Canvas) -> Unit)? = null,
     /** Contacts: the launcher starts [Intent] with its open animation. */
     private val onOpenIntent: (View, Intent) -> Unit,
     private val onRequestContacts: () -> Unit,
@@ -215,6 +217,13 @@ class AppsSearch(
     /** Where the pill was last drawn on screen: the glass is fixed to the window, so moving means redrawing. */
     private val pillAt = android.graphics.Matrix()
     private val pillNow = android.graphics.Matrix()
+    private val liquid = LiquidGlass(context)
+    private val liquidPath = android.graphics.Path()
+    /** The backdrop under the Apps screen's dim, which comes and goes with the morph ([frostDim]). */
+    private val liquidBackdrop: (android.graphics.Canvas) -> Unit = { c ->
+        backdrop?.invoke(c)
+        c.drawColor(android.graphics.Color.argb((frostDim * FROST_DIM * 255).roundToInt(), 0, 0, 0))
+    }
 
     /**
      * The pill's background: [pillGlass] (fixed to the window, like the Home pill it grows from) in the pill's shape,
@@ -236,16 +245,28 @@ class AppsSearch(
             val r = pillBg.cornerRadius
             pillAt.reset(); pill.transformMatrixToGlobal(pillAt)
             val g = pillGlass
-            if (g != null && glassAlpha > 0f && glassPaint.aim(g, pillAt)) {
-                glassPaint.paint.alpha = (glassAlpha * 255).roundToInt()
+            val liquidActive = backdrop != null && glassAlpha > 0f && android.os.Build.VERSION.SDK_INT >= 31
+            if (liquidActive && glassAlpha < 1f) super.draw(canvas)      // the plain pill shows through while the glass comes in
+            var liquidOn = false
+            if (liquidActive) {
                 rect.set(bounds)
-                canvas.drawRoundRect(rect, r, r, glassPaint.paint)
-                // the Apps screen's dim, so the frost sits on the same scene as the blur around it
-                dim.alpha = (frostDim * FROST_DIM * 255).roundToInt()
-                canvas.drawRoundRect(rect, r, r, dim)
+                liquidPath.reset(); liquidPath.addRoundRect(rect, r, r, android.graphics.Path.Direction.CW)
+                val saved = canvas.saveLayerAlpha(rect, (glassAlpha * 255).roundToInt())
+                liquidOn = liquid.draw(canvas, pill, rect, liquidPath, r, liquidBackdrop)
+                canvas.restoreToCount(saved)
             }
-            super.draw(canvas)
-            if (sheen > 0f) {
+            if (!liquidOn) {
+                if (g != null && glassAlpha > 0f && glassPaint.aim(g, pillAt)) {
+                    glassPaint.paint.alpha = (glassAlpha * 255).roundToInt()
+                    rect.set(bounds)
+                    canvas.drawRoundRect(rect, r, r, glassPaint.paint)
+                    // the Apps screen's dim, so the frost sits on the same scene as the blur around it
+                    dim.alpha = (frostDim * FROST_DIM * 255).roundToInt()
+                    canvas.drawRoundRect(rect, r, r, dim)
+                }
+                super.draw(canvas)
+            }
+            if (sheen > 0f && !liquidOn) {
                 val half = rim.strokeWidth / 2f
                 rect.set(bounds); rect.inset(half, half)
                 rimMatrix.setScale(1f, rect.height()); rimMatrix.postTranslate(0f, rect.top)
