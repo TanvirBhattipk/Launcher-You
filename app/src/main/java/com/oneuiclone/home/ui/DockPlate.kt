@@ -51,7 +51,8 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     }
 
     init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        // no offscreen layer: the liquid glass draws a RenderEffect node and a PorterDuff.ADD rim straight into the window,
+        // as the search pill does (the pill has no hardware layer either)
         val c = SearchColors.of(context)
         rim.shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(c.frostStroke, 0x0DFFFFFF, 0x1AFFFFFF),
             floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
@@ -96,7 +97,10 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         val b = backdrop
         if (b != null) {
             liquidRect.set(0f, 0f, width.toFloat(), height.toFloat())
-            if (liquid.draw(canvas, this, liquidRect, outer, cornerPx, b)) return
+            if (liquid.draw(canvas, this, liquidRect, outer, cornerPx, b)) {
+                at.reset(); transformMatrixToGlobal(at)      // so moveWatch only redraws when the plate really moves
+                return
+            }
         }
         val c = SearchColors.of(context)
         fill.color = if (glass?.bitmap != null) c.frost else c.frostBare
