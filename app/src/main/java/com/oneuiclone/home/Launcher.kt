@@ -1269,7 +1269,11 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val t = com.oneuiclone.home.widgets.WidgetStyles.transparency(activity, wc.item.appWidgetId, wc.item.provider.packageName)
         val hv = wc.getChildAt(0) as? com.oneuiclone.home.widgets.WidgetManager.RoundedWidgetView ?: return
         hv.backgroundOpacity = if (t == null) 1f else 1f - t / 100f
-        hv.glass = if (t == null) null else widgetGlass
+        val liquidOn = t != null && prefs.liquidGlass && android.os.Build.VERSION.SDK_INT >= 31
+        wc.backdrop = if (liquidOn) liquidBackdrop else null
+        wc.glassRadius = dp.cornerRadius
+        // with liquid glass the widget's own faded background sits on it, instead of on the old blur
+        hv.glass = if (t == null || liquidOn) null else widgetGlass
     }
 
     /** Widget long-press › Align with icons / Centre in row: with Home labels off the icons are centred, so is it. */
@@ -1322,6 +1326,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     /** A folder's saved style on its closed icon: Blur shows the blurred wallpaper under its colour, faded by the transparency. */
     private fun applyFolderStyle(icon: FolderIconView, folder: HomeItem.Folder) {
+                icon.backdrop = if (prefs.liquidGlass) liquidBackdrop else null
         if (icon is LargeFolderIconView) {
             icon.hasCustomTint = folder.color != 0
             icon.glass = widgetGlass
