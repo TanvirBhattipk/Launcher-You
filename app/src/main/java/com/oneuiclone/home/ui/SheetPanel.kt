@@ -29,7 +29,10 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
     private val path = Path()
     private val rect = RectF()
     private val radii = FloatArray(8)
-
+    var backdrop: ((Canvas) -> Unit)? = null
+    private val liquid = LiquidGlass(context).apply {
+        lens = false; frostBlurDp = 28f; frostResolution = 0.2f; tintAlpha = 0.10f; highlightAlpha = 0.35f
+    }
     /**
      * The top stretch of the list (fraction, 0 = none), which the handle follows like the search bar and the icons: scaled
      * and moved by the same map about the top of the screen. The sheet's own edge stays put. Set by [DrawerScrollView].
@@ -46,8 +49,12 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
         for (i in 0..3) radii[i] = radiusPx
         path.reset()
         path.addRoundRect(rect, radii, Path.Direction.CW)
-        canvas.drawPath(path, fill)
-        canvas.drawPath(path, edge)
+        val b = backdrop
+        val liquidOn = b != null && liquid.draw(canvas, this, rect, path, radiusPx, b)
+        if (!liquidOn) {
+            canvas.drawPath(path, fill)
+            canvas.drawPath(path, edge)
+        }
         val k = handleStretch
         val hw = dp.sheetHandleWidth; val hh = dp.sheetHandleHeight * (1f + k)
         val cy = dp.sheetHandleCenterY + k * (this.top + dp.sheetHandleCenterY)   // the same map as the bar and the icons
