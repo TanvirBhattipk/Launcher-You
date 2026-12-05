@@ -217,6 +217,15 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private var railHooked = false
     private var dockPlate: com.oneuiclone.home.ui.DockPlate? = null
     private var dockHooked = false
+        /** What liquid glass looks through: the sharp wallpaper, in window coordinates. */
+    private val liquidBackdrop: (android.graphics.Canvas) -> Unit = { c ->
+        if (!wallpaper.drawSnapshot(c)) c.drawColor(0xFF2A2A30.toInt())
+    }
+    /** The same, under the Apps screen's dim. */
+    private val liquidBackdropDimmed: (android.graphics.Canvas) -> Unit = { c ->
+        liquidBackdrop(c)
+        c.drawColor(android.graphics.Color.argb((com.oneuiclone.home.ui.AppsSearch.FROST_DIM * 255).toInt(), 0, 0, 0))
+    }
     private var lastContour45 = -1
     lateinit var searchPill: SearchPill; private set
     /** One UI 9 Finder-style Search button left of the page dots. */
@@ -667,6 +676,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             val b = if (strict) r.bottom else r.bottom + dp.dpi(4f)
             if (strict) plate.cornerPx = dp.iconSizePx * 0.53f
             plate.contour = prefs.dockContour
+            plate.backdrop = if (prefs.liquidGlass) liquidBackdrop else null
             homeLayer.addView(plate, FrameLayout.LayoutParams(rt - l, b - t).apply { leftMargin = l; topMargin = t })
         }
         // the plate follows the dock wherever the dock goes (edit mode, transitions, drag); hooked once, as views rebuild
@@ -764,7 +774,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 gravity = android.view.Gravity.END; topMargin = top.toInt()
             })
         }
-        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = widgetGlass)
+        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = widgetGlass,
+            backdrop = if (prefs.liquidGlass) liquidBackdropDimmed else null)
         searchPill.setOnClickListener { openSearch() }
         // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
         appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.appsBarWidth, dp.searchBarHeight).apply {
