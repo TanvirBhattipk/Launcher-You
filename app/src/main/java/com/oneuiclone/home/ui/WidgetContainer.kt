@@ -27,7 +27,7 @@ class WidgetContainer(context: Context, val item: HomeItem.Widget, child: View, 
     var backdrop: ((android.graphics.Canvas) -> Unit)? = null
     /** The widget's corner radius (px). */
     var glassRadius = 0f
-    private val liquid = LiquidGlass(context).apply { tintAlpha = 0.10f }   // the widget's own faded background carries the colour
+    private val liquid = LiquidGlass(context).apply { level = LiquidGlass.Level.CARD; tintAlphaOverride = 0.10f }   // the widget's own faded background carries the colour
     private val liquidRect = android.graphics.RectF()
     private val liquidPath = android.graphics.Path()
     private val at = android.graphics.Matrix()

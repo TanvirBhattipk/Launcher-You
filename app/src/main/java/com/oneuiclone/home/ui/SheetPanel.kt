@@ -18,8 +18,7 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
     /** Top corner radius. */
     var radiusPx = dp.sheetRadius
 
-    /** No tint of its own, in light or dark mode: the sheet shows the Apps screen's blurred wallpaper as it is. */
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x00000000 }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66121212 }      // the dark glass, without liquid glass too
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp.dp(1f)
@@ -30,8 +29,26 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
     private val path = Path()
     private val rect = RectF()
     private val radii = FloatArray(8)
-    /** Kept so the launcher's wiring still compiles; the sheet no longer draws a backdrop of its own. */
     var backdrop: ((Canvas) -> Unit)? = null
+    /** A sheet-level glass (blurred a little more, tinted a little more) without a lens, and dark in light mode too. */
+    private val liquid = LiquidGlass(context).apply { level = LiquidGlass.Level.SHEET; lens = false; forceDark = true }
+    private val at = android.graphics.Matrix()
+    private val now = android.graphics.Matrix()
+    /** The glass is fixed to the window, so while the sheet slides it has to redraw. */
+    private val moveWatch = android.view.ViewTreeObserver.OnPreDrawListener {
+        if (backdrop != null) { now.reset(); transformMatrixToGlobal(now); if (now != at) invalidate() }
+        true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(moveWatch)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(moveWatch)
+        super.onDetachedFromWindow()
+    }
 
     /**
      * The top stretch of the list (fraction, 0 = none), which the handle follows like the search bar and the icons: scaled
@@ -43,14 +60,19 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
     init { isClickable = false }
 
     override fun onDraw(canvas: Canvas) {
+        at.reset(); transformMatrixToGlobal(at)
         val h = edge.strokeWidth / 2f
         rect.set(h, h, width - h, height + radiusPx)          // bottom corners fall off-screen, so only the top is round
         radii.fill(0f)
         for (i in 0..3) radii[i] = radiusPx
         path.reset()
         path.addRoundRect(rect, radii, Path.Direction.CW)
-        canvas.drawPath(path, fill)
-        canvas.drawPath(path, edge)
+        val b = backdrop
+        val liquidOn = b != null && liquid.draw(canvas, this, rect, path, radiusPx, b)
+        if (!liquidOn) {
+            canvas.drawPath(path, fill)
+            canvas.drawPath(path, edge)
+        }
         val k = handleStretch
         val hw = dp.sheetHandleWidth; val hh = dp.sheetHandleHeight * (1f + k)
         val cy = dp.sheetHandleCenterY + k * (this.top + dp.sheetHandleCenterY)   // the same map as the bar and the icons

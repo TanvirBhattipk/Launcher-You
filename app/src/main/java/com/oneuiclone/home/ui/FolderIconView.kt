@@ -115,7 +115,7 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
     private val glassAt = Matrix()
     /** Liquid glass: what it looks through (the sharp wallpaper, window coordinates); null keeps the old Blur look. */
     var backdrop: ((Canvas) -> Unit)? = null
-    private val liquid = LiquidGlass(context)
+    private val liquid = LiquidGlass(context).apply { level = LiquidGlass.Level.CARD }
     private val liquidRect = RectF()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
         if (glass != null) {

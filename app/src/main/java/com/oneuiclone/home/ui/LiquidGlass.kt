@@ -27,11 +27,13 @@ import kotlin.math.min
  * BitChord's liquid glass (its floating tab bar), ported from Compose to Views. The recipe, in BitChord's order:
  *
  *  1. the backdrop is recorded at a third of its resolution (the blur hides the upscale);
- *  2. saturation x1.5 ("vibrancy"), then a light 8 dp blur, then the lens: an AGSL refraction that bends the picture
- *     inward along the rim (24 dp deep, 24 dp strong, with depth and chromatic dispersion);
- *  3. a flat tint over it: 0xFAFAFA (light) or 0x121212 (dark) at 40 %: that is the whole transparency;
- *  4. a 0.5 dp rim, white 50 %, lit along a 45 degree axis (bright top-left and bottom-right), added on top;
- *  5. optionally a soft shadow outside (24 dp, 4 dp down, black 10 %).
+ *  2. saturation x1.5 ("vibrancy"), then the blur, then the lens: an AGSL refraction that bends the picture inward
+ *     along the rim, with depth and chromatic dispersion;
+ *  3. a flat tint over it: that is the whole transparency;
+ *  4. a 0.85 dp rim, white, lit along a 45 degree axis (bright top-left and bottom-right), added on top;
+ *  5. optionally a soft shadow outside.
+ *
+ * The numbers are the shared [Look] (Settings › Layout › Liquid glass), scaled per [Level] as in the Moonlight glass theme.
  *
  * Needs Android 12 (RenderEffect) for the frosted glass and Android 13 (AGSL) for the lens and the exact rim; below
  * that [draw] returns false and the caller keeps painting what it painted before.
@@ -40,32 +42,57 @@ import kotlin.math.min
  */
 class LiquidGlass(private val context: Context) {
 
-    // --- the look: BitChord's defaults ---
-    var blurDp = 8f
-    var resolution = 0.33f
-    var saturation = 1.5f
-    var lensHeightDp = 24f
-    var lensAmountDp = 24f
-    /** Frost only, no lens (BitChord's "glass performance"): a wider blur at a smaller recording. */
+    /** Which kind of surface this is: it sets how much blur, refraction and tint the glass gets (as in the Moonlight glass theme). */
+    enum class Level { CARD, CHROME, ACCENT, SHEET }
+
+    /**
+     * The glass look, shared by every surface and set from Settings › Layout › Liquid glass. The defaults are BitChord's.
+     * Per level (as in Moonlight's theme): chrome and accent blur +2 dp and refract 1.15x deep / 1.2x strong, sheets blur +4 dp.
+     */
+    object Look {
+        const val TINT_AUTO = 0      // light glass by day, dark glass at night
+        const val TINT_DARK = 1      // dark glass always
+        const val TINT_TINTED = 2    // the accent colour
+        @Volatile var blurDp = 8f
+        @Volatile var refractionHeightDp = 24f
+        @Volatile var refractionAmountDp = 24f
+        /** The tint's opacity in % (5..75). */
+        @Volatile var surfaceOpacity = 40
+        /** The rim's strength in % (0 = no rim). */
+        @Volatile var highlight = 50
+        @Volatile var chromatic = true
+        @Volatile var depth = true
+        @Volatile var vibrancy = true
+        @Volatile var tint = TINT_AUTO
+        /** Accent colour for the tinted style (opaque ARGB); 0 = a deep indigo. */
+        @Volatile var accent = 0
+    }
+
+    var level = Level.CHROME
+    /** False = frost only (blur and tint, no refraction): for surfaces too big for a lens. */
     var lens = true
-    var frostBlurDp = 16f
-    var frostResolution = 0.25f
-    /** The tint's opacity: 0.40 = BitChord. Lower is clearer, higher is milkier. */
-    var tintAlpha = 0.40f
-    /** Replaces the theme tint (alpha included) when set. */
+    /** Replaces the whole tint (colour and alpha) when set, e.g. a folder's own colour. */
     var tintOverride: Int? = null
-    var highlightAlpha = 0.5f
-    var highlightWidthDp = 0.5f
+    /** Replaces the tint's opacity (0..1) when set; the colour still follows the theme. */
+    var tintAlphaOverride: Float? = null
+    /** Dark glass in light mode too. */
+    var forceDark = false
     /** 0 = no shadow. The shadow is drawn outside the rect, so the view needs that much room around it. */
     var shadowAlpha = 0f
     var shadowRadiusDp = 24f
+
+    private val highlightWidthDp = 0.85f
+    private val resolution = 0.33f
+    private val frostResolution = 0.25f
 
     private val d = context.resources.displayMetrics.density
     private val night get() =
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    /** Icon/label colour for content on the glass: black on light, white on dark. */
-    fun contentColor(): Int = if (night) Color.WHITE else Color.BLACK
+    /** Icon/label colour for content on the glass: black on a light glass, white on a dark one. */
+    fun contentColor(): Int = if (darkGlass()) Color.WHITE else Color.BLACK
+
+    private fun darkGlass() = forceDark || Look.tint == Look.TINT_DARK || Look.tint == Look.TINT_TINTED || (Look.tint == Look.TINT_AUTO && night)
 
     private var node: RenderNode? = null
     private var effect: RenderEffect? = null
@@ -81,6 +108,26 @@ class LiquidGlass(private val context: Context) {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)           // BlendMode.Plus
     }
 
+    /** The glass's tint: colour from the style and level, opacity from the surface opacity setting. */
+    private fun tintColor(): Int {
+        tintOverride?.let { return it }
+        val dark = darkGlass()
+        val base = when {
+            Look.tint == Look.TINT_TINTED -> if (Look.accent != 0) Look.accent else 0xFF303E90.toInt()
+            level == Level.SHEET -> if (dark) 0xFF1D1F28.toInt() else 0xFFF2F2F7.toInt()
+            dark -> 0xFF282A33.toInt()
+            else -> 0xFFFAFAFA.toInt()
+        }
+        val s = (Look.surfaceOpacity / 100f).coerceIn(0.05f, 0.75f)
+        val a = tintAlphaOverride ?: when (level) {
+            Level.CARD -> s
+            Level.CHROME -> min(s + 0.04f, 0.78f)
+            Level.ACCENT -> min(s + 0.12f, 0.80f)
+            Level.SHEET -> min(s + 0.08f, 0.80f)
+        }
+        return (base and 0x00FFFFFF) or ((255 * a).toInt() shl 24)
+    }
+
     /**
      * Paints the glass for [view] over [rect] (view coordinates), cut to [outline] (also view coordinates; [radius] is its
      * corner radius, for the lens and the rim). [backdrop] draws what the glass looks through, in WINDOW coordinates
@@ -93,9 +140,23 @@ class LiquidGlass(private val context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !canvas.isHardwareAccelerated) return false
         val w = rect.width(); val h = rect.height()
         if (w <= 0f || h <= 0f) return false
-        val useLens = lens && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+        // the numbers for this level
+        val b = Look.blurDp; val rh = Look.refractionHeightDp; val ra = Look.refractionAmountDp
+        val blurDp = when (level) {
+            Level.CARD -> b
+            Level.CHROME, Level.ACCENT -> if (b <= 0.1f) 0f else min(b + 2f, 36f)
+            Level.SHEET -> if (b <= 0.1f) 0f else min(b + 4f, 38f)
+        }
+        val lensHeightDp = if (level == Level.CARD) rh else if (rh <= 0.1f) 0f else min(rh * 1.15f, 44f)
+        val lensAmountDp = when (level) {
+            Level.CARD, Level.SHEET -> ra
+            Level.CHROME, Level.ACCENT -> if (ra <= 0.1f) 0f else min(ra * 1.2f, 84f)
+        }
+        val useLens = lens && lensHeightDp > 0.1f && lensAmountDp > 0.1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val saturation = if (Look.vibrancy && blurDp > 0f) 1.5f else 1f
         val s = if (useLens) resolution else frostResolution
-        val blurPx = (if (useLens) blurDp else frostBlurDp) * d * s
+        val blurPx = blurDp * d * s
         val wS = w * s; val hS = h * s
         val nw = ceil(wS).toInt().coerceAtLeast(1)
         val nh = ceil(hS).toInt().coerceAtLeast(1)
@@ -114,9 +175,9 @@ class LiquidGlass(private val context: Context) {
         }
 
         // 2. saturation -> blur -> lens, as one effect on that recording
-        val key = "$nw,$nh,$radius,$useLens,$blurPx,$saturation,$lensHeightDp,$lensAmountDp"
+        val key = "$nw,$nh,$radius,$useLens,$blurPx,$saturation,$lensHeightDp,$lensAmountDp,${Look.chromatic},${Look.depth}"
         if (key != effectKey || effect == null) {
-            effect = buildEffect(useLens, blurPx, wS, hS, radius * s, lensHeightDp * d * s, lensAmountDp * d * s)
+            effect = buildEffect(useLens, blurPx, saturation, wS, hS, radius * s, lensHeightDp * d * s, lensAmountDp * d * s)
             effectKey = key
         }
         n.setRenderEffect(effect)
@@ -143,39 +204,41 @@ class LiquidGlass(private val context: Context) {
         canvas.drawRenderNode(n)
         canvas.restore()
         // 3. the tint: this is the glass's transparency
-        tint.color = tintOverride ?: Color.argb((255 * tintAlpha).toInt(), if (night) 0x12 else 0xFA, if (night) 0x12 else 0xFA, if (night) 0x12 else 0xFA)
+        tint.color = tintColor()
         canvas.drawPath(local, tint)
         canvas.restore()
 
         // 4. the rim, lit at 45 degrees
-        val hw = ceil(highlightWidthDp * d).coerceAtMost(min(w, h) / 2f)
-        rim.strokeWidth = hw * 2f                                    // half of it is clipped away, inside stays
-        rim.maskFilter = BlurMaskFilter(highlightWidthDp * d / 2f, BlurMaskFilter.Blur.NORMAL)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            rim.shader = rimShader(w, h, radius)
-            rim.alpha = (255 * highlightAlpha).toInt()
-        } else {
-            val k = (w + h) / 4f
-            val a = highlightAlpha
-            fun white(x: Float) = Color.argb((255 * x * a).toInt().coerceIn(0, 255), 255, 255, 255)
-            rim.shader = LinearGradient(w / 2f - k, h / 2f - k, w / 2f + k, h / 2f + k,
-                intArrayOf(white(1f), white(0.14f), white(0.14f), white(1f)), floatArrayOf(0f, 0.35f, 0.65f, 1f), Shader.TileMode.CLAMP)
-            rim.alpha = 255
+        val hl = Look.highlight / 100f
+        if (hl > 0.01f) {
+            val hw = ceil(highlightWidthDp * d).coerceAtMost(min(w, h) / 2f)
+            rim.strokeWidth = hw * 2f                                // half of it is clipped away, inside stays
+            rim.maskFilter = BlurMaskFilter(highlightWidthDp * d / 2f, BlurMaskFilter.Blur.NORMAL)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                rim.shader = rimShader(w, h, radius)
+                rim.alpha = (255 * hl).toInt()
+            } else {
+                val k = (w + h) / 4f
+                fun white(x: Float) = Color.argb((255 * x * hl).toInt().coerceIn(0, 255), 255, 255, 255)
+                rim.shader = LinearGradient(w / 2f - k, h / 2f - k, w / 2f + k, h / 2f + k,
+                    intArrayOf(white(1f), white(0.14f), white(0.14f), white(1f)), floatArrayOf(0f, 0.35f, 0.65f, 1f), Shader.TileMode.CLAMP)
+                rim.alpha = 255
+            }
+            canvas.save()
+            canvas.clipPath(local)
+            canvas.drawPath(local, rim)
+            canvas.restore()
         }
-        canvas.save()
-        canvas.clipPath(local)
-        canvas.drawPath(local, rim)
-        canvas.restore()
 
         canvas.restore()
         return true
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun buildEffect(useLens: Boolean, blurPx: Float, wS: Float, hS: Float, rS: Float, lensH: Float, lensA: Float): RenderEffect {
+    private fun buildEffect(useLens: Boolean, blurPx: Float, saturation: Float, wS: Float, hS: Float, rS: Float, lensH: Float, lensA: Float): RenderEffect {
         val sat = ColorMatrix().apply { setSaturation(saturation) }
         var e = RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(sat))
-        e = RenderEffect.createBlurEffect(blurPx, blurPx, e, Shader.TileMode.CLAMP)
+        if (blurPx > 0f) e = RenderEffect.createBlurEffect(blurPx, blurPx, e, Shader.TileMode.CLAMP)
         if (useLens && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             e = RenderEffect.createChainEffect(lensEffect(wS, hS, rS, lensH, lensA), e)
         }
@@ -191,8 +254,8 @@ class LiquidGlass(private val context: Context) {
         sh.setFloatUniform("cornerRadii", r, r, r, r)
         sh.setFloatUniform("refractionHeight", lensH)
         sh.setFloatUniform("refractionAmount", -lensA)               // negative: the picture is pulled in along the rim
-        sh.setFloatUniform("depthEffect", 1f)
-        sh.setFloatUniform("chromaticAberration", 1f)
+        sh.setFloatUniform("depthEffect", if (Look.depth) 1f else 0f)
+        sh.setFloatUniform("chromaticAberration", if (Look.chromatic) 1f else 0f)
         return RenderEffect.createRuntimeShaderEffect(sh, "content")
     }
 
