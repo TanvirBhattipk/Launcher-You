@@ -38,7 +38,7 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         /** Corner radius in px; the Launcher sets it for the strict grid. */
     var cornerPx = dp.dp(CORNER_DP)
     var backdrop: ((Canvas) -> Unit)? = null
-    private val liquid = LiquidGlass(context).apply { tintAlpha = 0.10f }   // as the widgets' glass: clear, no milky white tint
+    private val liquid = LiquidGlass(context).apply { level = LiquidGlass.Level.CARD; tintAlphaOverride = 0.10f }   // as the widgets' glass: clear, no milky white tint
     private val liquidRect = RectF()
     private val outer = Path()
     /** Strength (0..100) of the 45° light edge. */
