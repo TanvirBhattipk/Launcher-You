@@ -14,7 +14,8 @@ class Prefs(context: Context) {
         com.oneuiclone.home.ui.FolderIconView.style = folderIcons
         com.oneuiclone.home.ui.FolderIconView.popupFolders = popupFolders
         com.oneuiclone.home.icons.IconShape.keepSquircle = keepSquircle
-        com.oneuiclone.home.icons.IconFactory.contour45 = iconContour45 }
+        com.oneuiclone.home.icons.IconFactory.contour45 = iconContour45
+        applyGlassLook() }
  
         /** Layout › Strict grid: equal margins and gaps between Home icons. */
     var iosGrid: Boolean get() = sp.getBoolean("ios_grid", false); set(v) = sp.edit().putBoolean("ios_grid", v).apply()
@@ -35,6 +36,34 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var dockPlate: Boolean get() = sp.getBoolean("dock_plate", false); set(v) = sp.edit().putBoolean("dock_plate", v).apply()
     /** Liquid glass (BitChord's blur, refraction and rim); needs Android 12+. */
     var liquidGlass: Boolean get() = sp.getBoolean("liquid_glass", true); set(v) = sp.edit().putBoolean("liquid_glass", v).apply()
+    // Liquid glass look (Settings › Layout › Liquid glass); the setters move LiquidGlass.Look along with them
+    var glassBlur: Int get() = sp.getInt("glass_blur", 8)
+        set(v) { sp.edit().putInt("glass_blur", v).apply(); com.oneuiclone.home.ui.LiquidGlass.Look.blurDp = v.toFloat() }
+    var glassRefH: Int get() = sp.getInt("glass_ref_h", 24)
+        set(v) { sp.edit().putInt("glass_ref_h", v).apply(); com.oneuiclone.home.ui.LiquidGlass.Look.refractionHeightDp = v.toFloat() }
+    var glassRefA: Int get() = sp.getInt("glass_ref_a", 24)
+        set(v) { sp.edit().putInt("glass_ref_a", v).apply(); com.oneuiclone.home.ui.LiquidGlass.Look.refractionAmountDp = v.toFloat() }
+    var glassOpacity: Int get() = sp.getInt("glass_opacity", 40)
+        set(v) { sp.edit().putInt("glass_opacity", v).apply(); com.oneuiclone.home.ui.LiquidGlass.Look.surfaceOpacity = v }
+    var glassHighlight: Int get() = sp.getInt("glass_highlight", 50)
+        set(v) { sp.edit().putInt("glass_highlight", v).apply(); com.oneuiclone.home.ui.LiquidGlass.Look.highlight = v }
+    var glassChromatic: Boolean get() = sp.getBoolean("glass_chromatic", true)
+        set(v) { sp.edit().putBoolean("glass_chromatic", v).apply(); com.oneuiclone.home.ui.LiquidGlass.Look.chromatic = v }
+    var glassDepth: Boolean get() = sp.getBoolean("glass_depth", true)
+        set(v) { sp.edit().putBoolean("glass_depth", v).apply(); com.oneuiclone.home.ui.LiquidGlass.Look.depth = v }
+    var glassVibrancy: Boolean get() = sp.getBoolean("glass_vibrancy", true)
+        set(v) { sp.edit().putBoolean("glass_vibrancy", v).apply(); com.oneuiclone.home.ui.LiquidGlass.Look.vibrancy = v }
+    /** 0 = Auto (light by day, dark at night), 1 = Dark, 2 = Tinted (the Icon colour). */
+    var glassTint: Int get() = sp.getInt("glass_tint", 0)
+        set(v) { sp.edit().putInt("glass_tint", v).apply(); com.oneuiclone.home.ui.LiquidGlass.Look.tint = v }
+
+    private fun applyGlassLook() {
+        val l = com.oneuiclone.home.ui.LiquidGlass.Look
+        l.blurDp = glassBlur.toFloat(); l.refractionHeightDp = glassRefH.toFloat(); l.refractionAmountDp = glassRefA.toFloat()
+        l.surfaceOpacity = glassOpacity; l.highlight = glassHighlight
+        l.chromatic = glassChromatic; l.depth = glassDepth; l.vibrancy = glassVibrancy
+        l.tint = glassTint; l.accent = themeColor
+    }
     /** Pressing an icon makes its neighbours bounce away from the finger (also when the press turns into a page swipe). Off by default. */
     var pressBounce: Boolean get() = sp.getBoolean("press_bounce", false); set(v) = sp.edit().putBoolean("press_bounce", v).apply()
     /** Layout › extra space (dp) above / below the Home icon grid. */
@@ -72,7 +101,7 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var addNewApps: Boolean get() = sp.getBoolean("add_new_apps", false); set(v) = sp.edit().putBoolean("add_new_apps", v).apply()
     /** Icons › Icon colour: Themed and Frosted icons' colour (opaque ARGB), or 0 for the colour palette's. Moves IconFactory.themeColor along with it. */
     var themeColor: Int get() = sp.getInt("theme_color", 0)
-        set(v) { sp.edit().putInt("theme_color", v).apply(); com.oneuiclone.home.icons.IconFactory.themeColor = v }
+        set(v) { sp.edit().putInt("theme_color", v).apply(); com.oneuiclone.home.icons.IconFactory.themeColor = v; com.oneuiclone.home.ui.LiquidGlass.Look.accent = v }
     var themedIcons: Boolean get() = sp.getBoolean("themed_icons", false); set(v) = sp.edit().putBoolean("themed_icons", v).apply()
     /** Force a tonal theme icon on apps that don't ship a monochrome layer. */
     /** Theme all apps: always on since 0.219 (its toggle is gone). Apps without a monochrome layer get a recoloured icon too. */

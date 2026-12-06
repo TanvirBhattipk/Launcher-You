@@ -190,6 +190,18 @@ class SettingsSectionActivity : OneUiPage() {
             toggle("Add new apps to Home screen", null, prefs.addNewApps) { prefs.addNewApps = it }
             toggle("Lock Home screen layout", "Prevent items on the Home screen from being removed or repositioned.", prefs.lockLayout) { prefs.lockLayout = it }
         }
+        groupHeader("Liquid glass look")
+        card {
+            stepRow("Blur", "How soft the glass is", listOf(0, 4, 8, 12, 16, 24, 32), prefs.glassBlur, { if (it == 0) "None" else "$it dp" }) { prefs.glassBlur = it }
+            stepRow("Refraction depth", "How far in from the edge the picture bends", listOf(0, 12, 24, 36, 48), prefs.glassRefH, { if (it == 0) "Off" else "$it dp" }) { prefs.glassRefH = it }
+            stepRow("Refraction strength", "How strongly it bends", listOf(0, 12, 24, 36, 48, 64), prefs.glassRefA, { if (it == 0) "Off" else "$it dp" }) { prefs.glassRefA = it }
+            stepRow("Surface opacity", "How much tint sits over the glass", listOf(5, 10, 20, 30, 40, 50, 60, 75), prefs.glassOpacity, { "$it %" }) { prefs.glassOpacity = it }
+            stepRow("Edge highlight", "Strength of the 45° rim light", listOf(0, 25, 50, 75, 100), prefs.glassHighlight, { if (it == 0) "Off" else "$it %" }) { prefs.glassHighlight = it }
+            toggle("Chromatic aberration", "Colour fringes along the bent edge.", prefs.glassChromatic) { prefs.glassChromatic = it }
+            toggle("Depth effect", "Makes the bend look thicker toward the corners.", prefs.glassDepth) { prefs.glassDepth = it }
+            toggle("Vibrancy", "Richer colour behind the glass.", prefs.glassVibrancy) { prefs.glassVibrancy = it }
+            stepRow("Glass tint", "Light by day and dark at night, always dark, or the Icon colour", listOf(0, 1, 2), prefs.glassTint, { listOf("Auto", "Dark", "Tinted")[it] }) { prefs.glassTint = it }
+        }
         groupHeader("Strict grid")
         card {
             stepRow("Icon side margin", "Space from the screen edge to the first icon", offSteps, prefs.stSide, offLabel) { prefs.stSide = it }
