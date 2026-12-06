@@ -18,14 +18,17 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
     /** Top corner radius. */
     var radiusPx = dp.sheetRadius
 
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66121212 }      // the dark glass, without liquid glass too
+    /** Without liquid glass the sheet is the iOS menu's slab: charcoal #1C1C1E in dark mode, frost #F6F6F7 in light mode. */
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp.dp(1f)
-        color = 0x2EFFFFFF
     }
     /** The grab handle at the sheet's top centre, as in Pixel Launcher. */
-    private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FFFFFF.toInt() }
+    private val handle = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val night get() =
+        (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
     private val path = Path()
     private val rect = RectF()
     private val radii = FloatArray(8)
@@ -69,7 +72,12 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
         path.addRoundRect(rect, radii, Path.Direction.CW)
         val b = backdrop
         val liquidOn = b != null && liquid.draw(canvas, this, rect, path, radiusPx, b)
+        val dark = night
+        // the handle follows the mode in both cases: the liquid glass is dark in light mode too, so it stays light there
+        handle.color = if (liquidOn || dark) 0x80FFFFFF.toInt() else 0x66000000
         if (!liquidOn) {
+            fill.color = if (dark) 0xFF1C1C1E.toInt() else 0xFFF6F6F7.toInt()
+            edge.color = if (dark) 0x1AFFFFFF else 0x0F000000          // the menu's rim: white 10% / black 6%
             canvas.drawPath(path, fill)
             canvas.drawPath(path, edge)
         }
