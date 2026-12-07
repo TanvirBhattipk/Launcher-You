@@ -58,6 +58,15 @@ object AppUpdate {
         private set
     var phase = Phase.Ready
         private set
+    /** True while a GitHub release check is in flight. */
+    var isChecking = false
+        private set
+    /** True when the most recent check failed (offline, rate limit, etc.). */
+    var lastCheckFailed = false
+        private set
+    /** Uptime ms of the most recent completed check, or 0 if none in this process. */
+    var lastCheckedAt = 0L
+        private set
     /** Download progress 0…1. */
     var progress = 0f
         private set
@@ -69,7 +78,7 @@ object AppUpdate {
     private lateinit var thisVersion: String
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
-    private var checking = false
+    private val checkWaiters = mutableListOf<() -> Unit>()
     /** The release whose APK is being fetched, and who's waiting for it (a tap during a Wi-Fi prefetch). */
     private var downloading: Release? = null
     private val waiting = mutableListOf<(File?) -> Unit>()
@@ -93,28 +102,55 @@ object AppUpdate {
     /** Called whenever Home comes to the front; looks GitHub up at most every 6 hours, and on a new version's first start. */
     fun checkIfDue() {
         val newInstall = prefs.getString(KEY_CHECKED_BY, null) != thisVersion
-        if (checking || (!newInstall && System.currentTimeMillis() < prefs.getLong(KEY_NEXT_CHECK, 0L))) return
-        checking = true
+        if (isChecking || (!newInstall && System.currentTimeMillis() < prefs.getLong(KEY_NEXT_CHECK, 0L))) return
+        runCheck(null)
+    }
+
+    /** User-triggered check (Settings › About › Software update): bypasses the 6-hour cooldown and notifies [onDone] on main. */
+    fun checkNow(context: Context, onDone: (() -> Unit)? = null) {
+        init(context)
+        if (isChecking) {
+            if (onDone != null) checkWaiters += onDone
+            return
+        }
+        runCheck(onDone)
+    }
+
+    private fun runCheck(onDone: (() -> Unit)?) {
+        isChecking = true
+        lastCheckFailed = false
+        if (onDone != null) checkWaiters += onDone
+        changed()
         io.execute {
             val result = runCatching { fetchLatest() }
             main.post {
-                checking = false
+                isChecking = false
                 val now = System.currentTimeMillis()
+                val waiters = checkWaiters.toList()
+                checkWaiters.clear()
                 result.onFailure {
                     Log.w(TAG, "update check failed (${it.message}); trying again in an hour")
+                    lastCheckFailed = true
                     prefs.edit().putLong(KEY_NEXT_CHECK, now + RETRY_AFTER_MS).putString(KEY_CHECKED_BY, thisVersion).apply()
+                    changed()
+                    waiters.forEach { cb -> cb() }
                     return@post
                 }
                 val latest = result.getOrNull()
+                lastCheckFailed = false
+                lastCheckedAt = android.os.SystemClock.uptimeMillis()
                 prefs.edit().putLong(KEY_NEXT_CHECK, now + CHECK_EVERY_MS).putString(KEY_CHECKED_BY, thisVersion)
                     .apply { if (latest != null) putString(KEY_RELEASE, latest.toJson()) else remove(KEY_RELEASE) }
                     .apply()
                 val newer = latest?.takeIf { isNewer(it.version) }
                 Log.i(TAG, "update check: latest ${latest?.version ?: "none"}, this $thisVersion" +
                     if (newer != null) " → update available" else "")
-                if (phase == Phase.Downloading || phase == Phase.Installing) return@post
-                if (newer != available) { available = newer; phase = Phase.Ready; changed() }
-                if (newer != null && !metered()) apkFor(newer) {}
+                if (phase != Phase.Downloading && phase != Phase.Installing) {
+                    if (newer != available) { available = newer; phase = Phase.Ready }
+                    if (newer != null && !metered()) apkFor(newer) {}
+                }
+                changed()
+                waiters.forEach { cb -> cb() }
             }
         }
     }

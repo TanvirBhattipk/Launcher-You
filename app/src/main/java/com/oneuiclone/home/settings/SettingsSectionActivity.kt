@@ -17,6 +17,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Switch
@@ -653,35 +654,58 @@ class SettingsSectionActivity : OneUiPage() {
     }
 
     /**
-     * Software update: mirrors Home's Update pill (AppUpdate, which stays on Home as it is). With nothing newer it
-     * says Up to date; while an update downloads or installs it follows along.
+     * Software update: mirrors Home's Update pill (AppUpdate, which stays on Home as it is). Tapping checks GitHub
+     * right away (bypassing the 6-hour timer), or installs when a newer version is ready.
      */
     private fun updateRow() {
-        val button = pill("Update", glyph = Glyphs.DOWNLOAD) { AppUpdate.install(this); handler.post(updateTicker) }
-        val r = row("Software update", "", primary, button, null)
+        var manualCheck = false
+        val trigger = {
+            val busy = AppUpdate.isChecking || AppUpdate.phase == AppUpdate.Phase.Downloading || AppUpdate.phase == AppUpdate.Phase.Installing
+            if (!busy) {
+                if (AppUpdate.available != null) {
+                    AppUpdate.install(this)
+                } else {
+                    manualCheck = true
+                    AppUpdate.checkNow(this) { if (!isDestroyed) handler.post(updateTicker) }
+                }
+                handler.post(updateTicker)
+            }
+        }
+        val checkButton = pill("Check", ghost = true) { trigger() }
+        val updateButton = pill("Update", glyph = Glyphs.DOWNLOAD) { trigger() }
+        val actions = FrameLayout(this).apply {
+            addView(checkButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
+            addView(updateButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
+        }
+        val r = row("Software update", "", primary, actions, { trigger() })
         val summary = (r.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
         updateShown = {
             val rel = AppUpdate.available
+            val checking = AppUpdate.isChecking
             val busy = AppUpdate.phase == AppUpdate.Phase.Downloading || AppUpdate.phase == AppUpdate.Phase.Installing
             summary.text = when {
-                rel == null -> "Up to date"
-                AppUpdate.phase == AppUpdate.Phase.Downloading -> "Downloading version ${rel.version}… ${(AppUpdate.progress * 100).toInt()}%"
-                AppUpdate.phase == AppUpdate.Phase.Installing -> "Installing version ${rel.version}…"
-                AppUpdate.phase == AppUpdate.Phase.Failed -> "Couldn't update to version ${rel.version}. Tap Update to try again."
-                else -> "Version ${rel.version} is ready. The Update pill on Home does the same."
+                checking -> "Checking for updates…"
+                rel != null && AppUpdate.phase == AppUpdate.Phase.Downloading -> "Downloading version ${rel.version}… ${(AppUpdate.progress * 100).toInt()}%"
+                rel != null && AppUpdate.phase == AppUpdate.Phase.Installing -> "Installing version ${rel.version}…"
+                rel != null && AppUpdate.phase == AppUpdate.Phase.Failed -> "Couldn't update to version ${rel.version}. Tap Update to try again."
+                rel != null -> "Version ${rel.version} is ready. The Update pill on Home does the same."
+                AppUpdate.lastCheckFailed -> "Couldn't check for updates. Tap to try again."
+                manualCheck && AppUpdate.lastCheckedAt > 0L -> "Up to date · checked just now"
+                else -> "Up to date · tap to check"
             }
-            button.visibility = if (rel != null && !busy) View.VISIBLE else View.GONE
-            busy
+            updateButton.visibility = if (!checking && rel != null && !busy) View.VISIBLE else View.GONE
+            checkButton.visibility = if (!checking && rel == null && !busy) View.VISIBLE else View.GONE
+            checking || busy
         }
         handler.post(updateTicker)
     }
 
-    /** Shows the update's state in the Software update row; true while it's downloading or installing. */
+    /** Shows the update's state in the Software update row; true while checking, downloading, or installing. */
     private var updateShown: (() -> Boolean)? = null
     private val updateTicker = object : Runnable {
         override fun run() {
             if (isDestroyed) return
-            if (updateShown?.invoke() == true) handler.postDelayed(this, 500)
+            if (updateShown?.invoke() == true) handler.postDelayed(this, 300)
         }
     }
 }

@@ -138,7 +138,7 @@ object SettingsIndex {
         sec(S.BACKUP, Glyphs.WRENCH, "Icon check", "Backup & advanced › Diagnostics", "Temporary: shows which icons get white corners, and why", "debug")
 
         // About
-        sec(S.ABOUT, Glyphs.INFO, "Software update", "About", "Update $app to the newest version", "upgrade version github")
+        sec(S.ABOUT, Glyphs.INFO, "Software update", "About", "Check for or install the newest version of $app", "upgrade version github check")
         sec(S.ABOUT, Glyphs.INFO, "Open source licences", "About", "Inter typeface", "license font")
         sec(S.ABOUT, Glyphs.INFO, "About $app", "About", "Name and version", "version", null)
         sec(S.ABOUT, Glyphs.INFO, "Developer", "About", "Developed by ${Developer.HANDLE}: Instagram, Threads, X, Email the developer", "contact feedback mail", null)
