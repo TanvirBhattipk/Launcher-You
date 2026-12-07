@@ -671,11 +671,19 @@ class SettingsSectionActivity : OneUiPage() {
                 handler.post(updateTicker)
             }
         }
-        val checkButton = pill("Check", ghost = true) { trigger() }
+        val refreshIcon = ImageView(this).apply {
+            setImageDrawable(GlyphDrawable(Glyphs.REFRESH, sub, dp(20f)))
+            scaleType = ImageView.ScaleType.CENTER
+        }
+        val spin = android.animation.ObjectAnimator.ofFloat(refreshIcon, View.ROTATION, 0f, 360f).apply {
+            duration = 900L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+        }
         val updateButton = pill("Update", glyph = Glyphs.DOWNLOAD) { trigger() }
         val actions = FrameLayout(this).apply {
-            addView(checkButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
-            addView(updateButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
+            addView(refreshIcon, FrameLayout.LayoutParams(dp(24f), dp(24f), Gravity.END or Gravity.CENTER_VERTICAL))
+            addView(updateButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36f), Gravity.END or Gravity.CENTER_VERTICAL))
         }
         val r = row("Software update", "", primary, actions, { trigger() })
         val summary = (r.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
@@ -694,7 +702,13 @@ class SettingsSectionActivity : OneUiPage() {
                 else -> "Up to date · tap to check"
             }
             updateButton.visibility = if (!checking && rel != null && !busy) View.VISIBLE else View.GONE
-            checkButton.visibility = if (!checking && rel == null && !busy) View.VISIBLE else View.GONE
+            refreshIcon.visibility = if (checking || (rel == null && !busy)) View.VISIBLE else View.GONE
+            if (checking) {
+                if (!spin.isStarted) spin.start()
+            } else if (spin.isStarted) {
+                spin.cancel()
+                refreshIcon.rotation = 0f
+            }
             checking || busy
         }
         handler.post(updateTicker)
