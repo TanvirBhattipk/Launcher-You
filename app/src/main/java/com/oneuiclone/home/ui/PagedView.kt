@@ -6,6 +6,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.Interpolator
 import android.widget.OverScroller
 import com.oneuiclone.home.motion.Easing
 import kotlin.math.abs
@@ -20,7 +21,10 @@ import kotlin.math.sin
  * min(round(|(sin((f−0.5)·0.4712389)·W/2 + W/2) / max(1500dp/s, |v|)|·1000)·5, 900),
  * 750 ms default snap, overscroll damp 0.07 + bounce scale ≥ 0.96.
  */
-open class PagedView(context: Context) : ViewGroup(context) {
+open class PagedView(
+    context: Context,
+    interpolator: Interpolator = Easing.QUINT_OUT,
+) : ViewGroup(context) {
 
     interface Listener {
         fun onPageChanged(page: Int) {}
@@ -37,7 +41,7 @@ open class PagedView(context: Context) : ViewGroup(context) {
     private val minFlingVelocity = 250f * density         // min_fling_velocity
     private val minSnapVelocity = 1500f * density         // min_page_snap_velocity
     private val maxVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
-    private val scroller = OverScroller(context, Easing.QUINT_OUT)
+    private val scroller = OverScroller(context, interpolator)
     private var velocityTracker: VelocityTracker? = null
 
     private var downX = 0f
@@ -50,6 +54,7 @@ open class PagedView(context: Context) : ViewGroup(context) {
     private var overscroll = 0f
 
     var pageSnapDuration = 750                            // config_pageSnapAnimationDuration
+    var maxSnapDuration = 900
     var enablePaging = true
     /** Extra gap between pages (edit mode uses page_spacing_in_page_edit). */
     var pageSpacing = 0
@@ -170,7 +175,7 @@ open class PagedView(context: Context) : ViewGroup(context) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPressRunnable)
-                if (isDragging) snapToPage(nearestPage(), pageSnapDuration)
+                if (isDragging) { applyOverscrollScale(0f); snapToPage(nearestPage(), pageSnapDuration) }
                 isDragging = false
                 recycleTracker()
             }
@@ -247,7 +252,7 @@ open class PagedView(context: Context) : ViewGroup(context) {
         val half = width / 2f
         val f = min(1f, abs(delta) / (half * 2f))
         val distance = half + half * distanceInfluence(f)
-        val duration = min((abs(distance / max(minSnapVelocity, abs(velocity))) * 1000f).roundToInt() * 5, 900)
+        val duration = min((abs(distance / max(minSnapVelocity, abs(velocity))) * 1000f).roundToInt() * 5, maxSnapDuration)
         snapToPage(page, duration)
     }
 
@@ -257,8 +262,12 @@ open class PagedView(context: Context) : ViewGroup(context) {
         currentPage = p
         val dx = p * step - scrollX
         scroller.forceFinished(true)
-        scroller.startScroll(scrollX, 0, dx, 0, if (dx == 0) 0 else duration)
-        postInvalidateOnAnimation()
+        if (dx == 0) {
+            dispatchProgress()
+        } else {
+            scroller.startScroll(scrollX, 0, dx, 0, duration)
+            postInvalidateOnAnimation()
+        }
         if (changed) listener?.onPageChanged(p)
     }
 

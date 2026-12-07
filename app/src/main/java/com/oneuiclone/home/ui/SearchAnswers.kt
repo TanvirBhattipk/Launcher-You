@@ -330,7 +330,7 @@ object SearchAnswers {
         return if (title.isNotEmpty()) PlayApp(title, pkg) else null
     }
 
-    private fun unescapeHtml(s: String): String {
+    internal fun unescapeHtml(s: String): String {
         if ('&' !in s) return s
         val decoded = HTML_NUM_ENTITY.replace(s) { m ->
             val raw = m.groupValues[1]

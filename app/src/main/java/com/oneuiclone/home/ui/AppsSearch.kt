@@ -249,13 +249,33 @@ class AppsSearch(
         }
     }
 
+    /** Cached Play Store titles so installed apps match their Play Store names too. */
+    private val playNames = com.oneuiclone.home.model.PlayStoreNames.get(context)
+    private val playNamesListener: () -> Unit = {
+        indexVersion = -1L
+        if (isOpen) {
+            val raw = field.text.toString().trim()
+            if (raw.isNotEmpty()) {
+                val query = normalize(raw)
+                val updated = matches(query)
+                if (updated.map { it.key } != appsList.map { it.key }) {
+                    appsList = updated
+                    playAnswer = findPlayAnswer(raw, query, appsList, answer)
+                    render()
+                }
+            }
+        }
+    }
+
     // the glass redraws the views it lists when it's rebuilt (a new wallpaper)
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         glass?.views?.add(pill)
+        playNames.addListener(playNamesListener)
     }
 
     override fun onDetachedFromWindow() {
+        playNames.removeListener(playNamesListener)
         glass?.views?.remove(pill)
         super.onDetachedFromWindow()
     }
@@ -397,6 +417,8 @@ class AppsSearch(
     private var pendingInputType: Runnable? = null
     /** Keyboard autocorrect is off for 1–2 word app/contact queries and turns on once per longer web query (0.285). */
     private var autoCorrectOn = false
+    /** Visually locked in place behind an opening app card until Home stops (no bar jump while keyboard drops). */
+    private var frozenForLaunch = false
     /** Confirmed Play Store hero lookups for this search session (normalised query → app, or null if none). */
     private val playCache = HashMap<String, SearchAnswers.PlayApp?>()
     /** Normalised queries whose Google autocomplete suggestions pointed to an app ("<query> app", "apk", …). */
@@ -410,6 +432,7 @@ class AppsSearch(
         }
 
         override fun onStart(animation: WindowInsetsAnimation, bounds: WindowInsetsAnimation.Bounds): WindowInsetsAnimation.Bounds {
+            if (frozenForLaunch) return bounds
             // a held keyboard (Lift-Off) goes where the finger puts it, not to an end state
             if (animation.isIme() && isOpen && !isLifting) {
                 // the hierarchy already holds the end state: the keyboard's exact final height
@@ -426,7 +449,7 @@ class AppsSearch(
         }
 
         override fun onProgress(insets: WindowInsets, running: MutableList<WindowInsetsAnimation>): WindowInsets {
-            if (running.any { it.isIme() }) {
+            if (!frozenForLaunch && running.any { it.isIme() }) {
                 ime = insets.getInsets(WindowInsets.Type.ime()).bottom
                 layoutPill()
             }
@@ -436,6 +459,7 @@ class AppsSearch(
         override fun onEnd(animation: WindowInsetsAnimation) {
             if (!animation.isIme()) return
             imeAnimating = false
+            if (frozenForLaunch) return
             ime = rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
             layoutPill()
             checkSettled()
@@ -498,7 +522,7 @@ class AppsSearch(
         }
         setOnApplyWindowInsetsListener { _, insets ->
             // while the keyboard animates these are already its end state; the callback below drives the bar
-            if (!imeAnimating) {
+            if (!imeAnimating && !frozenForLaunch) {
                 ime = insets.getInsets(WindowInsets.Type.ime()).bottom
                 if (isOpen && ime > 0) retargetKeyboard(ime.toFloat())
                 layoutPill()
@@ -517,9 +541,17 @@ class AppsSearch(
      * isn't kept: a search opened just after the launcher started, before the apps loaded, found no apps at all.
      */
     private var indexCache: List<SearchMatch.Entry<AppInfo>> = emptyList()
+    private var indexVersion = -1L
     private val index: List<SearchMatch.Entry<AppInfo>>
         get() {
-            if (indexCache.isEmpty()) indexCache = apps().map { a -> SearchMatch.Entry(a, a.label, a.key.component.packageName) }
+            val v = playNames.version
+            if (indexCache.isEmpty() || indexVersion != v) {
+                indexVersion = v
+                indexCache = apps().map { a ->
+                    val pkg = a.key.component.packageName
+                    SearchMatch.Entry(a, a.label, pkg, SearchMatch.extraNames(a.appLabel, playNames.get(pkg)))
+                }
+            }
             return indexCache
         }
 
@@ -595,13 +627,16 @@ class AppsSearch(
      */
     private fun matches(query: String): List<AppInfo> {
         val top = picks.top(query)
-        return index.mapNotNull { e -> SearchMatch.tier(e, query).takeIf { it >= 0 }?.let { e.item to it } }
+        val matched = index.mapNotNull { e -> SearchMatch.tier(e, query).takeIf { it >= 0 }?.let { e.item to it } }
             .sortedWith(compareBy<Pair<AppInfo, Int>> { if (it.first.key == top) 0 else 1 }
                 .thenBy { it.second }
                 .thenByDescending { picks.use(it.first.key) }
                 .thenByDescending { picks.recent(it.first.key) }
                 .thenByDescending { scores[it.first.key] ?: 0.0 })
             .take(MAX_APPS).map { it.first }
+        if (matched.isNotEmpty()) return matched
+        val heroPkg = playCache[query]?.pkg ?: return emptyList()
+        return apps().filter { it.key.component.packageName == heroPkg }.take(MAX_APPS)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -722,7 +757,18 @@ class AppsSearch(
                 if (!ok) return@execute
                 main.post {
                     playCache[query] = hero
+                    val installedHero = hero?.takeIf { h -> apps().any { it.key.component.packageName == h.pkg } }
+                    if (installedHero != null) {
+                        playNames.remember(installedHero.pkg, installedHero.title)
+                        indexVersion = -1L
+                    }
                     if (!isOpen || field.text.toString().trim() != raw) return@post
+                    if (installedHero != null) {
+                        appsList = matches(query)
+                        playAnswer = findPlayAnswer(raw, query, appsList, answer)
+                        render()
+                        return@post
+                    }
                     val next = findPlayAnswer(raw, query, appsList, answer)
                     if (next?.id != playAnswer?.id) {
                         playAnswer = next
@@ -834,6 +880,7 @@ class AppsSearch(
         if (apps.isNotEmpty() || localAnswer != null || !SearchAnswers.mayBeApp(raw, query)) return null
         val play = playIcon() ?: return null
         playCache[query]?.let { hero ->
+            if (apps().any { it.key.component.packageName == hero.pkg }) return null
             return Answer("play|pkg|${hero.pkg}", hero.title, "Play Store", play, null) { v ->
                 onOpenIntent(v, Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Uri.encode(hero.pkg))).setPackage(PLAY_STORE))
             }
@@ -1418,6 +1465,36 @@ class AppsSearch(
             }
         }
         animateTo(0f) { onClose() }
+    }
+
+    /** Freezes search visually in place while an app opens from it (no Apps-drawer flash or search-bar jump). */
+    fun freezeForLaunch() {
+        if (!isOpen) return
+        frozenForLaunch = true
+        main.removeCallbacks(keyboardRetry)
+        main.removeCallbacks(noKeyboard)
+        main.removeCallbacks(riseFallback)
+        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
+        field.isCursorVisible = false
+    }
+
+    /** Restores live layout if a launch from search was interrupted before covering Home. */
+    fun unfreezeLaunch() {
+        if (!frozenForLaunch) return
+        frozenForLaunch = false
+        ime = rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+        layoutPill()
+    }
+
+    /** Closes search immediately out of sight (once an app launched from search has covered Home). */
+    fun closeNow() {
+        if (!isOpen && !frozenForLaunch) return
+        frozenForLaunch = false
+        if (isLifting) dropLift()
+        anim?.cancel(); anim = null
+        riseAnim?.cancel(); riseAnim = null
+        shutDown()
+        onClose()
     }
 
     /** No longer open: pending work stops and the keyboard goes down. */

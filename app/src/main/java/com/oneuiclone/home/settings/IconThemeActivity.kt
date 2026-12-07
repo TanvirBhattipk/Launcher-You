@@ -59,6 +59,8 @@ class IconThemeActivity : OneUiPage() {
         private const val COMIC = 11
         /** The styles drawn in the theme colour (Themed, Frosted and Clear Colour's veil), which get Icon colour. */
         private val COLOURED = setOf(1, 2, 14)
+        /** The styles whose centre symbol can be switched between light and dark (Themed and Frosted). */
+        private val GLYPH_COLOURED = setOf(1, 2)
         /** The see-through styles (Frosted's plate, Clear Colour's veil), which get Icon transparency. */
         private val SEE_THROUGH = setOf(2, 14)
         /** The styles whose plate has a contour (One UI's emboss, Satin's, Glass's or Clear Colour's rim), which get Icon contour. */
@@ -82,6 +84,7 @@ class IconThemeActivity : OneUiPage() {
 
         /** Saves style [s] (Default, Themed, …, Glass). The icon shape stays as it is (the user's choice, 0.209). */
         fun apply(s: Int, prefs: Prefs) {
+            prefs.iconPack = ""
             prefs.themedIcons = s in THEMED
             prefs.glassIcons = s == 2
             prefs.darkIcons = s == 3
@@ -89,21 +92,85 @@ class IconThemeActivity : OneUiPage() {
             prefs.iconLook = LOOKS[s] ?: ""
         }
 
+        /** Saves third-party icon pack [packageName], clears built-in icon theme flags, and sets third-party defaults. */
+        fun applyPack(packageName: String, prefs: Prefs) {
+            prefs.iconPack = packageName
+            prefs.themedIcons = false
+            prefs.glassIcons = false
+            prefs.darkIcons = false
+            prefs.minimalIcons = false
+            prefs.iconLook = ""
+            prefs.iconMode = com.oneuiclone.home.icons.IconFactory.MODE_AUTO
+            prefs.iconPackMaskUnthemed = false
+            prefs.iconPackFallbackEnabled = false
+        }
+
         /** [base] (the saved look) with style [s] in its place, for previews of the styles not chosen. */
         fun look(s: Int, base: StylePreview.Look, prefs: Prefs) = base.copy(
             themed = s in THEMED, dark = s == 3, minimal = s == 4, look = LOOKS[s] ?: "",
             plateAlpha = if (s in SEE_THROUGH) 1f - prefs.glassIconTransparency / 100f else 1f,
+            iconPack = "",
         )
-        private val MODES = listOf(
+
+        /** [base] with third-party icon pack [packageName] in place of any built-in theme, for previews. */
+        fun packLook(
+            packageName: String,
+            base: StylePreview.Look,
+            fallback: com.oneuiclone.home.icons.IconFactory.PackFallback = com.oneuiclone.home.icons.IconFactory.PackFallback(),
+        ) = base.copy(
+            themed = false, dark = false, minimal = false, look = "", plateAlpha = 1f, iconPack = packageName,
+            packFallback = fallback,
+        )
+
+        /** Launchii built-in theme settings used to complete icons not covered by an active third-party pack. */
+        fun packFallbackForStyle(s: Int, transparency: Int): com.oneuiclone.home.icons.IconFactory.PackFallback {
+            if (s <= 0 || s >= STYLES.size) return com.oneuiclone.home.icons.IconFactory.PackFallback()
+            return com.oneuiclone.home.icons.IconFactory.PackFallback(
+                themed = s in THEMED,
+                dark = s == 3,
+                minimal = s == 4,
+                look = LOOKS[s] ?: "",
+                plateAlpha = if (s in SEE_THROUGH) 1f - transparency / 100f else 1f,
+            )
+        }
+
+        /** Active fallback theme for [prefs], or disabled when no third-party pack or fallback checkmark is active. */
+        fun packFallback(prefs: Prefs, transparency: Int = prefs.glassIconTransparency): com.oneuiclone.home.icons.IconFactory.PackFallback =
+            packFallbackForStyle(prefs.activePackFallbackStyle, transparency)
+
+        /**
+         * Returns the active third-party icon pack if selected and still installed; if it was
+         * uninstalled, clears [Prefs.iconPack] so Launchii falls back cleanly to Default.
+         */
+        fun activePack(context: android.content.Context, prefs: Prefs): com.oneuiclone.home.icons.IconPackInfo? {
+            val pkg = prefs.iconPack
+            if (pkg.isEmpty()) return null
+            val label = com.oneuiclone.home.icons.IconPackManager.labelOf(context, pkg)
+            if (label != null) return com.oneuiclone.home.icons.IconPackInfo(pkg, label)
+            prefs.iconPack = ""
+            return null
+        }
+
+        /** Display name of the active built-in theme or third-party icon pack. */
+        fun activeName(context: android.content.Context, prefs: Prefs): String =
+            activePack(context, prefs)?.label ?: STYLES[style(prefs)]
+
+        /** Summary label for "Your Home" (avoids redundant "Icon Pack icons"). */
+        fun activeHomeLabel(context: android.content.Context, prefs: Prefs): String {
+            val name = activeName(context, prefs)
+            return if (name.contains("icon", ignoreCase = true)) name else "$name icons"
+        }
+        val MODES = listOf(
             com.oneuiclone.home.icons.IconFactory.MODE_AUTO to "Auto",
             com.oneuiclone.home.icons.IconFactory.MODE_LIGHT to "Light",
             com.oneuiclone.home.icons.IconFactory.MODE_DARK to "Dark",
         )
-        private val MODE_SUMMARIES = listOf(
+        val MODE_SUMMARIES = listOf(
             "Light or dark with your phone's dark mode",
             "Light icons, in dark mode too",
             "Dark icons, in light mode too",
         )
+        fun modeIndex(mode: String) = MODES.indexOfFirst { it.first == mode }.coerceAtLeast(0)
 
         fun style(prefs: Prefs) = when {
             prefs.darkIcons -> 3; !prefs.themedIcons -> 0
@@ -131,15 +198,28 @@ class IconThemeActivity : OneUiPage() {
     override fun build() {
         // the icon shape changed while this page was away: show the new one in the shape row too
         if (built && prefs.iconShape != shapeShown) { recreate(); return }
-        if (!built) { built = true; shapeShown = prefs.iconShape; layout() } else { onReturn?.invoke(style(prefs)); colourShown?.invoke(); shapeLinkShown() }
+        // validate active third-party icon pack in case it was uninstalled while away
+        activePack(this, prefs)
+        if (!built) { built = true; shapeShown = prefs.iconShape; layout() } else { onReturn?.invoke(); colourShown?.invoke(); shapeLinkShown() }
+        refreshPackCount()
         preview.load { refreshAll() }
     }
 
     /** The icon shape the page was laid out with. */
     private var shapeShown = ""
 
-    /** Shows the saved theme in the Icon theme row, and the rows that go with it. */
-    private var onReturn: ((Int) -> Unit)? = null
+    /** Shows the saved theme (or third-party icon pack) in the Icon theme row, and the rows that go with it. */
+    private var onReturn: (() -> Unit)? = null
+
+    /** Updates the Icon theme card subtitle once installed icon packs are counted off-thread. */
+    private var packCountShown: ((Int) -> Unit)? = null
+
+    private fun refreshPackCount() {
+        Thread {
+            val count = com.oneuiclone.home.icons.IconPackManager.discover(this).size
+            runOnUiThread { if (!isDestroyed) packCountShown?.invoke(count) }
+        }.start()
+    }
 
     private fun stripWidth() = resources.displayMetrics.widthPixels - dp(12f) * 2 - dp(14f) * 2
 
@@ -271,9 +351,9 @@ class IconThemeActivity : OneUiPage() {
      * your apps, "Tap to change", its name, how many themes there are, and a round filled arrow, on a card with an
      * accent rim and a faint accent wash that sinks a little while pressed.
      */
-    private fun themeCard(): (Int) -> Unit {
+    private fun themeCard(): () -> Unit {
         groupHeader("Icon theme")
-        lateinit var shown: (Int) -> Unit
+        lateinit var shown: () -> Unit
         card {
             val c = current ?: return@card
             c.orientation = LinearLayout.HORIZONTAL
@@ -297,11 +377,19 @@ class IconThemeActivity : OneUiPage() {
                 isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
             }
             col.addView(name)
-            col.addView(android.widget.TextView(this).apply {
+            val subtitle = android.widget.TextView(this).apply {
                 text = "${STYLES.size} themes to choose from"
                 setTextColor(if (night) 0xFFB8B8B8.toInt() else sub); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = com.oneuiclone.home.ui.Fonts.ui(this@IconThemeActivity, 400); setPadding(0, dp(4f), 0, 0)
-            })
+            }
+            col.addView(subtitle)
+            packCountShown = { count ->
+                subtitle.text = when {
+                    count <= 0 -> "${STYLES.size} themes to choose from"
+                    count == 1 -> "${STYLES.size} themes · 1 icon pack"
+                    else -> "${STYLES.size} themes · $count icon packs"
+                }
+            }
             c.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14f); marginEnd = dp(14f) })
             // the round filled arrow: Material's rounded arrow_forward on the accent
             c.addView(View(this).apply {
@@ -322,7 +410,7 @@ class IconThemeActivity : OneUiPage() {
             c.contentDescription = "Icon theme. Tap to change"
             c.setOnClickListener { startActivity(android.content.Intent(this, IconThemePickerActivity::class.java)) }
             register("Icon theme", c)
-            shown = { s -> name.text = STYLES[s] }
+            shown = { name.text = activeName(this, prefs) }
         }
         return shown
     }
@@ -367,31 +455,72 @@ class IconThemeActivity : OneUiPage() {
         }
         val themeShown = themeCard()
         shapeCard()
-        val style = style(prefs)
-        val optionsHead = groupHeader("${STYLES[style]} options").getChildAt(0) as android.widget.TextView
+        val optionsHead = groupHeader("${activeName(this, prefs)} options").getChildAt(0) as android.widget.TextView
         card {
             lateinit var modeRows: List<View>
+            lateinit var modeRow: View
+            lateinit var glyphColourRows: List<View>
             lateinit var anyRows: List<View>
             lateinit var frostedRows: List<View>
             lateinit var comicRows: List<View>
             lateinit var contourRows: List<View>
+            lateinit var maskUnthemedRows: List<View>
+            lateinit var maskUnthemedSwitch: android.widget.Switch
+            lateinit var fallbackRow: View
+            lateinit var fallbackSummary: android.widget.TextView
             lateinit var colourRows: (Boolean) -> Unit
-            fun showFor(s: Int) {
+            fun showForCurrent() {
+                val pack = activePack(this, prefs)
+                val isPack = pack != null
+                val s = if (isPack) prefs.activePackFallbackStyle else style(prefs)
+                optionsHead.text = "${pack?.label ?: STYLES[s]} options"
+                maskUnthemedRows.forEach { it.visibility = if (isPack) View.VISIBLE else View.GONE }
+                if (maskUnthemedSwitch.isChecked != prefs.iconPackMaskUnthemed) maskUnthemedSwitch.isChecked = prefs.iconPackMaskUnthemed
+                fallbackRow.visibility = if (isPack) View.VISIBLE else View.GONE
+                fallbackSummary.text = if (isPack && s > 0) "Yes · ${STYLES[s]}" else "No"
                 colourRows(s in COLOURED)
-                modeRows.forEach { it.visibility = if (s in LIGHT_AND_DARK) View.VISIBLE else View.GONE }
-                anyRows.forEach { it.visibility = if (s > 0) View.VISIBLE else View.GONE }
+                glyphColourRows.forEach { it.visibility = if (s in GLYPH_COLOURED) View.VISIBLE else View.GONE }
+                modeRows.forEach { it.visibility = if (isPack || s in LIGHT_AND_DARK) View.VISIBLE else View.GONE }
+                setDropdownSelection(modeRow, modeIndex(prefs.iconMode))
+                anyRows.forEach { it.visibility = if (isPack || s > 0) View.VISIBLE else View.GONE }
                 frostedRows.forEach { it.visibility = if (s in SEE_THROUGH) View.VISIBLE else View.GONE }
                 comicRows.forEach { it.visibility = if (s == COMIC) View.VISIBLE else View.GONE }
-                contourRows.forEach { it.visibility = if (s in CONTOURED) View.VISIBLE else View.GONE }
+                contourRows.forEach { it.visibility = if ((!isPack && s in CONTOURED) || (isPack && s > 0 && s in CONTOURED)) View.VISIBLE else View.GONE }
             }
             // the themes have their own page (IconThemePickerActivity); coming back shows the one picked there
-            themeShown(style)
-            onReturn = { s -> themeShown(s); optionsHead.text = "${STYLES[s]} options"; showFor(s) }
-            colourRows = colourRow()
+            themeShown()
+            onReturn = { themeShown(); showForCurrent() }
             modeRows = added {
-                val mode = MODES.indexOfFirst { it.first == prefs.iconMode }.coerceAtLeast(0)
-                dropdown("Light or dark", MODES.map { it.second }, mode, MODE_SUMMARIES) { m ->
+                modeRow = dropdown("Light or dark", MODES.map { it.second }, modeIndex(prefs.iconMode), MODE_SUMMARIES) { m ->
                     prefs.iconMode = MODES[m].first; refreshAll()
+                }
+            }
+            maskUnthemedRows = added {
+                val r = toggle("Mask unthemed icons", "Apply this icon pack's background and mask to apps it doesn't theme.", prefs.iconPackMaskUnthemed) { on ->
+                    if (prefs.iconPackMaskUnthemed == on) return@toggle
+                    prefs.iconPackMaskUnthemed = on
+                    refreshAll()
+                }
+                maskUnthemedSwitch = r.getChildAt(1) as android.widget.Switch
+            }
+            fallbackRow = linkRow("Auto-complete icons", "No") {
+                startActivity(android.content.Intent(this, IconThemePickerActivity::class.java)
+                    .putExtra(EXTRA_HIGHLIGHT, "Auto-complete icons"))
+            }
+            fallbackSummary = (fallbackRow.getChildAt(0) as LinearLayout).getChildAt(1) as android.widget.TextView
+            colourRows = colourRow()
+            glyphColourRows = added {
+                segmented(
+                    "Symbol colour",
+                    listOf("Light", "Dark"),
+                    if (prefs.themeGlyphDark) 1 else 0,
+                    listOf(
+                        "Light icon symbol in the middle",
+                        "Dark icon symbol in the middle",
+                    ),
+                ) { i ->
+                    prefs.themeGlyphDark = i == 1
+                    refreshAll()
                 }
             }
             comicRows = added {
@@ -414,7 +543,7 @@ class IconThemeActivity : OneUiPage() {
                     prefs.glassIconTransparency = it; liveTransparency = null; refreshAll()
                 }
             }
-            showFor(style)
+            showForCurrent()
             // rows come and go smoothly as the style changes
             current?.layoutTransition = android.animation.LayoutTransition()
         }

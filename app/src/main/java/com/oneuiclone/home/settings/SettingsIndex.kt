@@ -10,8 +10,12 @@ import com.oneuiclone.home.settings.SettingsSectionActivity.Companion as S
  */
 object SettingsIndex {
 
-    /** App opening animation styles and their names, in the Motion page's order. */
+    /** App opening animation styles and their names, in the Animations page's order. */
     val OPEN_STYLES = listOf(Prefs.OPEN_SMOOTH to "Smooth", Prefs.OPEN_ZOOM_IN to "Zoom In", Prefs.OPEN_GLASS_UNFOLD to "Glass Unfold",
+        Prefs.OPEN_MAGNETIC_SHELF to "Magnetic Shelf", Prefs.OPEN_POLAROID_FRAME to "Polaroid Frame", Prefs.OPEN_MERCURY_TETHER to "Mercury Tether",
+        Prefs.OPEN_FLOATING_SHEET to "Floating Sheet",
+        Prefs.OPEN_SNOWGLOBE_BLOOM to "Snowglobe Bloom",
+        Prefs.OPEN_BAUBLE_BLOOM to "Bauble Bloom",
         Prefs.OPEN_SILK_BLOOM to "Silk Bloom", Prefs.OPEN_AURA to "Aura", Prefs.OPEN_SHUTTER to "Shutter",
         Prefs.OPEN_ORBIT to "Orbit", Prefs.OPEN_ANTICIPATE to "Anticipate", Prefs.OPEN_SCAN to "Scan", Prefs.OPEN_MIST to "Mist")
 
@@ -57,15 +61,22 @@ object SettingsIndex {
         wall("Colour palette", "Wallpaper › Colours", "Material You colours from your wallpaper. Settings takes its accent from it", "color colours theme accent material you")
 
         // Icons
-        icons("Icon theme", "Icons", "16 themes in Simple, Stylish and Playful", "style look pack")
+        icons("Icon theme", "Icons", "${IconThemeActivity.STYLES.size} themes in Simple, Stylish and Playful, plus installed icon packs", "style look pack third party")
         IconThemeActivity.STYLES.forEachIndexed { i, name ->
             e.add(Entry(name, "Icons › Icon theme", IconThemeActivity.SUMMARIES[i], Glyphs.SHAPES, THEMES, null, name, "theme style"))
         }
+        e.add(Entry("Icon packs", "Icons › Icon theme", "Installed third-party icon packs", Glyphs.SHAPES, THEMES, null, "Icon packs", "third party adw nova apex lawnchair icon pack"))
+        for (pack in com.oneuiclone.home.icons.IconPackManager.cachedDiscovered()) {
+            e.add(Entry(pack.label, "Icons › Icon theme › Icon packs", "Third-party icon pack", Glyphs.SHAPES, THEMES, null, pack.label, "icon pack theme"))
+        }
         icons("Icon shape", "Icons › Icon shape", "Squircle, Circle, Square, Cookie or Hexagon", "round")
         icons("Icon colour", "Icons › theme options", "Themed, Frosted and Clear Colour: your palette, a ready-made colour or any colour", "color tint")
-        icons("Light or dark", "Icons › theme options", "Dot, Prism, Glass and the Playful themes: Auto, Light or Dark", "dark mode")
+        icons("Symbol colour", "Icons › theme options", "Themed and Frosted: light or dark icon symbol in the middle", "glyph outline light dark white black middle icon")
+        icons("Light or dark", "Icons › theme options", "Dot, Prism, Glass, Playful themes and third-party icon packs: Auto, Light or Dark", "dark mode light auto third party icon pack")
         icons("Comic border", "Icons › theme options", "The black ink outline around Comic icons", "outline")
         icons("Icon contour", "Icons › theme options", "The soft light and shading along the edge of each icon", "shine emboss flat rim")
+        icons("Mask unthemed icons", "Icons › theme options", "Apply a third-party icon pack's background and mask to apps it doesn't theme", "iconback iconmask pack unthemed")
+        icons("Auto-complete icons", "Icons › theme options", "Use a Launchii theme to style apps not covered by a third-party icon pack", "fallback pack unthemed missing complete")
         icons("Apply to Apps screen and search", "Icons › theme options", "Use your icon theme on the Apps screen and in search too", "drawer")
         icons("Icon transparency", "Icons › theme options", "Frosted and Clear Colour: how much blurred wallpaper shows through", "glass blur see-through opacity")
         icons("Icon size", "Icons › Size and labels", "85 to 115 %", "bigger smaller scale")
@@ -92,10 +103,12 @@ object SettingsIndex {
         sec(S.SEARCH, Glyphs.SEARCH, "Contacts in search", "Search › Results", "Find people from search", "people permission")
         sec(S.SEARCH, Glyphs.SEARCH, "Search keyboard height", "Search › Keyboard", "Learned from your keyboard. Re-learn it", "ime")
 
-        // Motion
-        e.add(Entry("App opening animation", "Motion", OPEN_STYLES.joinToString(", ") { it.second }, Glyphs.MOTION, MOTION, null, null, "open launch transition"))
-        for ((_, name) in OPEN_STYLES) e.add(Entry(name, "Motion › App opening animation", "An app opening animation", Glyphs.MOTION, MOTION, null, null, "open"))
-        e.add(Entry("Settle in on unlock", "Motion", "Your wallpaper eases in and your apps ripple in when you unlock", Glyphs.MOTION, MOTION, null, "Settle in on unlock", "fingerprint lock screen"))
+        // Animations
+        e.add(Entry("App opening animation", "Animations", OPEN_STYLES.joinToString(", ") { it.second }, Glyphs.MOTION, MOTION, null, null, "motion open launch transition"))
+        for ((_, name) in OPEN_STYLES) e.add(Entry(name, "Animations › App opening animation", "An app opening animation", Glyphs.MOTION, MOTION, null, null, "motion open"))
+        e.add(Entry("Settle in on unlock", "Animations", "Off, Ripple or Bloom Rise when you unlock to Home", Glyphs.MOTION, MOTION, null, "Settle in on unlock", "motion fingerprint lock screen ripple bloom rise"))
+        e.add(Entry("Logo on splash screen", "Animations", "Keep the app's logo centered while opening, or fade it out before full screen", Glyphs.MOTION, MOTION, null, "Logo on splash screen", "motion icon card fade opening launch"))
+        e.add(Entry("Haptic feedback on app & widget tap", "Animations", "Vibrate with long-press intensity when tapping an app or widget", Glyphs.MOTION, MOTION, null, "Haptic feedback on app & widget tap", "motion vibrate vibration haptics touch feedback widget"))
 
         // Folders & widgets
         sec(S.FOLDERS, Glyphs.FOLDER, "Pop-up folders", "Folders & widgets › Folders", "Open folders in a small window over the Home screen", "popup")

@@ -75,7 +75,7 @@ class BubblesConfigActivity : OneUiPage() {
 
     private var built = false
     private var setupRow: LinearLayout? = null
-    private val rows = ArrayList<Pair<String, View>>()
+    private val rows = ArrayList<Pair<com.oneuiclone.home.ui.SearchMatch.Entry<Unit>, View>>()
 
     /** Built once (the search and scroll position survive the bubble settings); on later resumes only the setup row. */
     override fun build() {
@@ -104,16 +104,25 @@ class BubblesConfigActivity : OneUiPage() {
             summary = (s.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
             setupRow = row("Turn on bubbles", AppBubbles.missing(this), primary, null, { AppBubbles.setUp(this) })
         }
+        val playNames = com.oneuiclone.home.model.PlayStoreNames.get(this)
         card {
             for ((key, info) in apps) {
                 val mark = OrderMark(this)
                 marks[key] = mark
                 val label = info.label.toString()
+                val pkg = key.component.packageName
+                val appLabel = try {
+                    info.applicationInfo.loadLabel(packageManager)?.toString()?.trim()
+                        ?.takeIf { s -> s.isNotEmpty() && !s.equals(label, ignoreCase = true) }
+                } catch (_: Exception) { null }
                 val r = row(label, null, sub, mark, { toggle(key) })
                 r.addView(ImageView(this).apply { loadIcon(key, info, this) },
                     0, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply { marginEnd = dp(16f) })
                 mark.layoutParams = LinearLayout.LayoutParams(dp(26f), dp(26f)).apply { marginStart = dp(12f) }
-                rows += label to r
+                val entry = com.oneuiclone.home.ui.SearchMatch.Entry(
+                    Unit, label, pkg, com.oneuiclone.home.ui.SearchMatch.extraNames(appLabel, playNames.get(pkg))
+                )
+                rows += entry to r
             }
         }
         refreshMarks()
@@ -154,14 +163,13 @@ class BubblesConfigActivity : OneUiPage() {
         }
     }
 
-    /** Shows the apps whose name has [query] in it, ignoring case and accents. */
+    /** Shows the apps whose label, Play Store name, or alias matches [query]. */
     private fun filter(query: String) {
-        val q = fold(query.trim())
-        rows.forEach { (label, r) -> r.visibility = if (q.isEmpty() || q in fold(label)) View.VISIBLE else View.GONE }
+        val q = com.oneuiclone.home.ui.SearchMatch.normalize(query)
+        rows.forEach { (entry, r) ->
+            r.visibility = if (q.isEmpty() || com.oneuiclone.home.ui.SearchMatch.tier(entry, q) >= 0) View.VISIBLE else View.GONE
+        }
     }
-
-    private fun fold(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "").lowercase()
 
     private fun countText() = when (chosen.size) {
         0 -> "Choose up to ${BubblesWidget.MAX}. The first one opens, the others wait in the bubble stack."

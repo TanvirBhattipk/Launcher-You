@@ -12,6 +12,7 @@ class LauncherActivity : Activity() {
 
     companion object {
         const val REQUEST_CONTACTS = 4202
+        private const val STATE_PAGE = "workspace_page"
     }
 
     lateinit var launcher: Launcher
@@ -21,6 +22,7 @@ class LauncherActivity : Activity() {
     private var resumedNow = false
     private var setupChecked = false
     private var lastUiMode = 0
+    private var lastDynamicPalette = IntArray(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,11 +36,18 @@ class LauncherActivity : Activity() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         lastUiMode = resources.configuration.uiMode
-        launcher = Launcher(this)
+        lastDynamicPalette = readDynamicPalette()
+        val savedPage = savedInstanceState?.getInt(STATE_PAGE, 0) ?: 0
+        launcher = Launcher(this, savedPage)
         setContentView(launcher.root)
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
             launcher.onBack()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::launcher.isInitialized) outState.putInt(STATE_PAGE, launcher.currentPage())
     }
 
     override fun onStart() {
@@ -114,11 +123,28 @@ class LauncherActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if ((newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != (lastUiMode and Configuration.UI_MODE_NIGHT_MASK)) {
-            launcher.onUiModeChanged()
-        }
+        val nightChanged = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != (lastUiMode and Configuration.UI_MODE_NIGHT_MASK)
         lastUiMode = newConfig.uiMode
+        val palette = readDynamicPalette()
+        val paletteChanged = !palette.contentEquals(lastDynamicPalette)
+        lastDynamicPalette = palette
+        if (nightChanged) {
+            launcher.onUiModeChanged()
+        } else if (paletteChanged) {
+            launcher.onDynamicColorsChanged()
+        }
     }
+
+    private fun readDynamicPalette(): IntArray = try {
+        intArrayOf(
+            getColor(android.R.color.system_accent1_400),
+            getColor(android.R.color.system_accent1_100),
+            getColor(android.R.color.system_accent1_700),
+            getColor(android.R.color.system_neutral1_800),
+            getColor(android.R.color.system_neutral1_50),
+            getColor(android.R.color.system_neutral1_10),
+        )
+    } catch (_: Exception) { IntArray(0) }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

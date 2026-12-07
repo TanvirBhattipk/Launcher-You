@@ -36,7 +36,7 @@ import com.oneuiclone.home.ui.LiveWallpaper
 /**
  * Settings (0.263, the approved "Settings hub" mockup): the Launchii title (with Home's Update pill when there's an
  * update), Search settings, a Your Home summary, then Wallpaper and Icons as two big tiles, the four Home screen tiles
- * (Layout, Gestures, Search, Motion) and a card of the other sections. Every option of the old single page lives in
+ * (Layout, Animations, Search, Gestures) and a card of the other sections. Every option of the old single page lives in
  * one of those ([SettingsSectionActivity], [WallpaperStyleActivity], [IconThemeActivity], [OpeningAnimationActivity]);
  * typing in Search settings lists matching options from all of them ([SettingsIndex]).
  */
@@ -195,12 +195,12 @@ class SettingsActivity : OneUiPage() {
         val gestures = "Down: $down" + if (!prefs.swipeDownSearch && prefs.swipeUpSearch) " · Up: search" else ""
         tilePair(
             tile(Glyphs.APPS, "Layout", "${prefs.homeCols}×${prefs.homeRows} · Apps ${prefs.appsCols}×${prefs.appsRows}") { openSection(SettingsSectionActivity.LAYOUT) },
-            tile(Glyphs.TOUCH, "Gestures", gestures) { openSection(SettingsSectionActivity.GESTURES) })
-        tilePair(
-            tile(Glyphs.SEARCH, "Search", "Web suggestions ${if (prefs.webSuggestions) "on" else "off"}") { openSection(SettingsSectionActivity.SEARCH) },
-            tile(Glyphs.MOTION, "Motion", "Opening: ${SettingsIndex.openName(prefs.openAnimation)}") {
+            tile(Glyphs.MOTION, "Animations", "Opening: ${SettingsIndex.openName(prefs.openAnimation)}") {
                 startActivity(Intent(this, OpeningAnimationActivity::class.java))
             })
+        tilePair(
+            tile(Glyphs.SEARCH, "Search", "Web suggestions ${if (prefs.webSuggestions) "on" else "off"}") { openSection(SettingsSectionActivity.SEARCH) },
+            tile(Glyphs.TOUCH, "Gestures", gestures) { openSection(SettingsSectionActivity.GESTURES) })
         list.addView(View(this), LinearLayout.LayoutParams(1, dp(4f)))
 
         val app = getString(com.oneuiclone.home.R.string.app_name)
@@ -252,7 +252,7 @@ class SettingsActivity : OneUiPage() {
         })
         val labels = when { prefs.homeLabels -> "labels on"; prefs.homeLabelsPeek -> "labels while touching"; else -> "labels off" }
         val bullets = listOf(
-            "${IconThemeActivity.STYLES[IconThemeActivity.style(prefs)]} icons · ${IconShape.name(prefs.iconShape)}",
+            "${IconThemeActivity.activeHomeLabel(this, prefs)} · ${IconShape.name(prefs.iconShape)}",
             "${prefs.homeCols}×${prefs.homeRows} · $labels",
             "Opens with ${SettingsIndex.openName(prefs.openAnimation)}",
             "Live wallpaper ${if (LiveWallpaper.isActive(this)) "on" else "off"}",
@@ -306,7 +306,7 @@ class SettingsActivity : OneUiPage() {
         val icons = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; setImageBitmap(iconsBitmap) }
         wallViews = listOf(wall, iconsBg)
         iconsView = icons
-        val style = IconThemeActivity.STYLES[IconThemeActivity.style(prefs)]
+        val style = IconThemeActivity.activeName(this, prefs)
         row.addView(hero("Icons", "$style · ${IconShape.name(prefs.iconShape)} · size ${prefs.iconScale}%", listOf(iconsBg, icons)) {
             startActivity(Intent(this, IconThemeActivity::class.java))
         }, LinearLayout.LayoutParams(0, h, 1f).apply { marginStart = dp(5f) })

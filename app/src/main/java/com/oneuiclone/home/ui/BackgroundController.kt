@@ -29,6 +29,7 @@ class BackgroundController(
         APPS_FOLDER(1f, 0.25f),   // config_appsFolderBgDarken 25
         EDIT(1f, 0.25f),          // config_PageEditBgDarken 25
         DRAG(0.5f, 0f),           // HomeScreen.Drag blur factor 0.5
+        OPEN(0.6f, 0f),           // Expressive card-style open: blurs wallpaper in sync with Home (LaunchCard draws its own dim)
         WIDGETS(1f, 0.25f),
         QUICK_OPEN(1f, 0.20f),    // the Bubble & Split panel, Home faded out behind it
     }

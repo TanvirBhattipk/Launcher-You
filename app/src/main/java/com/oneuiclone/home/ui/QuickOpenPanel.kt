@@ -125,8 +125,11 @@ class QuickOpenPanel(
     private fun dp(v: Float) = v * density
     private fun dpi(v: Float) = (v * density).roundToInt()
 
-    private class Entry(val app: AppInfo, val name: String, val initials: String)
-    private val index = apps.map { a -> val n = normalize(a.label); Entry(a, n, n.split(' ', '-', '.').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }) }
+    private val playNames = com.oneuiclone.home.model.PlayStoreNames.get(context)
+    private val index: List<SearchMatch.Entry<AppInfo>> = apps.map { a ->
+        val pkg = a.key.component.packageName
+        SearchMatch.Entry(a, a.label, pkg, SearchMatch.extraNames(a.appLabel, playNames.get(pkg)))
+    }
 
     private val backdropView = ImageView(context)
     private val scrim = View(context)
@@ -588,12 +591,12 @@ class QuickOpenPanel(
         if (split) bars[1].field.hint = if (topPick == null) "" else "App below"
     }
 
-    private fun query() = normalize(bars[focus].field.text.toString().trim())
+    private fun query() = SearchMatch.normalize(bars[focus].field.text.toString().trim())
 
     /** What the active bar can pick from: everything but the app already on top, or those already added. */
     private fun pool() = when {
-        split && focus == 1 -> index.filter { it.app.key != topPick?.key }
-        multi -> index.filter { e -> picks.none { it.key == e.app.key } }
+        split && focus == 1 -> index.filter { it.item.key != topPick?.key }
+        multi -> index.filter { e -> picks.none { it.key == e.item.key } }
         else -> index
     }
 
@@ -603,22 +606,16 @@ class QuickOpenPanel(
      */
     private fun suggested(): List<AppInfo> {
         val partners = topPick?.let { recent.partners(it.key.component.packageName) } ?: emptyMap()
-        fun pkg(e: Entry) = e.app.key.component.packageName
-        return pool().sortedWith(compareByDescending<Entry> { partners[pkg(it)] ?: 0L }
+        fun pkg(e: SearchMatch.Entry<AppInfo>) = e.item.key.component.packageName
+        return pool().sortedWith(compareByDescending<SearchMatch.Entry<AppInfo>> { partners[pkg(it)] ?: 0L }
             .thenByDescending { recent.apps[pkg(it)] ?: 0L }
-            .thenByDescending { scores[it.app.key] ?: 0.0 })
-            .take(MAX_SUGGESTED).map { it.app }
+            .thenByDescending { scores[it.item.key] ?: 0.0 })
+            .take(MAX_SUGGESTED).map { it.item }
     }
 
-    /** Name starts with the query, then a word in it does (or its initials), then anywhere; more used first (as search). */
+    /** Name starts with the query, then a word/Play Store name/alias/anywhere/typo; more used first (as search). */
     private fun matches(q: String): List<AppInfo> = pool().mapNotNull { e ->
-        val tier = when {
-            e.name.startsWith(q) -> 0
-            e.name.split(' ', '-', '.').any { it.startsWith(q) } || e.initials.startsWith(q) -> 1
-            e.name.contains(q) -> 2
-            else -> return@mapNotNull null
-        }
-        Triple(e.app, tier, scores[e.app.key] ?: 0.0)
+        SearchMatch.tier(e, q).takeIf { it >= 0 }?.let { Triple(e.item, it, scores[e.item.key] ?: 0.0) }
     }.sortedWith(compareBy<Triple<AppInfo, Int, Double>> { it.second }.thenByDescending { it.third }).map { it.first }
 
     /** Apps have been opened: the keyboard can deliver Enter twice (the key and its Go action), and once is enough. */

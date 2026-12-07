@@ -1,5 +1,6 @@
 package com.oneuiclone.home.icons
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -17,7 +18,10 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.os.Process
+import android.os.UserHandle
 import com.oneuiclone.home.R
+import java.util.Calendar
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -116,6 +120,11 @@ class IconFactory(private val context: Context) {
         @Volatile var iconShine = true
         /** Icons › Icon colour: the colour Themed and Frosted icons take (opaque ARGB), or 0 for the colour palette's (Prefs.themeColor). */
         @Volatile var themeColor = 0
+        /** Icons › Symbol colour: when true, Themed and Frosted draw their centre symbol in dark charcoal ([DARK_GLYPH_COLOR]) instead of white (Prefs.themeGlyphDark). */
+        @Volatile var themeGlyphDark = false
+        /** Dark symbol colour (Icons › Symbol colour › Dark): neutral charcoal (#474747) matching Material You's tone-30 dark glyph luminance without warm tint or pure AMOLED black. */
+        const val DARK_GLYPH_CHANNEL = 0x47
+        const val DARK_GLYPH_COLOR = 0xFF474747.toInt()
 
         /**
          * Themed and Frosted icons' plate: the picked [themeColor], or the colour palette's accent (system_accent1_400).
@@ -315,7 +324,7 @@ class IconFactory(private val context: Context) {
         const val MODE_LIGHT = "light"
         const val MODE_DARK = "dark"
 
-        /** Whether a Dot or Prism icon is drawn in its dark version: [mode], or with dark mode ([systemNight]) for Auto. */
+        /** Whether a light/dark look or third-party icon pack is drawn in its dark version: [mode], or with dark mode ([systemNight]) for Auto. */
         fun lookNight(mode: String, systemNight: Boolean): Boolean = when (mode) {
             MODE_LIGHT -> false
             MODE_DARK -> true
@@ -457,20 +466,80 @@ class IconFactory(private val context: Context) {
     fun isNight(ctx: Context = context): Boolean =
         (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
+    /** Built-in Launchii theme settings used to style apps not covered by an active third-party icon pack. */
+    data class PackFallback(
+        val themed: Boolean = false,
+        val dark: Boolean = false,
+        val minimal: Boolean = false,
+        val look: String = "",
+        val plateAlpha: Float = 1f,
+    ) {
+        val enabled: Boolean get() = themed || dark
+        val needsGlass: Boolean get() = themed && (plateAlpha < 1f || look in GLASS_LOOKS)
+    }
+
+    /** Result of rendering an app icon, including whether this specific icon needs a blurred glass plate behind it. */
+    data class RenderedIcon(val icon: Bitmap, val plain: Bitmap, val needsGlass: Boolean = false)
+
     /**
      * Home screen icon (themed per the settings) to the Apps screen icon (always the app's own colours). Shared by
      * AppRepository and the Wallpaper and style preview.
      */
     fun homeIcon(d: Drawable, size: Int, night: Boolean, themed: Boolean, themeAll: Boolean, plateAlpha: Float,
                  dark: Boolean = false, pkg: String? = null, minimal: Boolean = false, look: String = "",
-                 lookMode: String = MODE_AUTO): Pair<Bitmap, Bitmap> {
+                 lookMode: String = MODE_AUTO, iconPack: String = "", component: ComponentName? = null,
+                 badgeUser: UserHandle? = null, packFallback: PackFallback = PackFallback(),
+                 maskUnthemed: Boolean = true): Pair<Bitmap, Bitmap> =
+        homeIconResult(d, size, night, themed, themeAll, plateAlpha, dark, pkg, minimal, look, lookMode, iconPack, component, badgeUser, packFallback, maskUnthemed)
+            .let { it.icon to it.plain }
+
+    /** Like [homeIcon], also reporting whether this individual icon requires blurred wallpaper glass behind it. */
+    fun homeIconResult(d: Drawable, size: Int, night: Boolean, themed: Boolean, themeAll: Boolean, plateAlpha: Float,
+                       dark: Boolean = false, pkg: String? = null, minimal: Boolean = false, look: String = "",
+                       lookMode: String = MODE_AUTO, iconPack: String = "", component: ComponentName? = null,
+                       badgeUser: UserHandle? = null, packFallback: PackFallback = PackFallback(),
+                       maskUnthemed: Boolean = true): RenderedIcon {
         val chrome = pkg in CHROME
         val normal = if (chrome) createChrome(size, dark = false) else create(d, size, night)
+        if (iconPack.isNotEmpty() && pkg != null) {
+            val packNight = lookNight(lookMode, night)
+            val themedByPack = runCatching { loadPackThemedIcon(size, iconPack, component, pkg, badgeUser, packNight) }
+                .onFailure { android.util.Log.w("IconFactory", "Icon pack failed: $iconPack for $pkg", it) }
+                .getOrNull()
+            if (themedByPack != null) {
+                val fixed = runCatching { loose(themedByPack, fix = true).first }.getOrDefault(-1)
+                DIAG.record("$pkg/$size", fixed, d, false, true, false, themedByPack)
+                return RenderedIcon(themedByPack, normal, needsGlass = false)
+            }
+            if (packFallback.enabled) {
+                val fb = homeIconResult(
+                    d, size, night,
+                    themed = packFallback.themed,
+                    themeAll = themeAll,
+                    plateAlpha = packFallback.plateAlpha,
+                    dark = packFallback.dark,
+                    pkg = pkg,
+                    minimal = packFallback.minimal,
+                    look = packFallback.look,
+                    lookMode = lookMode,
+                )
+                return fb.copy(plain = normal, needsGlass = packFallback.needsGlass)
+            }
+            val masked = if (maskUnthemed) {
+                runCatching { loadPackMaskedFallback(d, size, iconPack, component, pkg, packNight) }
+                    .onFailure { android.util.Log.w("IconFactory", "Icon pack mask failed: $iconPack for $pkg", it) }
+                    .getOrNull()
+            } else null
+            val out = masked ?: normal
+            val fixed = runCatching { loose(out, fix = true).first }.getOrDefault(-1)
+            DIAG.record("$pkg/$size", fixed, d, false, masked != null, out === normal, out)
+            return RenderedIcon(out, normal, needsGlass = false)
+        }
         val forced = pkg in FORCE_TONAL
         // a real themed version only exists for adaptive icons with a monochrome layer
         val hasMono = (d as? android.graphics.drawable.AdaptiveIconDrawable)?.monochrome != null && !forced
         val styled = themed && look.isNotEmpty() && (hasMono || themeAll || forced)
-        return when {
+        val out = when {
             dark && chrome -> createChrome(size, dark = true)
             dark && isGame(pkg) -> normal
             // one odd icon must not take Home down with it (icons load at start, so a throw here crash-loops)
@@ -490,11 +559,132 @@ class IconFactory(private val context: Context) {
             themed && hasMono -> createThemed(d, size, night, plateAlpha)
             themed && (themeAll || forced) -> createTonal(d, size, night, plateAlpha)
             else -> normal
-        }.also { out ->
+        }.also { built ->
             // a loose pixel (colour above its alpha) is invisible to software drawing but drawn by the GPU: clear any
-            val fixed = runCatching { loose(out, fix = true).first }.getOrDefault(-1)
-            if (pkg != null) DIAG.record("$pkg/$size", fixed, d, hasMono, styled, out === normal, out)
-        } to normal
+            val fixed = runCatching { loose(built, fix = true).first }.getOrDefault(-1)
+            if (pkg != null) DIAG.record("$pkg/$size", fixed, d, hasMono, styled, built === normal, built)
+        }
+        val glass = themed && (plateAlpha < 1f || look in GLASS_LOOKS)
+        return RenderedIcon(out, normal, needsGlass = glass)
+    }
+
+    /**
+     * Loads and renders an explicit themed icon (including dynamic calendar & dynamic clock) from
+     * third-party icon pack [packPackage], or returns `null` when the app is not covered by the pack.
+     */
+    private fun loadPackThemedIcon(
+        size: Int,
+        packPackage: String,
+        component: ComponentName?,
+        pkg: String,
+        badgeUser: UserHandle? = null,
+        night: Boolean = isNight(),
+    ): Bitmap? {
+        val pack = IconPackManager.load(context, packPackage, night) ?: return null
+        val cal = Calendar.getInstance()
+        val dpi = context.resources.displayMetrics.densityDpi
+        val packDrawable = pack.loadDrawable(
+            component = component,
+            pkg = pkg,
+            densityDpi = dpi,
+            calendarDay = cal.get(Calendar.DAY_OF_MONTH),
+            hour24 = cal.get(Calendar.HOUR_OF_DAY),
+            minute = cal.get(Calendar.MINUTE),
+            second = cal.get(Calendar.SECOND),
+        ) ?: return null
+        val badged = if (badgeUser != null && badgeUser != Process.myUserHandle()) {
+            runCatching { context.packageManager.getUserBadgedIcon(packDrawable, badgeUser) }.getOrDefault(packDrawable)
+        } else packDrawable
+        return renderPackDrawable(badged, size)
+    }
+
+    /** Composites an unthemed app using the third-party pack's own `<iconback>`/`<iconmask>`/`<iconupon>`/`<scale>`, if defined. */
+    private fun loadPackMaskedFallback(
+        src: Drawable,
+        size: Int,
+        packPackage: String,
+        component: ComponentName?,
+        pkg: String,
+        night: Boolean = isNight(),
+    ): Bitmap? {
+        val pack = IconPackManager.load(context, packPackage, night) ?: return null
+        val dpi = context.resources.displayMetrics.densityDpi
+        val seed = component?.flattenToShortString() ?: pkg
+        val assets = pack.loadMaskAssets(seed, dpi) ?: return null
+        return compositePackFallback(src, size, assets)
+    }
+
+    /** Renders a third-party pack drawable without adding One UI's white tray or emboss, clipped to [IconShape]. */
+    private fun renderPackDrawable(d: Drawable, size: Int): Bitmap {
+        val layers = blank(size)
+        val c = Canvas(layers)
+        if (d is AdaptiveIconDrawable) {
+            drawAdaptive(c, d, size, opaqueBase = false)
+        } else {
+            drawCenteredFit(c, d, size)
+        }
+        return clip(layers, size)
+    }
+
+    /** Composites an unthemed app icon using the pack's `<iconback>`, `<iconmask>` (`DST_OUT`), `<iconupon>`, and `<scale>`. */
+    private fun compositePackFallback(src: Drawable, size: Int, assets: IconPack.MaskAssets): Bitmap {
+        // 1. Render original app artwork cleanly without One UI's tray or emboss
+        var appBmp = blank(size)
+        val appCanvas = Canvas(appBmp)
+        if (src is AdaptiveIconDrawable) {
+            drawAdaptive(appCanvas, src, size, opaqueBase = false)
+            // Shape adaptive icons when unmasked or scaled down so full-bleed squares don't show harsh corners inside circular iconbacks.
+            if (assets.mask == null || assets.scale < 0.95f) appBmp = clip(appBmp, size)
+        } else {
+            drawCenteredFit(appCanvas, src, size)
+        }
+
+        // 2. Scale centered into foreground buffer and apply iconmask via PorterDuff.Mode.DST_OUT
+        val fg = blank(size)
+        val fgCanvas = Canvas(fg)
+        val scaled = size * assets.scale
+        val left = (size - scaled) / 2f
+        val top = (size - scaled) / 2f
+        fgCanvas.drawBitmap(appBmp, null, RectF(left, top, left + scaled, top + scaled), bitmapPaint)
+        appBmp.recycle()
+
+        assets.mask?.let { maskDrawable ->
+            val maskBmp = blank(size)
+            maskDrawable.setBounds(0, 0, size, size)
+            maskDrawable.draw(Canvas(maskBmp))
+            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            }
+            fgCanvas.drawBitmap(maskBmp, 0f, 0f, maskPaint)
+            maskBmp.recycle()
+        }
+
+        // 3. Layer stack: iconback -> masked scaled app icon -> iconupon -> IconShape clip
+        val layers = blank(size)
+        val c = Canvas(layers)
+        assets.back?.let { back ->
+            back.setBounds(0, 0, size, size)
+            back.draw(c)
+        }
+        c.drawBitmap(fg, 0f, 0f, bitmapPaint)
+        fg.recycle()
+        assets.upon?.let { upon ->
+            upon.setBounds(0, 0, size, size)
+            upon.draw(c)
+        }
+        return clip(layers, size)
+    }
+
+    private fun drawCenteredFit(c: Canvas, d: Drawable, size: Int) {
+        val iw = d.intrinsicWidth.takeIf { it > 0 } ?: size
+        val ih = d.intrinsicHeight.takeIf { it > 0 } ?: size
+        val s = size.toFloat() / max(iw, ih)
+        val w = (iw * s).roundToInt().coerceAtLeast(1)
+        val h = (ih * s).roundToInt().coerceAtLeast(1)
+        val l = (size - w) / 2
+        val t = (size - h) / 2
+        d.setBounds(l, t, l + w, t + h)
+        d.draw(c)
     }
 
     /** Games keep their own art under Dark icons: it's an illustration, not a logo to restyle. Every other look styles them (the user's choice: Monopoly GO themed in Dot, Prism and the playful looks). */
@@ -516,22 +706,33 @@ class IconFactory(private val context: Context) {
         val res = context.resources
         val accent = accent()
         val bg = (accent and 0x00FFFFFF) or ((plateAlpha.coerceIn(0f, 1f) * 255).roundToInt() shl 24)
-        val fg = Color.WHITE
+        val fg = if (themeGlyphDark) DARK_GLYPH_COLOR else Color.WHITE
         val glyph = mono.constantState?.newDrawable(res)?.mutate() ?: mono.mutate()
         glyph.setTint(fg)
         val themed = AdaptiveIconDrawable(android.graphics.drawable.ColorDrawable(bg), glyph)
         return create(themed, size, night = false, opaqueBase = plateAlpha >= 1f)
     }
 
-    /** Minimal icon: [createThemed]'s white glyph on its own, no plate ([minimal]). Falls back to the normal icon. */
-    fun createMinimal(src: Drawable, size: Int): Bitmap {
+    /** Minimal icon: [createThemed]'s glyph on its own, no plate ([minimal]). Falls back to the normal icon. */
+    fun createMinimal(src: Drawable, size: Int, darkGlyph: Boolean = false): Bitmap {
         val mono = (src as? AdaptiveIconDrawable)?.monochrome ?: return create(src, size)
-        return minimal(monoGlyph(mono, size), size)
+        return minimal(monoGlyph(mono, size, if (darkGlyph) DARK_GLYPH_COLOR else Color.WHITE), size)
     }
 
-    /** The monochrome layer in white, at the size it has on the themed plate, clipped to the mask. */
-    private fun monoGlyph(mono: Drawable, size: Int): Bitmap {
-        val glyph = (mono.constantState?.newDrawable(context.resources)?.mutate() ?: mono.mutate()).apply { setTint(Color.WHITE) }
+    /** Closed-folder preview for Frosted icons: just the symbol in the active Symbol colour (light or dark), no plate. */
+    fun frostedPreview(src: Drawable, size: Int, night: Boolean, themeAll: Boolean, pkg: String? = null): Bitmap {
+        val forced = pkg in FORCE_TONAL
+        val hasMono = (src as? AdaptiveIconDrawable)?.monochrome != null && !forced
+        return when {
+            hasMono -> createMinimal(src, size, darkGlyph = themeGlyphDark)
+            themeAll || forced -> createTonal(src, size, night, glyphOnly = true, darkGlyph = themeGlyphDark)
+            else -> create(src, size, night)
+        }
+    }
+
+    /** The monochrome layer in [tint] (white by default), at the size it has on the themed plate, clipped to the mask. */
+    private fun monoGlyph(mono: Drawable, size: Int, tint: Int = Color.WHITE): Bitmap {
+        val glyph = (mono.constantState?.newDrawable(context.resources)?.mutate() ?: mono.mutate()).apply { setTint(tint) }
         val layers = blank(size)
         val inset = (size * 0.25f).roundToInt()
         glyph.bounds = Rect(-inset, -inset, size + inset, size + inset)
@@ -996,14 +1197,18 @@ class IconFactory(private val context: Context) {
      * paler in a closed folder (whose preview is the white glyph) than open (user, 0.252).
      */
     fun createTonal(src: Drawable, size: Int, night: Boolean = isNight(), plateAlpha: Float = 1f, glyphOnly: Boolean = false,
-                    bare: Boolean = false): Bitmap {
+                    bare: Boolean = false, darkGlyph: Boolean = !glyphOnly && themeGlyphDark): Bitmap {
         val res = context.resources
         val plate = accent()
-        // white glyph in light and dark mode alike (as createThemed), so detail on the other side of the plate goes deep
-        val glyph = Color.WHITE
-        // the deep side: the palette's darker tone, or the picked colour darkened to about as far
-        val away = if (picked() != 0) androidx.core.graphics.ColorUtils.blendARGB(plate, Color.BLACK, 0.5f)
+        // light or dark glyph (Icons › Symbol colour); detail on the other side of the plate goes the opposite way
+        val glyph = if (darkGlyph) DARK_GLYPH_COLOR else Color.WHITE
+        val away = if (darkGlyph) {
+            if (picked() != 0) androidx.core.graphics.ColorUtils.blendARGB(plate, Color.WHITE, 0.45f)
+            else res.getColor(android.R.color.system_accent1_100, null)
+        } else {
+            if (picked() != 0) androidx.core.graphics.ColorUtils.blendARGB(plate, Color.BLACK, 0.5f)
             else res.getColor(android.R.color.system_accent1_700, null)
+        }
 
         val layers = blank(size)
         val c = Canvas(layers)
@@ -1064,13 +1269,14 @@ class IconFactory(private val context: Context) {
             val up = (Math.pow((d / toward).coerceIn(0f, 1f).toDouble(), 0.75).toFloat() + chroma * 0.6f).coerceAtMost(1f)
             val dn = Math.pow((-d / from).coerceIn(0f, 1f).toDouble(), 0.9).toFloat()
             // glyph only: faint detail (a tile a shade off its background) would show as a see-through square
-            if (glyphOnly) { px[i] = Color.argb((255 * smooth(0.22f, 0.6f, up)).roundToInt(), 255, 255, 255); continue }
+            val gVal = if (darkGlyph) DARK_GLYPH_CHANNEL else 255
+            if (glyphOnly) { px[i] = Color.argb((255 * smooth(0.22f, 0.6f, up)).roundToInt(), gVal, gVal, gVal); continue }
             if (plateAlpha < 1f) {
-                // the white glyph (as glyphOnly) over the plate at plateAlpha, composited
+                // the symbol (as glyphOnly) over the plate at plateAlpha, composited
                 val g = smooth(0.22f, 0.6f, up)
                 val pa = plateAlpha.coerceIn(0f, 1f) * (1f - g)
                 val a = pa + g
-                fun ch(p: Int) = if (a <= 0f) 0 else ((p * pa + 255 * g) / a).roundToInt().coerceIn(0, 255)
+                fun ch(p: Int) = if (a <= 0f) 0 else ((p * pa + gVal * g) / a).roundToInt().coerceIn(0, 255)
                 px[i] = Color.argb((255 * a).roundToInt().coerceIn(0, 255), ch(Color.red(plate)), ch(Color.green(plate)), ch(Color.blue(plate)))
                 continue
             }

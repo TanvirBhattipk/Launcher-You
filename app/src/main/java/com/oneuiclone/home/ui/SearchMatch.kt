@@ -11,27 +11,62 @@ import java.text.Normalizer
 object SearchMatch {
     const val START = 0
     const val WORD = 1
-    const val ALIAS = 2
-    const val INSIDE = 3
-    const val TYPO = 4
+    const val STORE_START = 2
+    const val STORE_WORD = 3
+    const val ALIAS = 4
+    const val INSIDE = 5
+    const val TYPO = 6
 
     private val MARKS = Regex("\\p{Mn}+")
     private val SPACES = Regex("\\s+")
-    private val SEPARATORS = Regex("[\\s\\-._&:+/'’()]+")
+    private val SEPARATORS = Regex("[\\s\\-._&:+/'’()®™©,!?|–—]+")
     /** A capital after a small letter starts a word ("YouTube", "WhatsApp", "ChatGPT"). */
     private val CAMEL = Regex("(?<=\\p{Ll})(?=\\p{Lu})")
+    /** Trademark symbols that clutter Play Store titles ("Wells Fargo Mobile®"). */
+    private val TRADEMARKS = Regex("[®™©]+")
+    /** Marketing tagline separator in Play Store titles ("TikTok - Videos, Shop & LIVE", "Duolingo: Learn Languages"). */
+    private val TAGLINE_SPLIT = Regex("\\s*(?::\\s+|\\s[-–—|]\\s).*")
 
     /** Lower case, accents dropped, spaces collapsed. */
     fun normalize(s: String): String =
         Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(MARKS, "").trim().replace(SPACES, " ")
 
+    /** Combines non-blank extra searchable names (e.g. application label and Play Store title). */
+    fun extraNames(vararg names: String?): List<String> =
+        names.mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }
+
+    /** The app's name portion of a Play Store title before any ": " / " - " / " | " marketing tagline. */
+    internal fun primaryPart(raw: String): String {
+        val stripped = raw.replace(TRADEMARKS, "").trim()
+        val head = TAGLINE_SPLIT.replaceFirst(stripped, "").trim()
+        return head.ifEmpty { stripped }
+    }
+
+    private fun wordsOf(s: String): List<String> =
+        normalize(s.replace(TRADEMARKS, "").replace(CAMEL, " ")).split(SEPARATORS).filter { it.isNotEmpty() }
+
+    /** An extra searchable name (Play Store title or application label), split once into primary name and full title. */
+    class AltName(raw: String) {
+        val full: String = normalize(raw.replace(TRADEMARKS, ""))
+        val primary: String = normalize(primaryPart(raw))
+        val primaryCompact: String = primary.replace(" ", "")
+        val primaryWords: List<String> = wordsOf(primaryPart(raw))
+        val primaryInitials: String = primaryWords.joinToString("") { it.take(1) }
+        val fullWords: List<String> = wordsOf(raw)
+    }
+
     /** One searchable thing (an app): its name broken down once per search, not per keystroke. */
-    class Entry<T>(val item: T, label: String, pkg: String) {
+    class Entry<T>(val item: T, label: String, pkg: String, extraNames: List<String> = emptyList()) {
         val name = normalize(label)
-        val words: List<String> = normalize(label.replace(CAMEL, " ")).split(SEPARATORS).filter { it.isNotEmpty() }
+        val words: List<String> = wordsOf(label)
         val initials = words.joinToString("") { it.take(1) }
         val aliases: List<String> = SearchAliases.of(pkg, name)
         val pkgWords: List<String> = pkg.lowercase().split('.', '_').filter { it.length >= 3 && it !in PKG_NOISE }
+        val extras: List<AltName> = extraNames.asSequence()
+            .map { AltName(it) }
+            .filter { it.full.isNotEmpty() && it.full != name }
+            .distinctBy { it.full }
+            .toList()
     }
 
     /** How well [q] (already [normalize]d) matches [e]: [START]..[TYPO], or -1 for not at all. */
@@ -40,10 +75,26 @@ object SearchMatch {
         if (e.name.startsWith(q)) return START
         if (e.words.any { it.startsWith(q) } || (q.length >= 2 && e.initials.startsWith(q))) return WORD
         // "google p" also matches word by word ("Google Pay"): every typed word starts a word of the name, in order
-        if (' ' in q && wordsInOrder(e.words, q.split(' '))) return WORD
+        val typed = if (' ' in q) q.split(' ') else null
+        if (typed != null && wordsInOrder(e.words, typed)) return WORD
+        if (e.extras.isNotEmpty()) {
+            if (e.extras.any { it.primary.startsWith(q) || it.full.startsWith(q) }) return STORE_START
+            if (q.length >= 2 && e.extras.any { it.primaryWords.any { w -> w.startsWith(q) } || it.primaryInitials.startsWith(q) }) {
+                return STORE_WORD
+            }
+            if (typed != null && e.extras.any {
+                wordsInOrder(it.primaryWords, typed) ||
+                    (it.primaryWords.firstOrNull()?.startsWith(typed[0]) == true && wordsInOrder(it.fullWords, typed))
+            }) return STORE_WORD
+        }
         if (q.length >= 2 && e.aliases.any { it.startsWith(q) }) return ALIAS
-        if (e.name.contains(q) || e.name.replace(" ", "").startsWith(q.replace(" ", ""))) return INSIDE
+        val qCompact = q.replace(" ", "")
+        if (e.name.contains(q) || e.name.replace(" ", "").startsWith(qCompact)) return INSIDE
         if (q.length >= 3 && e.pkgWords.any { it.startsWith(q) }) return INSIDE
+        if (q.length >= 3 && e.extras.any {
+            it.primary.contains(q) || it.primaryCompact.startsWith(qCompact) ||
+                (qCompact.length >= 4 && it.primaryCompact.contains(qCompact))
+        }) return INSIDE
         if (typo(e, q)) return TYPO
         return -1
     }
@@ -68,7 +119,15 @@ object SearchMatch {
         if (q.length < 4) return false
         val max = if (q.length >= 7) 2 else 1
         val short = q.length < 6
-        val candidates = sequenceOf(e.name) + e.words.asSequence().filter { it.length >= 3 }
+        val candidates = sequence {
+            yield(e.name)
+            for (w in e.words) if (w.length >= 3) yield(w)
+            for (x in e.extras) {
+                yield(x.primary)
+                if (x.primary.startsWith("the ")) yield(x.primary.removePrefix("the "))
+                for (w in x.primaryWords) if (w.length >= 3) yield(w)
+            }
+        }
         for (c in candidates) {
             if (short) {
                 if (c.firstOrNull() == q[0] && distance(q, c, max) <= max) return true

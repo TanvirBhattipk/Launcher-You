@@ -241,17 +241,28 @@ class LiveWallpaperService : WallpaperService() {
             // a hardware bitmap stays on the GPU, so each zoom frame is a single textured draw
             val old = bitmap
             bitmap = src.hardwareCopy()
+            var crossfading = false
             if (!isPreview && LiveWallpaper.crossfadeNext) {
                 LiveWallpaper.crossfadeNext = false
                 if (old != null && visible) {
                     // the old picture stays on top (fadeAt 0) until Home has its frosted copy of the new one
                     fadeFrom = old
                     fadeAt = 0L
+                    crossfading = true
                     LiveWallpaper.holdCrossfade()
                     handler.postDelayed({ LiveWallpaper.startCrossfade() }, CROSSFADE_HOLD_MS)
                 }
             }
-            notifyColorsChanged()
+            if (crossfading) {
+                // wait until the crossfade finishes so SystemUI's Monet RRO update doesn't churn mid-animation
+                pendingColorsNotify = true
+                handler.removeCallbacks(colorsNotifyFallback)
+                handler.postDelayed(colorsNotifyFallback, CROSSFADE_HOLD_MS + LiveWallpaper.CROSSFADE_MS + 200L)
+            } else {
+                pendingColorsNotify = false
+                handler.removeCallbacks(colorsNotifyFallback)
+                notifyColorsChanged()
+            }
             draw()
         }
 
@@ -285,13 +296,19 @@ class LiveWallpaperService : WallpaperService() {
             this.visible = visible
             if (!isPreview) LiveWallpaper.visibilityChanged()
             if (visible) requestDraw()
+            else handler.post { flushColorsNotify() }
         }
 
         override fun onDestroy() {
             if (!isPreview) try { unregisterReceiver(unlocked) } catch (_: Exception) {}
             LiveWallpaper.detach(this)
             synchronized(lock) { surfaceReady = false }
-            handler.post { choreographer?.removeFrameCallback(effectFrame); choreographer?.removeFrameCallback(fadeFrame) }
+            handler.post {
+                pendingColorsNotify = false
+                handler.removeCallbacks(colorsNotifyFallback)
+                choreographer?.removeFrameCallback(effectFrame)
+                choreographer?.removeFrameCallback(fadeFrame)
+            }
             thread.quitSafely()
             super.onDestroy()
         }
@@ -308,6 +325,7 @@ class LiveWallpaperService : WallpaperService() {
             val locked = isLocked()
             val b = (if (locked) lockBitmap else null) ?: bitmap ?: return
             val effect = if (locked || isPreview) null else LiveWallpaper.effect
+            var fadeFinished = false
             synchronized(lock) {
                 if (!surfaceReady) return
                 val holder = surfaceHolder
@@ -338,18 +356,31 @@ class LiveWallpaperService : WallpaperService() {
                             // the next step: only while it's actually drawn (locked, an effect or no surface pause the
                             // loop; whatever draws next picks it up again, on the same clock)
                             if (fadeAt != 0L) nextFadeFrame()
-                        } else fadeFrom = null
+                        } else {
+                            fadeFrom = null
+                            fadeFinished = true
+                        }
                     } else if (effect == null) c.drawBitmap(b, matrix, paint) else painter.draw(c, b, matrix, effect, w, h, minZoom = 1f / (baseScale * drawZoom))
                 } finally {
                     holder.unlockCanvasAndPost(c)
                 }
             }
+            if (fadeFinished) flushColorsNotify()
         }
 
         // ---- Crossfade to a picked recent wallpaper (drawing thread) ----
         @Volatile private var fadeFrom: Bitmap? = null
         /** Uptime the crossfade started; 0 while it's held ([LiveWallpaper.startCrossfade]). */
         @Volatile private var fadeAt = 0L
+        /** Drawing thread: notify SystemUI of the new WallpaperColors once the crossfade ends. */
+        private var pendingColorsNotify = false
+        private val colorsNotifyFallback = Runnable { flushColorsNotify() }
+        private fun flushColorsNotify() {
+            if (!pendingColorsNotify) return
+            pendingColorsNotify = false
+            handler.removeCallbacks(colorsNotifyFallback)
+            notifyColorsChanged()
+        }
 
         /** Any thread: the held crossfade starts, timed from [at] (uptime). */
         fun beginFade(at: Long) {

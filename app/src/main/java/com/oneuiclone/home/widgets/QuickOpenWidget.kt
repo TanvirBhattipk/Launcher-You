@@ -423,10 +423,12 @@ class QuickOpenActivity : Activity() {
             val d = app.activityInfo.getIcon(context.resources.displayMetrics.densityDpi)
             // the apps' own icons unless Icons › Apply to Apps screen and search is on, so they're quick to tell apart
             val plain = { f.homeIcon(d, size, night, false, false, 1f, pkg = app.key.component.packageName).first }
-            if (!((prefs.themedIcons || prefs.darkIcons) && prefs.themeAppsScreen)) return plain()
+            if (!((prefs.themedIcons || prefs.darkIcons || prefs.iconPack.isNotEmpty()) && prefs.themeAppsScreen)) return plain()
             return runCatching {
                 f.homeIcon(d, size, night, prefs.themedIcons, prefs.themeAllApps, prefs.iconPlateAlpha, prefs.darkIcons,
-                    app.key.component.packageName, prefs.minimalIcons, prefs.iconLook, prefs.iconMode).first
+                    app.key.component.packageName, prefs.minimalIcons, prefs.iconLook, prefs.iconMode,
+                    prefs.iconPack, app.key.component, packFallback = com.oneuiclone.home.settings.IconThemeActivity.packFallback(prefs),
+                    maskUnthemed = prefs.iconPackMaskUnthemed).first
             }.getOrElse { plain() }
         }
 
@@ -445,7 +447,7 @@ class QuickOpenActivity : Activity() {
                 val prefs = Prefs(context)
                 val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
                 return listOf(night, prefs.themedIcons, prefs.themeAllApps, prefs.iconPlateAlpha, prefs.darkIcons,
-                    prefs.themeAppsScreen, prefs.minimalIcons, prefs.iconLook, prefs.iconMode, prefs.iconShape, prefs.comicBorder, prefs.iconShine, prefs.themeColor, context.resources.displayMetrics.density)
+                    prefs.themeAppsScreen, prefs.minimalIcons, prefs.iconLook, prefs.iconMode, prefs.iconShape, prefs.comicBorder, prefs.iconShine, prefs.themeColor, prefs.themeGlyphDark, prefs.iconPack, prefs.iconPackMaskUnthemed, prefs.activePackFallbackStyle, context.resources.displayMetrics.density)
             }
 
             /** Lists the apps and scores them (reusing [old]'s icons), draws the most used, and keeps the result. */
@@ -454,10 +456,19 @@ class QuickOpenActivity : Activity() {
                 val serial = context.getSystemService(android.os.UserManager::class.java).getSerialNumberForUser(me)
                 val blank = Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)
                 val collator = java.text.Collator.getInstance()
+                val pm = context.packageManager
                 val list = context.getSystemService(LauncherApps::class.java).getActivityList(null, me)
                     .filter { it.componentName.packageName != context.packageName }
-                    .map { AppInfo(com.oneuiclone.home.model.AppKey(it.componentName, serial), me, it.label.toString(), blank, it) }
+                    .map {
+                        val label = it.label.toString()
+                        val appLabel = try {
+                            it.applicationInfo.loadLabel(pm)?.toString()?.trim()
+                                ?.takeIf { s -> s.isNotEmpty() && !s.equals(label, ignoreCase = true) }
+                        } catch (_: Exception) { null }
+                        AppInfo(com.oneuiclone.home.model.AppKey(it.componentName, serial), me, label, blank, it, appLabel = appLabel)
+                    }
                     .sortedWith { a, b -> collator.compare(a.label, b.label) }
+                com.oneuiclone.home.model.PlayStoreNames.get(context).sync(list.map { it.key.component.packageName })
                 val drawn = java.util.concurrent.ConcurrentHashMap<com.oneuiclone.home.model.AppKey, Bitmap>()
                 if (old != null) list.forEach { a -> old.drawn[a.key]?.let { drawn[a.key] = it } }
                 val apps = Apps(look, list, AppUsage(context).scores(list), context, drawn)
