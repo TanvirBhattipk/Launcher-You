@@ -169,13 +169,23 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
             f.takeIf { id > 0 && it.exists() && WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_LOCK) == id }
         } catch (_: Exception) { null }
 
-        /** Draws a display-sized wallpaper [b] as the system shows it on Home (scaled by [systemScale] about the centre). */
-        fun drawFramed(c: Canvas, b: Bitmap) {
+        /**
+         * Draws a display-sized wallpaper [b] as the system shows it on Home (centre-cropped into [w]×[h] and scaled
+         * by [systemScale] about the centre). Uses the [Matrix] overload so Android never applies implicit
+         * `canvas.density / bitmap.density` scaling about (0, 0) if the cached wallpaper bitmap and the target canvas
+         * have different densities.
+         */
+        fun drawFramed(c: Canvas, b: Bitmap, w: Int = b.width, h: Int = b.height) {
+            if (w <= 0 || h <= 0 || b.width <= 0 || b.height <= 0) return
+            val wf = w.toFloat(); val hf = h.toFloat()
+            val fit = max(wf / b.width, hf / b.height)
             val s = systemScale()
-            c.save()
-            c.scale(s, s, b.width / 2f, b.height / 2f)
-            c.drawBitmap(b, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
-            c.restore()
+            val m = Matrix().apply {
+                setScale(fit, fit)
+                postTranslate((wf - b.width * fit) / 2f, (hf - b.height * fit) / 2f)
+                postScale(s, s, wf / 2f, hf / 2f)
+            }
+            c.drawBitmap(b, m, Paint(Paint.FILTER_BITMAP_FLAG))
         }
 
         /** ImageWallpaper's centre-crop of [src] to a [w]×[h] display. */
@@ -389,9 +399,10 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
         return curveNow
     }
 
-    /** Draw the (unblurred) wallpaper copy into [c] for backdrop snapshots. Returns false if unavailable. */
-    fun drawSnapshot(c: Canvas): Boolean {
-        drawFramed(c, full ?: return false)
+    /** Draw the (unblurred) wallpaper copy into [c] (window coords [w]×[h]) for backdrop snapshots. Returns false if unavailable. */
+    fun drawSnapshot(c: Canvas, w: Int = width, h: Int = height): Boolean {
+        val b = full ?: return false
+        drawFramed(c, b, if (w > 0) w else b.width, if (h > 0) h else b.height)
         return true
     }
 

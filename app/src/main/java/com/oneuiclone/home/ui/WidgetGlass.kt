@@ -150,12 +150,12 @@ class WidgetGlass {
     private fun mix(pool: Array<Bitmap?>, from: Bitmap, to: Bitmap, e: Float): Bitmap {
         val m = pool[mixIndex]?.takeIf { it.width == to.width && it.height == to.height }
             ?: Bitmap.createBitmap(to.width, to.height, Bitmap.Config.ARGB_8888).also { pool[mixIndex] = it }
+        val dst = android.graphics.Rect(0, 0, to.width, to.height)
         val c = Canvas(m)
         mixPaint.alpha = 255
-        c.drawBitmap(to, 0f, 0f, mixPaint)
+        c.drawBitmap(to, null, dst, mixPaint)
         mixPaint.alpha = (255 * (1f - e)).toInt()
-        if (from.width == to.width && from.height == to.height) c.drawBitmap(from, 0f, 0f, mixPaint)
-        else c.drawBitmap(from, null, android.graphics.Rect(0, 0, to.width, to.height), mixPaint)
+        c.drawBitmap(from, null, dst, mixPaint)
         return m
     }
 
@@ -221,7 +221,8 @@ class WidgetGlass {
             if (!draw(c)) { small.recycle(); return null }
             val blurred = WallpaperBlur.boxBlur(small, LEVEL * w * 0.16f / WallpaperLayer.DOWNSCALE)
             val standard = Bitmap.createBitmap(blurred.width, blurred.height, Bitmap.Config.ARGB_8888).also {
-                Canvas(it).drawBitmap(blurred, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(WallpaperLayer.curveMatrix()) })
+                Canvas(it).drawBitmap(blurred, null, android.graphics.Rect(0, 0, it.width, it.height),
+                    Paint().apply { colorFilter = ColorMatrixColorFilter(WallpaperLayer.curveMatrix()) })
             }
             blurred.recycle()
             val crystalBlur = WallpaperBlur.boxBlur(small, CRYSTAL_LEVEL * w * 0.16f / WallpaperLayer.DOWNSCALE)
@@ -234,7 +235,8 @@ class WidgetGlass {
                     0f, 0f, 1.04f, 0f, 4f,
                     0f, 0f, 0f, 1f, 0f,
                 )))
-                Canvas(it).drawBitmap(crystalBlur, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(cm) })
+                Canvas(it).drawBitmap(crystalBlur, null, android.graphics.Rect(0, 0, it.width, it.height),
+                    Paint().apply { colorFilter = ColorMatrixColorFilter(cm) })
             }
             crystalBlur.recycle()
             return standard to crystal

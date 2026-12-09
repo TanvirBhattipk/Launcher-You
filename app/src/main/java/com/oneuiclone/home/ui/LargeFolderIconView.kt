@@ -216,6 +216,15 @@ class LargeFolderIconView(context: Context, dp: DeviceProfile) : FolderIconView(
         return x >= l && x <= l + paneWidthF() && y >= t && y <= t + paneHeightF()
     }
 
+    override fun performLongClick(): Boolean {
+        // Long-press arms quick options / folder drag: stop tracking in-place page swipes so sideways drags work.
+        trackingSwipe = false
+        swipeDecided = true
+        isSwiping = false
+        vt?.recycle(); vt = null
+        return super.performLongClick()
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (sendingCancel) return super.dispatchTouchEvent(ev)
         if (pageCount <= 1) return super.dispatchTouchEvent(ev)

@@ -48,6 +48,7 @@ class IconFactory(private val context: Context) {
         val FORCE_TONAL = setOf("com.t3tools.t3code")
         /** Chrome, drawn as One UI shows it ([createChrome]) rather than from its own icon, whose layout varies by version. */
         private val CHROME = setOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary")
+        private val PHOTOS = setOf("com.google.android.apps.photos")
         /** Instagram, drawn as its crisp white camera glyph in Clear Colour ([drawInstagramGlyph]) so it doesn't wash out on glass. */
         private val INSTAGRAM = setOf("com.instagram.android", "com.instagram.lite")
         /**
@@ -201,6 +202,12 @@ class IconFactory(private val context: Context) {
          * [createFluid], [Fluid].
          */
         const val LOOK_FLUID = "fluid"
+        /**
+         * Icon theme › Quiet Current: plate-less single-hue icons with hue-shifted ramps and an unexpected third
+         * colour where overlapping planes meet (Concept 1 of mockups/google-ai-era-opus-mockups.html).
+         * [createQuietCurrent], [QuietCurrent].
+         */
+        const val LOOK_QUIET_CURRENT = "quietcurrent"
         /** The looks that show the blurred wallpaper under the icon (Prefs.iconGlass): Stencil's cut-out, Clear Colour's and Puffy's glass. */
         val GLASS_LOOKS = setOf(LOOK_STENCIL, LOOK_CLEAR_COLOUR, LOOK_PUFFY)
         /**
@@ -344,6 +351,7 @@ class IconFactory(private val context: Context) {
             LOOK_CLEAR_COLOUR, LOOK_MINIMAL_COLOUR -> Color.WHITE
             LOOK_PUFFY -> Puffy.PLATE
             LOOK_FLUID -> Color.WHITE
+            LOOK_QUIET_CURRENT -> Color.WHITE
             else -> if (night) PRISM_PLATE_DARK else PRISM_PLATE_LIGHT
         }
 
@@ -359,6 +367,8 @@ class IconFactory(private val context: Context) {
             look == LOOK_MINIMAL_COLOUR -> null
             // each app's plate is its own colour, as its splash
             look == LOOK_FLUID -> null
+            // no plate: the card fills in from nothing behind the silhouette, in the app's splash colour
+            look == LOOK_QUIET_CURRENT -> null
             else -> lookPlate(look, night)
         }
 
@@ -552,6 +562,8 @@ class IconFactory(private val context: Context) {
             themed && look == LOOK_PUFFY -> runCatching { createPuffy(d, size, pkg) }.onFailure { android.util.Log.w("IconFactory", "Puffy icon failed: $pkg", it) }.getOrNull() ?: normal
             // Liquid Silk too works from each app's own icon
             themed && look == LOOK_FLUID -> runCatching { createFluid(d, size, pkg) }.onFailure { android.util.Log.w("IconFactory", "Liquid Silk icon failed: $pkg", it) }.getOrNull() ?: normal
+            // Quiet Current too works from each app's own icon, plate-less
+            themed && look == LOOK_QUIET_CURRENT -> runCatching { createQuietCurrent(d, size, pkg) }.onFailure { android.util.Log.w("IconFactory", "Quiet Current icon failed: $pkg", it) }.getOrNull() ?: normal
             themed && look == LOOK_MINIMAL_COLOUR -> runCatching { createMinimalColour(d, size, pkg) }.onFailure { android.util.Log.w("IconFactory", "Minimal Colour icon failed: $pkg", it) }.getOrNull() ?: normal
             styled -> runCatching { createLook(d, size, lookNight(lookMode, night), look, hasMono, pkg?.hashCode() ?: 0) }.onFailure { android.util.Log.w("IconFactory", "$look icon failed: $pkg", it) }.getOrNull() ?: normal
             themed && minimal && hasMono -> createMinimal(d, size)
@@ -1668,6 +1680,225 @@ class IconFactory(private val context: Context) {
             clipped.recycle()
         }
         return clip(layers, size)
+    }
+
+    /**
+     * Icon theme › Quiet Current ([LOOK_QUIET_CURRENT]): plate-less single-hue icons following Concept 1 of
+     * `mockups/google-ai-era-opus-mockups.html`:
+     * - Chrome keeps the four brightened Google colours; Photos renders its warm orange-to-pink pinwheel.
+     * - Apps with a coloured/dark plate and a monochrome symbol become sculpted two-plane silhouettes in the app's
+     *   hue-shifted ramp with a glowing third colour in the overlap and a crisp white mark on top.
+     * - Apps with a coloured silhouette on a light plate (YT Music, Messages, Feedii, Waze, YouTube, Maps, etc.) keep
+     *   their own real silhouette as two overlapping planes with interior marks lifted into crisp white.
+     * - Games keep their extracted character art plate-less over Quiet Current's soft shadow.
+     */
+    fun createQuietCurrent(src: Drawable, size: Int, pkg: String?): Bitmap {
+        val n = size * size
+        val s = size.toFloat()
+        if (pkg in CHROME) return QuietCurrent.renderChrome(size, iconShine)
+        if (pkg in PHOTOS) return QuietCurrent.renderPhotos(size, iconShine)
+        if (pkg in INSTAGRAM) {
+            val g = blank(size).also { drawInstagramGlyph(Canvas(it), s / 2f, s / 2f, s * CLEAR_INSTAGRAM_SIZE) }
+            return QuietCurrent.renderPlateApp(g, QuietCurrent.HueRamp.MAGENTA, 0, size, iconShine).also { g.recycle() }
+        }
+        if (pkg in CAMERA) {
+            val g = blank(size).also { drawCameraGlyph(Canvas(it), s) }
+            return QuietCurrent.renderPlateApp(g, QuietCurrent.HueRamp.GRAPHITE, 1, size, iconShine).also { g.recycle() }
+        }
+        if (isGame(pkg)) {
+            val art = clearGlyph(src, size, pkg) ?: clearArt(src, size)
+            if (art != null) return QuietCurrent.wrapWithShadow(art, size)
+            val own = blank(size).also { ownIcon(Canvas(it), src, size) }
+            return QuietCurrent.wrapWithShadow(clip(own, size), size)
+        }
+
+        // Extract foreground glyph and plate colour from adaptive layers (or legacy fallback)
+        var fgPx: IntArray? = null
+        var bgAvg: Int? = null
+        if (src is AdaptiveIconDrawable && src.foreground != null) {
+            val inset = (size * 0.25f).roundToInt()
+            val bounds = Rect(-inset, -inset, size + inset, size + inset)
+            val gBmp = blank(size)
+            src.foreground.bounds = bounds
+            src.foreground.draw(Canvas(gBmp))
+            val px = IntArray(n)
+            gBmp.getPixels(px, 0, size, 0, 0, size, size)
+            gBmp.recycle()
+
+            val pBmp = blank(size)
+            src.background?.let { it.bounds = bounds; it.draw(Canvas(pBmp)) }
+            val bp = IntArray(n)
+            pBmp.getPixels(bp, 0, size, 0, 0, size, size)
+            pBmp.recycle()
+
+            val drawn = px.copyOf()
+            for (i in px.indices) {
+                val a = Color.alpha(px[i])
+                if (a == 0 || Color.alpha(bp[i]) < 128) continue
+                val k = smooth(0.06f, 0.16f, colorDistance(px[i], bp[i]))
+                if (k < 1f) px[i] = (px[i] and 0x00FFFFFF) or ((a * k).roundToInt() shl 24)
+            }
+            unmixEdges(px, drawn, bp, size)
+            if (coverage(px, size) in CLEAR_EMPTY..CLEAR_FULL_ART) {
+                fgPx = px
+                bgAvg = averageColor(bp) ?: Color.WHITE
+            }
+        }
+        if (fgPx == null) {
+            val own = blank(size)
+            ownIcon(Canvas(own), src, size)
+            val op = IntArray(n)
+            own.getPixels(op, 0, size, 0, 0, size, size)
+            own.recycle()
+            bgAvg = ringMedian(op, size)
+            val art = clearArt(src, size)
+            if (art != null) {
+                val ap = IntArray(n)
+                art.getPixels(ap, 0, size, 0, 0, size, size)
+                art.recycle()
+                fgPx = ap
+            } else {
+                val fallback = blank(size).also { ownIcon(Canvas(it), src, size) }
+                return QuietCurrent.wrapWithShadow(clip(fallback, size), size)
+            }
+        }
+
+        val px = fgPx
+        val plateCol = bgAvg ?: Color.WHITE
+        val isLightPlate = luminance(plateCol) > 0.78f && chroma(plateCol) < 0.20f
+        val isDarkPlate = luminance(plateCol) < 0.18f && chroma(plateCol) < 0.20f
+        val fgDominant = dominantChromaticColor(px)
+
+        // Inspect foreground character: is it a light monochrome glyph or a coloured silhouette?
+        var fgTotal = 0f; var fgChromatic = 0f
+        for (p in px) {
+            val a = (p ushr 24) / 255f
+            if (a < 0.45f) continue
+            fgTotal += a
+            if (chroma(p) >= 0.22f) fgChromatic += a
+        }
+        val chromaticFg = fgTotal > 0f && (fgChromatic / fgTotal) >= 0.35f
+
+        // Branch 1: Coloured or dark plate with a monochrome / light symbol (Instagram, T3, Muse, Ledgii, Split, Replay, etc.)
+        if (!isLightPlate && !(isDarkPlate && chromaticFg)) {
+            val brand = if (isDarkPlate && fgDominant != null) fgDominant else plateCol
+            val ramp = QuietCurrent.pickRamp(brand)
+            val gBmp = blank(size).also { it.setPixels(px, 0, size, 0, 0, size, size) }
+            val variant = (pkg ?: "").hashCode()
+            return QuietCurrent.renderPlateApp(gBmp, ramp, variant, size, iconShine).also { gBmp.recycle() }
+        }
+
+        // Branch 2: Light plate (or solid coloured silhouette on dark plate, e.g. Spotify)
+        val ramp = if (fgDominant != null) QuietCurrent.pickRamp(fgDominant) else QuietCurrent.HueRamp.GRAPHITE
+
+        // Flood-fill outside transparency so enclosed interior marks (YT Music ring, Feedii drop, Messages dots) stay inside the silhouette
+        val solid = BooleanArray(n) { (px[it] ushr 24) >= 96 }
+        val outside = BooleanArray(n)
+        val queue = IntArray(n)
+        var head = 0; var tail = 0
+        fun push(i: Int) { if (!solid[i] && !outside[i]) { outside[i] = true; queue[tail++] = i } }
+        for (k in 0 until size) {
+            push(k); push((size - 1) * size + k); push(k * size); push(k * size + size - 1)
+        }
+        while (head < tail) {
+            val i = queue[head++]
+            val x = i % size; val y = i / size
+            if (x > 0) push(i - 1)
+            if (x < size - 1) push(i + 1)
+            if (y > 0) push(i - size)
+            if (y < size - 1) push(i + size)
+        }
+
+        // Build solid outer silhouette mask & count bounding box fill ratio
+        val silPx = IntArray(n)
+        var x0 = size; var y0 = size; var x1 = -1; var y1 = -1
+        var silCount = 0
+        for (i in 0 until n) {
+            val a = if (outside[i]) (px[i] ushr 24) else 255
+            if (a > 24) {
+                silPx[i] = (a shl 24) or 0xFFFFFF
+                if (a >= 128) {
+                    silCount++
+                    val x = i % size; val y = i / size
+                    if (x < x0) x0 = x; if (x > x1) x1 = x
+                    if (y < y0) y0 = y; if (y > y1) y1 = y
+                }
+            }
+        }
+        val boxArea = if (x1 >= x0 && y1 >= y0) (x1 - x0 + 1) * (y1 - y0 + 1) else 0
+        val fillRatio = if (boxArea > 0) silCount.toFloat() / boxArea else 0f
+        val totalCov = silCount.toFloat() / n
+
+        // Super thin wireframe glyphs on white: place as crisp white mark on a sculpted two-plane silhouette
+        if (totalCov < 0.06f || fillRatio < 0.18f) {
+            val gBmp = blank(size).also { it.setPixels(px, 0, size, 0, 0, size, size) }
+            return QuietCurrent.renderPlateApp(gBmp, ramp, (pkg ?: "").hashCode(), size, iconShine).also { gBmp.recycle() }
+        }
+
+        // Extract interior marks (transparent cutouts, enclosed bright white detail, or small dark facial detail like Waze)
+        val markPx = IntArray(n)
+        var darkInside = 0
+        if (ramp != QuietCurrent.HueRamp.GRAPHITE) {
+            for (i in 0 until n) {
+                if (!outside[i] && (px[i] ushr 24) > 128 && luminance(px[i]) < 0.24f && chroma(px[i]) < 0.16f) darkInside++
+            }
+        }
+        val keepDarkDetail = darkInside > 0 && darkInside < silCount * 0.18f
+        var markCount = 0
+        for (i in 0 until n) {
+            if (outside[i]) continue
+            val p = px[i]
+            val a = p ushr 24
+            val ma = when {
+                a < 210 -> 255 - a
+                luminance(p) > 0.80f && chroma(p) < 0.16f -> a
+                keepDarkDetail && luminance(p) < 0.24f && chroma(p) < 0.16f -> a
+                else -> 0
+            }
+            if (ma > 24) {
+                markPx[i] = (ma shl 24) or 0xFFFFFF
+                if (ma >= 128) markCount++
+            }
+        }
+
+        val silBmp = blank(size).also { it.setPixels(silPx, 0, size, 0, 0, size, size) }
+        val innerMark = if (markCount >= max(8, (silCount * 0.012f).roundToInt())) {
+            blank(size).also { it.setPixels(markPx, 0, size, 0, 0, size, size) }
+        } else null
+
+        val result = QuietCurrent.renderSilhouetteApp(silBmp, innerMark, ramp, size, iconShine)
+        silBmp.recycle()
+        innerMark?.recycle()
+        return result
+    }
+
+    /** Mode chromatic colour of [px] (weighted by alpha × chroma across 24 hue bins), or null if neutral. */
+    private fun dominantChromaticColor(px: IntArray): Int? {
+        val bins = FloatArray(24)
+        val rSum = FloatArray(24); val gSum = FloatArray(24); val bSum = FloatArray(24)
+        val hsl = FloatArray(3)
+        var total = 0f
+        for (p in px) {
+            val a = (p ushr 24) / 255f
+            if (a < 0.45f) continue
+            val ch = chroma(p)
+            if (ch < 0.16f) continue
+            androidx.core.graphics.ColorUtils.colorToHSL(p or 0xFF000000.toInt(), hsl)
+            val bin = ((hsl[0] / 15f).toInt() % 24 + 24) % 24
+            val w = a * ch
+            bins[bin] += w
+            rSum[bin] += Color.red(p) * w
+            gSum[bin] += Color.green(p) * w
+            bSum[bin] += Color.blue(p) * w
+            total += w
+        }
+        if (total < 4f) return null
+        val best = bins.indices.maxByOrNull { bins[it] } ?: return null
+        val w = bins[best]
+        if (w <= 0f) return null
+        return Color.rgb((rSum[best] / w).roundToInt().coerceIn(0, 255),
+            (gSum[best] / w).roundToInt().coerceIn(0, 255),
+            (bSum[best] / w).roundToInt().coerceIn(0, 255))
     }
 
     /**

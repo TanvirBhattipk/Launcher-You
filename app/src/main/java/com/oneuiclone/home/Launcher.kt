@@ -223,8 +223,6 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         private const val UNLOCK_ICON_MS = 580L
         /** Bloom Rise unlock settle (0.335–0.337): same timing as Ripple, with radial-upward spring fan + calm top-widget descent. */
         private const val UNLOCK_BLOOM_ZOOM = 1.09f
-        /** A keyguard gone this long before Home shows was an unlock into something else (an app), not to Home. */
-        private const val UNLOCK_PRESENT_GRACE_MS = 2000L
         private const val LIFT_FLICK = 0.0012f
         private const val LIFT_BACK_FLICK = 0.0015f
         private const val LIFT_STIFFNESS = 420f
@@ -293,8 +291,9 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         activity, overlay, { dp }, background,
         { if (state.state == StateController.State.APPS) appsLayer else homeLayer },
         { v, app -> launch(v, app) },
-        { folder, title -> folder.title = title; model?.save(); bindWorkspace() },
+        { folder, title -> folder.title = title.trim(); model?.save(); bindWorkspace() },
         { v, item, app ->
+            v.item = item
             attachItem(v, item, app, false) { folderSiblings(v) }
             applyBadge(v, listOf(app.key.component.packageName to app.user))   // folder contents are built on open
         },
@@ -324,6 +323,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
 
     /** Folder "+" (folder_add_apps): multi-select app picker. */
     private fun addAppsToFolder(folder: HomeItem.Folder) {
+        if (prefs.lockLayout) return
         val m = model ?: return
         val r = repo ?: return
         val inFolder = m.appsInFolder(folder.id).map { it.key }.toSet()
@@ -340,7 +340,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                         m.items += HomeItem.App(m.newId(), a.key, Container.FOLDER, 0, 0, 0, folder.id, m.appsInFolder(folder.id).size)
                     }
                 }
-                m.appsInFolder(folder.id).forEachIndexed { i, a -> a.rank = i }
+                m.dissolveFolderIfNeeded(folder.id)
                 m.save(); bindWorkspace()
             }
             .setNegativeButton("Cancel", null)
@@ -395,10 +395,22 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
     private fun undoRemove(item: HomeItem, inside: List<HomeItem.App>) {
         val m = model ?: return
         if (m.items.any { it.id == item.id }) return
-        val dockTaken = item.container == Container.HOTSEAT && m.items.any { it !== item && it.container == Container.HOTSEAT && it.x == item.x }
-        val cellTaken = item.container == Container.WORKSPACE && m.isOccupied(item.screen, item.x, item.y, item.spanX, item.spanY)
-        if (dockTaken || cellTaken) {
+        if (item.container == Container.HOTSEAT) {
+            val dock = m.items.filter { it.container == Container.HOTSEAT }.sortedBy { it.x }.toMutableList()
+            if (dock.size < 7) {
+                dock.add(item.x.coerceIn(0, dock.size), item)
+                dock.forEachIndexed { i, it -> it.x = i; it.y = 0 }
+                m.items += item
+                m.items += inside.filter { a -> m.items.none { it.id == a.id } }
+                m.save(); bindWorkspace()
+                AnimLog.log("undo: put back ${item.id} in dock")
+                return
+            }
             item.container = Container.WORKSPACE
+        }
+        val cellTaken = item.container == Container.WORKSPACE &&
+            (item.screen !in 0 until m.pageCount || m.isOccupied(item.screen, item.x, item.y, item.spanX, item.spanY))
+        if (cellTaken) {
             val spot = (0 until m.pageCount).firstNotNullOfOrNull { p -> m.findSpace(p, item.spanX, item.spanY, dp.homeCols, dp.homeRows)?.let { p to it } }
             if (spot != null) { item.screen = spot.first; item.x = spot.second.first; item.y = spot.second.second }
             else { m.pageCount++; item.screen = m.pageCount - 1; item.x = 0; item.y = 0 }
@@ -474,8 +486,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         val onPage = m.items.filter { it.container == Container.WORKSPACE && it.screen == page }
         val remove = {
             for (it in onPage) {
-                m.items.remove(it)
-                if (it is HomeItem.Folder) m.items.removeAll { a -> a is HomeItem.App && a.folderId == it.id }
+                if (it is HomeItem.Folder) m.removeFolder(it.id) else m.items.remove(it)
                 if (it is HomeItem.Widget) widgets.delete(it.appWidgetId)
             }
             m.items.filter { it.container == Container.WORKSPACE && it.screen > page }.forEach { it.screen-- }
@@ -520,32 +531,21 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
     private val bubblesListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> if (bound) bindWorkspace() }
 
     // ---- unlock settle (0.262), declared before init, which registers the receiver ----
-    /**
-     * Set when the screen goes off or a screen saver starts (or Home is made while off or locked); the next time Home
-     * is in front after that, it settles in (once).
-     */
-    private var unlockArmed = false
+    private val unlockGate = UnlockSettleGate()
     /** Views currently animating in an unlock settle, tracked so an immediate tap or stop snaps them cleanly to rest. */
     private var unlockSettlingViews: List<View> = emptyList()
     private val unlockSettleDone = Runnable { unlockSettlingViews = emptyList() }
-    /**
-     * A screen saver (dream) is up. It starts with the screen still on (a timeout while charging: in the car, on a
-     * dock), so there's no SCREEN_OFF, and Home stops looking as if an app covered it. DREAMING_STARTED comes first.
-     */
-    private var dreaming = false
-    /** When the keyguard last went (USER_PRESENT, uptime); 0 since the screen went off. */
-    private var presentAt = 0L
     private val unlockReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context, i: Intent) {
+            val now = android.os.SystemClock.uptimeMillis()
             when (i.action) {
-                Intent.ACTION_SCREEN_OFF -> { unlockArmed = true; presentAt = 0L }
-                Intent.ACTION_DREAMING_STARTED -> { dreaming = true; unlockArmed = true; presentAt = 0L }
-                Intent.ACTION_DREAMING_STOPPED -> dreaming = false
+                Intent.ACTION_SCREEN_OFF -> unlockGate.onScreenOff(awake = awake())
+                Intent.ACTION_DREAMING_STARTED -> unlockGate.onDreamingStarted(now)
+                Intent.ACTION_DREAMING_STOPPED -> unlockGate.onDreamingStopped()
                 // the keyguard has gone: ~1 s after Home came up for it, or before Home shows (a trusted device, an
                 // instant dismiss), or for an app
                 Intent.ACTION_USER_PRESENT -> {
-                    presentAt = android.os.SystemClock.uptimeMillis()
-                    if (homeResumed) settleOnUnlock("user present")
+                    if (unlockGate.onUserPresent(now, homeResumed)) settleOnUnlock("user present")
                 }
             }
         }
@@ -561,7 +561,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
             addAction(Intent.ACTION_DREAMING_STARTED); addAction(Intent.ACTION_DREAMING_STOPPED)
         }, android.content.Context.RECEIVER_EXPORTED)
         // made while the screen is off or locked (recreated overnight): the unlock still settles in
-        if (!awake()) unlockArmed = true
+        unlockGate.onInit(awake = awake())
         com.oneuiclone.home.widgets.BubblesWidget.prefs(activity).registerOnSharedPreferenceChangeListener(bubblesListener)
         root.clipChildren = false
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -1014,7 +1014,14 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         val targetPage = keep.coerceAtMost(pages - 1)
         workspace.setCurrentPageImmediately(targetPage)
         indicator.setPage(targetPage, false)
-        folders.rebound { findView(it) as? com.oneuiclone.home.ui.FolderIconView }
+        folders.sync(
+            findIcon = { findView(it) as? FolderIconView },
+            findFolder = { id -> m.items.firstOrNull { it is HomeItem.Folder && it.id == id } as? HomeItem.Folder },
+            loadApps = { f ->
+                val its = m.appsInFolder(f.id).filter { r.get(it.key) != null }
+                its.mapNotNull { r.get(it.key) } to its
+            },
+        )
         updateBadges()                                   // new views: an edit mustn't drop badges until the next resume
     }
 
@@ -1097,7 +1104,9 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         // the apps' own icons unless Icons › Apply to Apps screen and search is on, so they're quick to tell apart
         val themed = appsScreenThemed
         val icons = bw.apps(activity, item.appWidgetId).mapNotNull { repo?.get(it)?.let { a -> if (themed) a.icon else a.drawerIcon } }.take(bw.MAX)
-        val minimal = themed && prefs.themedIcons && (prefs.minimalIcons || prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_MINIMAL_COLOUR)
+        val minimal = themed && prefs.themedIcons && (prefs.minimalIcons ||
+            prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_MINIMAL_COLOUR ||
+            prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_QUIET_CURRENT)
         val stencil = themed && prefs.themedIcons && prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_STENCIL
         val layers = bubbleLayers[item.appWidgetId]?.takeIf { old -> old.size == icons.size &&
             old.indices.all { old[it].icon === icons[it] && old[it].cut == minimal && (old[it].hole != null) == stencil } }
@@ -1493,15 +1502,17 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                 label = item.title
                 // Full-size regular Home icons inside the Liquid Crystal Pane (with their own glass plates)
                 apps = content.map { it.icon to it }
-                if (prefs.iconGlass) plateGlass = widgetGlass
+                if (prefs.iconGlass || content.any { it.needsPlateGlass }) plateGlass = widgetGlass
                 if (item.color != 0) bgColor = item.color
                 applyFolderStyle(this, item)
                 setOnClickListener {
                     val i = hitApp(lastTouchX, lastTouchY)
-                    if (i >= 0) launch(this, content[i], slotFor(i))
+                    val tapped = if (i >= 0) apps.getOrNull(i)?.second as? AppInfo else null
+                    if (tapped != null) launch(this, tapped, slotFor(i))
                     else {
+                        val its = model!!.appsInFolder(item.id).filter { r.get(it.key) != null }
                         ripple.settle(snap = this)            // a tap opens the folder: no press bounce behind it
-                        folders.open(this, item, content, model!!.appsInFolder(item.id).filter { r.get(it.key) != null })
+                        folders.open(this, item, its.mapNotNull { r.get(it.key) }, its)
                     }
                 }
                 attachItem(this, item, null, false) { homeSiblings() }
@@ -1617,7 +1628,10 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                         return@setOnTouchListener true
                     }
                     val wasDragging = drag.isDragging
-                    if (wasDragging) { drag.drop(); folders.finishDetached() }
+                    if (wasDragging) {
+                        if (ev.actionMasked == MotionEvent.ACTION_CANCEL) drag.cancel() else drag.drop()
+                        folders.finishDetached()
+                    }
                     // Apps list: the touch turned into a scroll (or a pull back to Home), so the press bounce
                     // stops and the icons ease back instead of bouncing while the list moves
                     if (fromApps && !wasDragging && ev.actionMasked == MotionEvent.ACTION_CANCEL) ripple.settle()
@@ -1648,24 +1662,29 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         } else if (item != null && !prefs.lockLayout) {
             opts += com.oneuiclone.home.ui.QuickOption("Remove", com.oneuiclone.home.ui.QuickOption.REMOVE) {
                 val inside = if (item is HomeItem.Folder) m.appsInFolder(item.id) else emptyList()
-                m.items.remove(item)
-                if (item is HomeItem.Folder) m.items.removeAll { it is HomeItem.App && it.folderId == item.id }
+                val fromFolder = (item as? HomeItem.App)?.takeIf { it.container == Container.FOLDER }?.folderId ?: -1L
+                if (item is HomeItem.Folder) m.removeFolder(item.id) else m.items.remove(item)
+                if (fromFolder >= 0) m.dissolveFolderIfNeeded(fromFolder)
                 m.save(); bindWorkspace()
                 // from inside an open folder it may dissolve the folder: no undo for that one
-                if (item.container != Container.FOLDER) offerUndo(item, inside)
+                if (fromFolder < 0) offerUndo(item, inside)
             }
         }
         if (item is HomeItem.Folder && !fromApps) {
-            opts += com.oneuiclone.home.ui.QuickOption(if (item.large) "Shrink" else "Enlarge", com.oneuiclone.home.ui.QuickOption.EDIT) {
-                toggleLargeFolder(item)
+            if (!prefs.lockLayout) {
+                opts += com.oneuiclone.home.ui.QuickOption(if (item.large) "Shrink" else "Enlarge", com.oneuiclone.home.ui.QuickOption.EDIT) {
+                    toggleLargeFolder(item)
+                }
             }
             opts += com.oneuiclone.home.ui.QuickOption("Rename", com.oneuiclone.home.ui.QuickOption.RENAME) { renameFolder(item) }
-            opts += com.oneuiclone.home.ui.QuickOption("Add", com.oneuiclone.home.ui.QuickOption.ADD) { addAppsToFolder(item) }
+            if (!prefs.lockLayout) {
+                opts += com.oneuiclone.home.ui.QuickOption("Add", com.oneuiclone.home.ui.QuickOption.ADD) { addAppsToFolder(item) }
+            }
             opts += com.oneuiclone.home.ui.QuickOption("Color", com.oneuiclone.home.ui.QuickOption.SELECT) { pickFolderColor(item) }
             opts += com.oneuiclone.home.ui.QuickOption("Style", com.oneuiclone.home.ui.QuickOption.STYLE) {
                 showStyleSheet("Folder style", v, com.oneuiclone.home.widgets.WidgetStyles.folderTransparency(activity, item.id),
                     { t -> com.oneuiclone.home.widgets.WidgetStyles.setFolder(activity, item.id, t) },
-                    { (v as? FolderIconView)?.let { applyFolderStyle(it, item) } })
+                    { ((findView(item) as? FolderIconView) ?: (v as? FolderIconView))?.let { applyFolderStyle(it, item) } })
             }
         }
         if (app != null && (app.activityInfo.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0) {
@@ -1696,6 +1715,8 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         if (rect.isEmpty) return
         val r = Rect(rect)
         if (!r.intersect(0, 0, root.width, root.height) || r.isEmpty) return
+        val rootW = root.width
+        val rootH = root.height
         val w = maxOf(1, (r.width() * scale).toInt())
         val h = maxOf(1, (r.height() * scale).toInt())
         val shot = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
@@ -1707,9 +1728,9 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                 c.save()
                 c.scale(w / r.width().toFloat(), h / r.height().toFloat())
                 c.translate(-r.left.toFloat(), -r.top.toFloat())
-                if (!wallpaper.drawSnapshot(c)) c.drawColor(0xFF2A2A30.toInt())
+                if (!wallpaper.drawSnapshot(c, rootW, rootH)) c.drawColor(0xFF2A2A30.toInt())
                 c.restore()
-                c.drawBitmap(shot, 0f, 0f, null)
+                c.drawBitmap(shot, null, Rect(0, 0, w, h), null)
                 shot.recycle()
                 // [holes] (window coords) show the wallpaper alone: what's there is about to leave (the Bubble /
                 // Split widget's icon turns into the panel's bar), so the picture mustn't keep a copy of it
@@ -1718,7 +1739,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                     c.scale(w / r.width().toFloat(), h / r.height().toFloat())
                     c.translate(-r.left.toFloat(), -r.top.toFloat())
                     c.clipRect(hole)
-                    if (!wallpaper.drawSnapshot(c)) c.drawColor(0xFF2A2A30.toInt())
+                    if (!wallpaper.drawSnapshot(c, rootW, rootH)) c.drawColor(0xFF2A2A30.toInt())
                     c.restore()
                 }
                 root.post { done(out) }
@@ -2067,7 +2088,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         canvas.translate(v.left.toFloat(), v.top.toFloat())
         canvas.concat(v.matrix)
         picturePaint.alpha = (v.alpha * 255).toInt().coerceIn(0, 255)
-        canvas.drawBitmap(pic, 0f, 0f, picturePaint)
+        canvas.drawBitmap(pic, null, Rect(0, 0, pic.width, pic.height), picturePaint)
         canvas.restore()
     }
 
@@ -2531,8 +2552,10 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         v.iconBoundsOnScreen(icon)
         // a see-through (glass) icon: the card comes in half see-through too, so it grows out of the glass
         val glass = v.plateGlass != null && v.icon === app.icon && app.icon !== app.drawerIcon
-        // a Minimal icon has no plate: the card starts invisible behind the glyph and fills in as it grows
-        val minimal = prefs.themedIcons && (prefs.minimalIcons || prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_MINIMAL_COLOUR) &&
+        // a Minimal or plate-less icon has no plate: the card starts invisible behind the silhouette and fills in as it grows
+        val minimal = prefs.themedIcons && (prefs.minimalIcons ||
+            prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_MINIMAL_COLOUR ||
+            prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_QUIET_CURRENT) &&
             v.icon === app.icon && app.icon !== app.drawerIcon
         // a dark icon: the card starts as its dark plate
         val dark = prefs.darkIcons && v.icon === app.icon && app.icon !== app.drawerIcon
@@ -3316,6 +3339,8 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
 
     fun onStop() {
         cancelUnlockSettle()
+        drag.cancel()
+        folders.cancelDetachedDrag()
         homeMenu?.let { (it.parent as? ViewGroup)?.removeView(it); homeMenu = null }
         undoPill?.hide(now = true)
         endLightFrame("stopped")
@@ -3332,7 +3357,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         if (pendingLaunch != null) AnimLog.log("stopped with a held launch: dropped")
         pendingLaunch = null
         root.removeCallbacks(launchFallback)
-        if (launchSentAt > 0L && launchTimingKey != null && !activity.isChangingConfigurations && awake() && !dreaming) {
+        if (launchSentAt > 0L && launchTimingKey != null && !activity.isChangingConfigurations && awake() && !unlockGate.dreaming) {
             val coverMs = android.os.SystemClock.uptimeMillis() - launchSentAt
             val key = launchTimingKey!!
             openTiming.record(key, coverMs)
@@ -3341,13 +3366,14 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         homeHidden()
         // Left for an app Home didn't open (Recents, a quick switch, a notification): the way back zooms in all the same.
         // Not for the screen going off or a screen saver, so unlocking doesn't play a close.
-        if (RECENTS_CLOSE_ZOOM && !pendingReturnAnim && !edit.isActive && search?.isOpen != true && awake() && !dreaming &&
+        if (RECENTS_CLOSE_ZOOM && !pendingReturnAnim && !edit.isActive && search?.isOpen != true && awake() && !unlockGate.dreaming &&
             !activity.isChangingConfigurations) {   // recreated (new wallpaper colours): Home stays on screen
             pendingReturnAnim = true
             lastLaunchedApp = null
             lastWidgetLaunch = null
             AnimLog.log("stopped without a launch: return animation armed")
         }
+        unlockGate.onStop(pendingReturnAnim, awake(), activity.isChangingConfigurations)
         if (pendingReturnAnim) {
             contentAnim?.cancel()
             // A folder or search screen the app was opened from closes out of sight, so the way back lands cleanly on Home.
@@ -3451,6 +3477,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         // back from split screen: its pair is ready for the Split panel; the close handshake's package list is warmed too
         Thread { usage.prewarm(); quickOpenRecents.scan(usage) }.start()
         if (::dp.isInitialized && prefsSnapshot.isNotEmpty() && snapshot() != prefsSnapshot) {
+            folders.closeNow()
             edit.reset()
             setupProfile(root.width, root.height)
         } else {
@@ -3461,8 +3488,9 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         // Home is showing with no close to play (a new instance after a recreate, or a return already under way):
         // Launchii's live wallpaper follows Home's zoom rather than a parked one.
         if (!pendingReturnAnim && com.oneuiclone.home.ui.LiveWallpaper.drives) com.oneuiclone.home.ui.LiveWallpaper.setZoom(wallpaperZoom)
+        val returningFromApp = unlockGate.onResume(pendingReturnAnim, now)
         if (!trampolineResume) playReturnAnimation()
-        settleOnUnlock("resume")
+        if (!returningFromApp) settleOnUnlock("resume")
     }
 
     // ---- unlock settle (0.262, design opinion 10) ----
@@ -3496,12 +3524,9 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
 
     private fun settleOnUnlock(why: String) {
         // (a resume while [dreaming] is the screen saver ending: DREAMING_STOPPED comes ~0.7 s later)
-        if (!unlockArmed || !activity.getSystemService(android.os.PowerManager::class.java).isInteractive) return
+        val interactive = activity.getSystemService(android.os.PowerManager::class.java).isInteractive
         val locked = activity.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
-        if (locked && !homeTopResumed) return   // under the keyguard, not yet in front: the unlock will come
-        unlockArmed = false
-        // the keyguard went a while before Home showed: unlocked into an app (or a notification) and came back later
-        if (!locked && presentAt != 0L && android.os.SystemClock.uptimeMillis() - presentAt > UNLOCK_PRESENT_GRACE_MS) return
+        if (!unlockGate.consumeForSettle(interactive, locked, homeTopResumed, pendingReturnAnim, android.os.SystemClock.uptimeMillis())) return
         val style = prefs.unlockSettleStyle
         if (style == com.oneuiclone.home.settings.Prefs.SETTLE_OFF) return
         if (!::dp.isInitialized || pendingReturnAnim || edit.isActive || search != null || folders.isOpen || drag.isDragging ||
@@ -3627,6 +3652,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
     private fun playReturnAnimation(landing: CloseTarget? = lastLaunchedApp?.let { closeTargetFor(it.key.component, it.user) }
         ?: lastWidgetLaunch?.let { widgetTarget(it) }, shown: Boolean = false) {
         if (!pendingReturnAnim) return
+        unlockGate.onReturnAnimation(android.os.SystemClock.uptimeMillis())
         // (not a Home-button close: Shell's default slide shows Home from its first frame, contract or not)
         if (homeCovered && !contractSeen && !buttonClose) {
             // No gesture contract on this phone (Redmi A5, Android Go): its close shows only the wallpaper and puts
@@ -3732,6 +3758,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
             edit.exitNow()
         }
         val contract = GestureNavContract.fromIntent(intent)
+        unlockGate.onNewIntent(alreadyOnHome, contract != null, awake(), android.os.SystemClock.uptimeMillis())
         if (contract != null) {
             android.util.Log.i("OneUiHome", "gesture contract for " + contract.componentName)
             if (!contractSeen) {
@@ -4282,7 +4309,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         for (k in keys) {
             val user = um.getUserForSerialNumber(k.userSerial) ?: continue
             val info = try { la.resolveActivity(Intent(Intent.ACTION_MAIN).setComponent(k.component), user) } catch (_: Exception) { null } ?: continue
-            val raw = info.getIcon(dpi)
+            val raw = com.oneuiclone.home.icons.DynamicCalendarIcon.loadOrDefault(activity, info, dpi)
             out[k] = if (user == Process.myUserHandle()) raw else activity.packageManager.getUserBadgedIcon(raw, user)
         }
         return out

@@ -420,7 +420,7 @@ class QuickOpenActivity : Activity() {
 
         private fun draw(app: AppInfo): Bitmap {
             val f = factories.get()!!
-            val d = app.activityInfo.getIcon(context.resources.displayMetrics.densityDpi)
+            val d = com.oneuiclone.home.icons.DynamicCalendarIcon.loadOrDefault(context, app.activityInfo, context.resources.displayMetrics.densityDpi)
             // the apps' own icons unless Icons › Apply to Apps screen and search is on, so they're quick to tell apart
             val plain = { f.homeIcon(d, size, night, false, false, 1f, pkg = app.key.component.packageName).first }
             if (!((prefs.themedIcons || prefs.darkIcons || prefs.iconPack.isNotEmpty()) && prefs.themeAppsScreen)) return plain()
@@ -447,7 +447,7 @@ class QuickOpenActivity : Activity() {
                 val prefs = Prefs(context)
                 val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
                 return listOf(night, prefs.themedIcons, prefs.themeAllApps, prefs.iconPlateAlpha, prefs.darkIcons,
-                    prefs.themeAppsScreen, prefs.minimalIcons, prefs.iconLook, prefs.iconMode, prefs.iconShape, prefs.comicBorder, prefs.iconShine, prefs.themeColor, prefs.themeGlyphDark, prefs.iconPack, prefs.iconPackMaskUnthemed, prefs.activePackFallbackStyle, context.resources.displayMetrics.density)
+                    prefs.themeAppsScreen, prefs.minimalIcons, prefs.iconLook, prefs.iconMode, prefs.iconShape, prefs.comicBorder, prefs.iconShine, prefs.themeColor, prefs.themeGlyphDark, prefs.iconPack, prefs.iconPackMaskUnthemed, prefs.activePackFallbackStyle, context.resources.displayMetrics.density, com.oneuiclone.home.icons.DynamicCalendarIcon.dateStamp())
             }
 
             /** Lists the apps and scores them (reusing [old]'s icons), draws the most used, and keeps the result. */

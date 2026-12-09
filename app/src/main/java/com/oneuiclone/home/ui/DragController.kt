@@ -406,8 +406,8 @@ class DragController(
         val a = app ?: source?.appInfo ?: return
         // from the Apps screen: the Home item it'll become (added to the model when it's placed)
         val dragged = item as? HomeItem.App ?: if (item == null) HomeItem.App(m.newId(), a.key, Container.WORKSPACE, 0, 0, 0) else return
-        bgAnim?.cancel()                                               // (the folder's open takes the background over)
         val fd = openFolderForDrop(v, folder, a, dragged) ?: return
+        bgAnim?.cancel()                                               // (the folder's open takes the background over)
         item = dragged
         folderDrag = fd
         hideGuides()
@@ -564,8 +564,8 @@ class DragController(
         val dx = abs(hitRect.exactCenterX() - x)
         val dy = if (dockBand) 0f else abs(hitRect.exactCenterY() - y)
         if (target is HomeItem.Folder) {
-            val reach = hitRect.width() / 2f + dpProvider().iconSizePx * 0.1f
-            return dx < reach && dy < reach
+            val pad = dpProvider().iconSizePx * 0.1f
+            return dx < hitRect.width() / 2f + pad && dy < hitRect.height() / 2f + pad
         }
         return hypot(dx, dy) < dpProvider().iconSizePx * 0.55f
     }
@@ -575,12 +575,12 @@ class DragController(
         val m = model() ?: return null
         val x = touchX; val y = touchY
         if (y >= dp.hotseatRect.top - dp.dp(8f)) {
-            val count = m.items.count { it.container == Container.HOTSEAT && it !== item }
-            if (count >= 7) return null
-            val rel = ((x - dp.hotseatRect.left) / dp.hotseatRect.width()).coerceIn(0f, 0.999f)
-            val idx = (rel * (count + 1)).toInt()
             val over = if (draggingApp()) m.items.firstOrNull { it.container == Container.HOTSEAT && it !== item &&
                 (it is HomeItem.App || it is HomeItem.Folder) && mergesWith(it, x, y, dockBand = true) } else null
+            val count = m.items.count { it.container == Container.HOTSEAT && it !== item }
+            if (over == null && count >= 7) return null
+            val rel = ((x - dp.hotseatRect.left) / dp.hotseatRect.width()).coerceIn(0f, 0.999f)
+            val idx = (rel * (count + 1)).toInt()
             return Target(Container.HOTSEAT, 0, idx, 0, over)
         }
         val ws = workspace()
@@ -641,9 +641,8 @@ class DragController(
         val fromFolder = (item as? HomeItem.App)?.takeIf { it.container == Container.FOLDER }?.folderId ?: -1L
         if (removing) {
             endReorder(revert = true)
-            m.items.remove(item)
-            if (item is HomeItem.Folder) m.items.removeAll { it is HomeItem.App && it.folderId == item!!.id }
-            if (fromFolder >= 0) dissolveIfNeeded(m, fromFolder)
+            if (item is HomeItem.Folder) m.removeFolder(item!!.id) else m.items.remove(item)
+            if (fromFolder >= 0) m.dissolveFolderIfNeeded(fromFolder)
             m.save()
             if (fromFolder < 0) onRemoved?.invoke(item!!)
             absorb(dv)
@@ -658,7 +657,7 @@ class DragController(
         val placed: HomeItem? = if (t == null) item else place(m, t)
         val dropped = lastPlaced
         lastPlaced = null
-        if (fromFolder >= 0) dissolveIfNeeded(m, fromFolder)
+        if (fromFolder >= 0) m.dissolveFolderIfNeeded(fromFolder)
         m.save()
         rebind()
         if (t?.mergeWith != null && placed is HomeItem.Folder) {
@@ -733,7 +732,7 @@ class DragController(
         apps.add(rank.coerceIn(0, apps.size), dragged)
         dragged.container = Container.FOLDER; dragged.folderId = folder.id
         apps.forEachIndexed { i, a -> a.rank = i }
-        if (fromFolder >= 0 && fromFolder != folder.id) dissolveIfNeeded(m, fromFolder)
+        if (fromFolder >= 0 && fromFolder != folder.id) m.dissolveFolderIfNeeded(fromFolder)
         m.save()
         rebind()
     }
@@ -819,17 +818,6 @@ class DragController(
         }
     }
 
-    /** One UI: a folder left with a single app is replaced by that app; an empty folder disappears. */
-    private fun dissolveIfNeeded(m: WorkspaceModel, folderId: Long) {
-        val folder = m.items.firstOrNull { it is HomeItem.Folder && it.id == folderId } as? HomeItem.Folder ?: return
-        val rest = m.appsInFolder(folderId)
-        if (rest.size > 1) { rest.forEachIndexed { i, a -> a.rank = i }; return }
-        m.items.remove(folder)
-        rest.firstOrNull()?.let { a ->
-            a.container = folder.container; a.screen = folder.screen; a.x = folder.x; a.y = folder.y; a.folderId = -1
-        }
-    }
-
     /** What the last [place] put down (an app from the Apps screen is a new item). */
     private var lastPlaced: HomeItem? = null
 
@@ -857,12 +845,14 @@ class DragController(
             val dock = m.items.filter { it.container == Container.HOTSEAT && it !== dragged }.sortedBy { it.x }.toMutableList()
             dock.add(t.x.coerceIn(0, dock.size), dragged)
             dragged.container = Container.HOTSEAT
+            if (dragged is HomeItem.App) { dragged.folderId = -1; dragged.rank = 0 }
+            if (dragged is HomeItem.Folder && dragged.large) dragged.large = false
             dock.forEachIndexed { i, it -> it.x = i; it.y = 0 }
             return dragged
         }
         dragged.container = Container.WORKSPACE
         dragged.screen = t.screen; dragged.x = t.x; dragged.y = t.y
-        if (dragged is HomeItem.App) dragged.folderId = -1
+        if (dragged is HomeItem.App) { dragged.folderId = -1; dragged.rank = 0 }
         for ((it, p) in t.pushes) { it.x = p.first; it.y = p.second }
         return dragged
     }

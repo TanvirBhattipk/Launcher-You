@@ -17,8 +17,8 @@ android {
         applicationId = "app.launchii"
         minSdk = 33
         targetSdk = 36
-        versionCode = 340
-        versionName = "0.340"
+        versionCode = 345
+        versionName = "0.345"
     }
 
     signingConfigs {

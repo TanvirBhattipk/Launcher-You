@@ -194,7 +194,7 @@ object AppBubbles {
         val size = (108 * context.resources.displayMetrics.density).toInt()
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val d = app.activityInfo.getIcon(context.resources.displayMetrics.densityDpi)
+        val d = com.oneuiclone.home.icons.DynamicCalendarIcon.loadOrDefault(context, app.activityInfo, context.resources.displayMetrics.densityDpi)
         if (d is AdaptiveIconDrawable) {
             d.background?.apply { setBounds(0, 0, size, size); draw(c) }
             d.foreground?.apply { setBounds(0, 0, size, size); draw(c) }

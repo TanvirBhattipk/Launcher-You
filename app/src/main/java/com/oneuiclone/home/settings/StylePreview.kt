@@ -165,7 +165,7 @@ class StylePreview(private val activity: Activity) {
         for (k in keys.distinct()) {
             val user = users.getUserForSerialNumber(k.userSerial) ?: continue
             val info = try { launcherApps.resolveActivity(Intent(Intent.ACTION_MAIN).setComponent(k.component), user) } catch (_: Exception) { null } ?: continue
-            val raw = info.getIcon(dpi)
+            val raw = com.oneuiclone.home.icons.DynamicCalendarIcon.loadOrDefault(activity, info, dpi)
             val d = if (user == android.os.Process.myUserHandle()) raw else activity.packageManager.getUserBadgedIcon(raw, user)
             drawables[k] = info.label.toString() to d
         }
@@ -636,7 +636,8 @@ class StylePreview(private val activity: Activity) {
         val c = Canvas(out)
         val k = outWidth / width.toFloat()
         c.scale(k, k)
-        c.drawBitmap(l.lock ?: gradient(l.lockColors), 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        val lockBmp = l.lock ?: gradient(l.lockColors)
+        c.drawBitmap(lockBmp, null, android.graphics.Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
         val d = activity.resources.displayMetrics.density
         val bright = l.lockColors != null && (l.lockColors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
         val ink = if (bright) 0xFF1B1B1F.toInt() else 0xFFFFFFFF.toInt()

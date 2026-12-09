@@ -138,11 +138,13 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
     protected val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     protected val shape = Path()
     private var shapeSize = -1
+    private var shapeContainer = ""
     private val dst = RectF()
 
     protected fun ensureShape() {
-        if (shapeSize == iconSize) return
+        if (shapeSize == iconSize && shapeContainer == IconShape.container) return
         shapeSize = iconSize
+        shapeContainer = IconShape.container
         val inset = iconSize * 3f / 180f
         val inner = iconSize - inset * 2
         shape.reset()

@@ -73,6 +73,12 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
     fun appsInFolder(folderId: Long): List<HomeItem.App> =
         items.filterIsInstance<HomeItem.App>().filter { it.container == Container.FOLDER && it.folderId == folderId }.sortedBy { it.rank }
 
+    /** One UI: a folder left with a single app is replaced by that app; an empty folder disappears. Returns true if dissolved. */
+    fun dissolveFolderIfNeeded(folderId: Long): Boolean = dissolveFolderIfNeeded(items, folderId)
+
+    /** Removes a folder and only the apps still inside it (never apps already moved out to Home or the dock). */
+    fun removeFolder(folderId: Long) = removeFolder(items, folderId)
+
     /** Apps you can see or reach from Home page 1: its icons, the dock, and the folders on either. */
     fun firstPageApps(): Set<AppKey> {
         fun onFirst(it: HomeItem) = it.container == Container.HOTSEAT || (it.container == Container.WORKSPACE && it.screen == 0)
@@ -142,8 +148,9 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
             val c = Container.valueOf(o.getString("c"))
             when (o.getString("t")) {
                 "app" -> AppKey.parse(o.getString("k"))?.let {
-                    list += HomeItem.App(o.getLong("id"), it, c, o.getInt("s"), o.getInt("x"), o.getInt("y"),
-                        o.optLong("f", -1), o.optInt("r", 0))
+                    val fId = if (c == Container.FOLDER) o.optLong("f", -1) else -1L
+                    val r = if (c == Container.FOLDER) o.optInt("r", 0) else 0
+                    list += HomeItem.App(o.getLong("id"), it, c, o.getInt("s"), o.getInt("x"), o.getInt("y"), fId, r)
                 }
                 "widget" -> android.content.ComponentName.unflattenFromString(o.getString("p"))?.let {
                     list += HomeItem.Widget(o.getLong("id"), o.getInt("wid"), it, c, o.getInt("s"), o.getInt("x"), o.getInt("y"),
@@ -266,6 +273,36 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
         fun flush() {
             try { writer.submit {}.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
         }
+
+        /** One UI: a folder left with a single app is replaced by that app; an empty folder disappears. Returns true if dissolved. */
+        fun dissolveFolderIfNeeded(items: MutableList<HomeItem>, folderId: Long): Boolean {
+            val folder = items.firstOrNull { it is HomeItem.Folder && it.id == folderId } as? HomeItem.Folder ?: return false
+            val rest = items.filterIsInstance<HomeItem.App>()
+                .filter { it.container == Container.FOLDER && it.folderId == folderId }
+                .sortedBy { it.rank }
+            if (rest.size > 1) {
+                rest.forEachIndexed { i, a -> a.rank = i }
+                return false
+            }
+            items.remove(folder)
+            rest.firstOrNull()?.let { a ->
+                a.container = folder.container
+                a.screen = folder.screen
+                a.x = folder.x
+                a.y = folder.y
+                a.folderId = -1
+                a.rank = 0
+            }
+            return true
+        }
+
+        /** Removes a folder and only the apps still inside it. */
+        fun removeFolder(items: MutableList<HomeItem>, folderId: Long) {
+            items.removeAll {
+                (it is HomeItem.Folder && it.id == folderId) ||
+                    (it is HomeItem.App && it.container == Container.FOLDER && it.folderId == folderId)
+            }
+        }
     }
 
     /**
@@ -291,10 +328,9 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
         android.util.Log.i("OneUiHome", "prune: ${missing.size} missing, ${dead.size} gone, moved=$moved")
         if (dead.isEmpty()) { if (moved) save(); return }
         items.removeAll(dead.toSet())
-        // dissolve folders that became too small
+        // dissolve folders that became empty or down to a single app, and compact remaining ranks
         for (f in items.filterIsInstance<HomeItem.Folder>().toList()) {
-            val content = appsInFolder(f.id)
-            if (content.isEmpty()) items.remove(f)
+            dissolveFolderIfNeeded(f.id)
         }
         save()
     }

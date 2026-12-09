@@ -1,7 +1,10 @@
 package com.oneuiclone.home.model
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
@@ -10,11 +13,11 @@ import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import com.oneuiclone.home.icons.DynamicCalendarIcon
 import com.oneuiclone.home.icons.IconFactory
 import com.oneuiclone.home.icons.IconPackManager
 import com.oneuiclone.home.settings.Prefs
 import java.text.Collator
-import java.util.Calendar
 import java.util.concurrent.Executors
 
 /** Stable key for an app entry: component + user serial. */
@@ -88,8 +91,8 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
     @Volatile var iconPackMaskUnthemed = false
     /** Optional Launchii first-party theme used to complete icons not covered by [iconPack]. */
     @Volatile var packFallback = IconFactory.PackFallback()
-    /** Calendar day when icons were last rendered (refreshes dynamic calendar icons on day rollover). */
-    @Volatile private var calendarDay = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+    /** Calendar date stamp (`year * 1000 + dayOfYear`) when icons were last rendered (refreshes dynamic calendar icons on day rollover). */
+    @Volatile private var calendarDate = DynamicCalendarIcon.dateStamp()
     /** Set when the active icon pack itself is updated/removed so the next reload forces a full redraw. */
     @Volatile private var iconPackChanged = false
 
@@ -139,8 +142,23 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
         override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = packagesChanged(null, user, packageNames)
     }
 
+    private val dateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshIfDateChanged()
+        }
+    }
+
     init {
         launcherApps.registerCallback(callback, main)
+        context.registerReceiver(
+            dateReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_DATE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            },
+            Context.RECEIVER_EXPORTED,
+        )
     }
 
     fun addListener(l: Listener) { listeners += l; if (apps.isNotEmpty()) l.onAppsChanged(apps) }
@@ -172,11 +190,10 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
         return findByPackage(pkg, user)?.let { Moved(it.key) } ?: Away
     }
 
-    /** Re-renders icons when an icon pack is active and the calendar day changed (for dynamic calendar icons). */
+    /** Re-renders dynamic calendar icons when the local calendar date changed (midnight, manual date, or timezone change). */
     fun refreshIfDateChanged() {
-        if (iconPack.isEmpty()) return
-        val today = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
-        if (today != calendarDay) reload(force = true)
+        val today = DynamicCalendarIcon.dateStamp()
+        if (today != calendarDate) reload()
     }
 
     /**
@@ -186,7 +203,7 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
     fun reload(night: Boolean = iconFactory.isNight(), force: Boolean = false) {
         val size = iconSizePx
         worker.execute {
-            val today = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+            val today = DynamicCalendarIcon.dateStamp()
             var activePack = iconPack
             var forceAll = force || iconPackChanged
             iconPackChanged = false
@@ -197,10 +214,11 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
                 activePack = ""
                 forceAll = true
             }
-            if (activePack.isNotEmpty() && today != calendarDay) {
-                forceAll = true
-            }
-            calendarDay = today
+            val dateChanged = today != calendarDate
+            calendarDate = today
+            val activePackObj = if (dateChanged && !forceAll && activePack.isNotEmpty()) {
+                IconPackManager.load(context, activePack, IconFactory.lookNight(iconMode, night))
+            } else null
 
             val collator = Collator.getInstance()
             val result = ArrayList<AppInfo>()
@@ -214,8 +232,12 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
                     val prev = old[key]
                     val pkg = info.componentName.packageName
                     val label = info.label.toString()
+                    val calendarRefresh = dateChanged && (
+                        DynamicCalendarIcon.isCandidatePackage(pkg) ||
+                            (activePackObj != null && activePackObj.filter.calendarCandidates(pkg, info.componentName.className, 1).isNotEmpty())
+                    )
                     val kept = prev != null && prev.icon.width == size && prev.label == label && !forceAll &&
-                        (pkg to user) !in changed
+                        !calendarRefresh && (pkg to user) !in changed
                     val appLabel = if (kept) prev!!.appLabel else try {
                         info.applicationInfo.loadLabel(context.packageManager)
                             ?.toString()?.trim()?.takeIf { it.isNotEmpty() && !it.equals(label, ignoreCase = true) }
@@ -227,7 +249,7 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
                         needsGlass = prev.needsPlateGlass
                         prev.icon to prev.drawerIcon
                     } else {
-                        val raw = info.getIcon(context.resources.displayMetrics.densityDpi)
+                        val raw = DynamicCalendarIcon.loadOrDefault(context, info, context.resources.displayMetrics.densityDpi)
                         val d = if (user == Process.myUserHandle()) raw else context.packageManager.getUserBadgedIcon(raw, user)
                         val fb = packFallback
                         val rendered = iconFactory.homeIconResult(d, size, night, themedIcons, themeAllApps, plateAlpha, darkIcons, pkg, minimalIcons, iconLook, iconMode, activePack, info.componentName, user, fb, iconPackMaskUnthemed)
@@ -276,6 +298,7 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
 
     fun destroy() {
         main.removeCallbacks(reloadChanged)
+        try { context.unregisterReceiver(dateReceiver) } catch (_: Exception) {}
         launcherApps.unregisterCallback(callback)
         worker.shutdownNow()
     }

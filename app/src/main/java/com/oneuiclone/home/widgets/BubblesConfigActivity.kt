@@ -194,7 +194,7 @@ class BubblesConfigActivity : OneUiPage() {
         val size = dp(40f)
         val dpi = resources.displayMetrics.densityDpi
         worker.execute {
-            val b = try { factory.create(info.getIcon(dpi), size) } catch (_: Exception) { return@execute }
+            val b = try { factory.create(com.oneuiclone.home.icons.DynamicCalendarIcon.loadOrDefault(this, info, dpi), size) } catch (_: Exception) { return@execute }
             main.post { into.setImageBitmap(b) }
         }
     }
