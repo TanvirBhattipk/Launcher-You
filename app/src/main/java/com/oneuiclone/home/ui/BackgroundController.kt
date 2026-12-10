@@ -32,6 +32,7 @@ class BackgroundController(
         OPEN(0.6f, 0f),           // Expressive card-style open: blurs wallpaper in sync with Home (LaunchCard draws its own dim)
         WIDGETS(1f, 0.25f),
         QUICK_OPEN(1f, 0.20f),    // the Bubble & Split panel, Home faded out behind it
+        LEFT_PAGE(1f, 0.22f),     // minus-one left page (Skipii / Discover setup)
     }
 
     private val wm = activity.getSystemService(WindowManager::class.java)

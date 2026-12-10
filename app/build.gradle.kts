@@ -17,8 +17,8 @@ android {
         applicationId = "app.launchii"
         minSdk = 33
         targetSdk = 36
-        versionCode = 345
-        versionName = "0.345"
+        versionCode = 350
+        versionName = "0.350"
     }
 
     signingConfigs {
@@ -52,6 +52,8 @@ dependencies {
     implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
     // widget picker: a recycled list stays smooth with hundreds of widgets
     implementation("androidx.recyclerview:recyclerview:1.4.0")
+    // Skipii left page: pull-to-refresh gesture
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     // installs src/main/baseline-prof.txt for sideloaded APKs (no Play cloud profiles)
     implementation("androidx.profileinstaller:profileinstaller:1.4.0")
     // search matching and answers (plain Kotlin) are unit tested

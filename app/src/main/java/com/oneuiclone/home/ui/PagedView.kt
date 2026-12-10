@@ -31,7 +31,22 @@ open class PagedView(
         fun onScrollProgress(position: Float) {}
     }
 
+    /** Optional minus-one page to the left of page 0 (Google Discover or Skipii). */
+    interface LeftPageDelegate {
+        val hasLeftPage: Boolean
+        fun onLeftDragStart()
+        fun onLeftDrag(progress: Float)
+        fun onLeftDragEnd(progress: Float, velocityPxPerSec: Float)
+        fun onLeftDragCancel()
+    }
+
     var listener: Listener? = null
+    var onDragStart: (() -> Unit)? = null
+    var leftPageDelegate: LeftPageDelegate? = null
+    private var leftDragging = false
+    private var leftDragStartRawX = 0f
+    private var lastRawX = 0f
+    private var rawVelocityTracker: VelocityTracker? = null
     var currentPage = 0; private set
     val pageCount get() = childCount
 
@@ -112,10 +127,11 @@ open class PagedView(
         if (!enablePaging || childCount == 0) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = ev.x; downY = ev.y; lastX = ev.x
+                downX = ev.x; downY = ev.y; lastX = ev.x; lastRawX = ev.rawX
                 downScroll = scrollX
                 rawScroll = scrollX.toFloat()
                 obtainTracker().addMovement(ev)
+                addRawMovement(ev)
                 if (!scroller.isFinished) {
                     // catch the page mid-flight (One UI pages are always grabbable)
                     scroller.forceFinished(true)
@@ -129,6 +145,7 @@ open class PagedView(
             }
             MotionEvent.ACTION_MOVE -> {
                 obtainTracker().addMovement(ev)
+                addRawMovement(ev)
                 val dx = ev.x - downX
                 val dy = ev.y - downY
                 if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.2f) {
@@ -144,15 +161,18 @@ open class PagedView(
     private fun startDrag(ev: MotionEvent) {
         isDragging = true
         lastX = ev.x
+        lastRawX = ev.rawX
+        onDragStart?.invoke()
         parent?.requestDisallowInterceptTouchEvent(true)
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (!enablePaging) return false
         obtainTracker().addMovement(ev)
+        addRawMovement(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = ev.x; downY = ev.y; lastX = ev.x
+                downX = ev.x; downY = ev.y; lastX = ev.x; lastRawX = ev.rawX
                 downScroll = scrollX; rawScroll = scrollX.toFloat()
                 longPressed = false
                 if (onEmptyLongPress != null) postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout().toLong())
@@ -163,8 +183,14 @@ open class PagedView(
                     if (abs(ev.x - downX) > touchSlop || abs(ev.y - downY) > touchSlop) removeCallbacks(longPressRunnable)
                     if (abs(ev.x - downX) > touchSlop) startDrag(ev) else return true
                 }
-                rawScroll += lastX - ev.x
+                if (leftDragging) {
+                    // Use screen coordinates while homeLayer translates horizontally so motion stays 1:1.
+                    rawScroll = leftDragStartRawX - ev.rawX
+                } else {
+                    rawScroll += lastRawX - ev.rawX
+                }
                 lastX = ev.x
+                lastRawX = ev.rawX
                 applyRawScroll()
             }
             MotionEvent.ACTION_UP -> {
@@ -175,7 +201,13 @@ open class PagedView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPressRunnable)
-                if (isDragging) { applyOverscrollScale(0f); snapToPage(nearestPage(), pageSnapDuration) }
+                if (leftDragging) {
+                    leftDragging = false
+                    leftPageDelegate?.onLeftDragCancel()
+                } else if (isDragging) {
+                    applyOverscrollScale(0f)
+                    snapToPage(nearestPage(), pageSnapDuration)
+                }
                 isDragging = false
                 recycleTracker()
             }
@@ -187,6 +219,24 @@ open class PagedView(
 
     private fun applyRawScroll() {
         val w = width.toFloat().coerceAtLeast(1f)
+        val lp = leftPageDelegate
+        if (lp != null && lp.hasLeftPage && downScroll == 0) {
+            if (rawScroll < 0f) {
+                if (!leftDragging) {
+                    leftDragging = true
+                    leftDragStartRawX = lastRawX + rawScroll
+                    scrollTo(0, 0)
+                    applyOverscrollScale(0f)
+                    lp.onLeftDragStart()
+                }
+                lp.onLeftDrag((-rawScroll / w).coerceIn(0f, 1f))
+                return
+            } else if (leftDragging) {
+                leftDragging = false
+                lp.onLeftDrag(0f)
+                lp.onLeftDragCancel()
+            }
+        }
         overscroll = when {
             rawScroll < 0 -> rawScroll
             rawScroll > maxScroll -> rawScroll - maxScroll
@@ -221,6 +271,14 @@ open class PagedView(
         val vt = velocityTracker
         vt?.computeCurrentVelocity(1000, maxVelocity)
         val vx = vt?.xVelocity ?: 0f
+        if (leftDragging) {
+            leftDragging = false
+            rawVelocityTracker?.computeCurrentVelocity(1000, maxVelocity)
+            val rawVx = rawVelocityTracker?.xVelocity ?: vx
+            val w = width.toFloat().coerceAtLeast(1f)
+            leftPageDelegate?.onLeftDragEnd((-rawScroll / w).coerceIn(0f, 1f), rawVx)
+            return
+        }
         val w = step
         val deltaX = ev.x - downX
         val significant = abs(deltaX) > w * 0.4f
@@ -283,6 +341,17 @@ open class PagedView(
         listener?.onScrollProgress(scrollX / step.coerceAtLeast(1).toFloat())
     }
 
+    private fun addRawMovement(ev: MotionEvent) {
+        val tracker = rawVelocityTracker ?: VelocityTracker.obtain().also { rawVelocityTracker = it }
+        val screenEv = MotionEvent.obtain(ev)
+        screenEv.setLocation(ev.rawX, ev.rawY)
+        tracker.addMovement(screenEv)
+        screenEv.recycle()
+    }
+
     private fun obtainTracker(): VelocityTracker = velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
-    private fun recycleTracker() { velocityTracker?.recycle(); velocityTracker = null }
+    private fun recycleTracker() {
+        velocityTracker?.recycle(); velocityTracker = null
+        rawVelocityTracker?.recycle(); rawVelocityTracker = null
+    }
 }

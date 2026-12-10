@@ -203,11 +203,19 @@ class Prefs(context: Context) {
     val wallpaperOpen: Boolean get() = openEffect != null
     /** Vibrate with long-press intensity when tapping an app icon or widget (on by default). */
     var openAppHaptics: Boolean get() = sp.getBoolean("open_app_haptics", true); set(v) = sp.edit().putBoolean("open_app_haptics", v).apply()
+    /** Swiping right past page 0: [LEFT_OFF], [LEFT_DISCOVER] (Google Discover) or [LEFT_SKIPII] (Skipii Home feed). */
+    var leftPage: String
+        get() = sp.getString("left_page", LEFT_OFF)?.takeIf { it in LEFT_PAGES } ?: LEFT_OFF
+        set(v) = sp.edit().putString("left_page", if (v in LEFT_PAGES) v else LEFT_OFF).apply()
     /** Keep the app's logo centered on the opening splash card; off fades the logo out before the card reaches full screen. */
     var splashLogo: Boolean get() = sp.getBoolean("splash_logo", false); set(v) = sp.edit().putBoolean("splash_logo", v).apply()
 
     companion object {
         const val BADGE_ORANGE = "orange"
+        const val LEFT_OFF = "off"
+        const val LEFT_DISCOVER = "discover"
+        const val LEFT_SKIPII = "skipii"
+        val LEFT_PAGES = setOf(LEFT_OFF, LEFT_DISCOVER, LEFT_SKIPII)
         const val BADGE_MATCHED = "matched"
         const val BADGE_QUIET = "quiet"
         const val SETTLE_OFF = "off"
@@ -256,6 +264,7 @@ class Prefs(context: Context) {
 
         /** Keys applied live by the launcher (no view rebuild when only these change). */
         fun isLive(key: String) = key.startsWith("home_blur") || key == "open_animation" || key == "open_app_haptics" ||
-            key == "splash_logo" || key == "unlock_settle" || key == "unlock_settle_style" || key == KEY_PREFS_VERSION
+            key == "splash_logo" || key == "unlock_settle" || key == "unlock_settle_style" || key == "left_page" ||
+            key == KEY_PREFS_VERSION
     }
 }

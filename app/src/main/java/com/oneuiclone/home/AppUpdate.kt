@@ -406,6 +406,8 @@ class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             AppUpdate.ACTION_RESULT -> AppUpdate.onInstallResult(context, intent)
+            com.oneuiclone.home.leftpage.CompanionInstaller.ACTION_RESULT ->
+                com.oneuiclone.home.leftpage.CompanionInstaller.onInstallResult(context, intent)
             Intent.ACTION_MY_PACKAGE_REPLACED -> AppUpdate.onUpdated(context)
         }
     }

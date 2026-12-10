@@ -97,6 +97,15 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="com.sec.android.app.launcher.THEME" />
         </intent>
+        <!-- Minus-one left page providers: Google Discover companion bridge & Skipii -->
+        <package android:name="app.launchii.discover" />
+        <package android:name="app.lawnchair.lawnfeed" />
+        <package android:name="amirz.aidlbridge" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.skipii" />
+        <intent>
+            <action android:name="com.android.launcher3.WINDOW_OVERLAY" />
+        </intent>
     </queries>
 
     <application

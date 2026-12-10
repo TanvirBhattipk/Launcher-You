@@ -208,6 +208,8 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         /** Lift-Off: let go past 30% and it opens, unless heading back faster than 0.0015 progress/ms; a flick
          *  toward it faster than 0.0012/ms (~340 dp/s) opens from anywhere. The spring is critically damped. */
         private const val LIFT_COMMIT = 0.3f
+        /** Delay before starting the icon touch ripple on ACTION_DOWN so horizontal/vertical swipes cancel before icons twitch. */
+        private const val PRESS_RIPPLE_DELAY_MS = 90L
         /** How long Home may stay resumed after losing the top spot before that counts as the nav-bar swipe up. */
         private const val NAV_SWIPE_CHECK_MS = 120L
         /** Glide: the finger must rest this long after the long-press buzz before sliding onto the menu picks. */
@@ -265,8 +267,20 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
     private val widgetGlass = com.oneuiclone.home.ui.WidgetGlass().also { g -> wallpaper.onLoaded = { g.rebuild(wallpaper); syncBlurredWallpaper() } }
     val background = BackgroundController(activity, scrim, wallpaper)
     val homeLayer = FrameLayout(activity)
+    val leftPageLayer = FrameLayout(activity).apply { visibility = View.GONE }
     val appsLayer = FrameLayout(activity)
     val overlay = FrameLayout(activity)
+    val leftPage = com.oneuiclone.home.leftpage.LeftPageController(
+        activity = activity,
+        leftLayer = leftPageLayer,
+        homeLayer = homeLayer,
+        background = background,
+        canOpenNow = {
+            state.state == StateController.State.HOME && !state.isTransitioning &&
+                !edit.isActive && !folders.isOpen && search == null && popup == null &&
+                homeMenu == null && quickOpen == null && resizeFrame == null && !drag.isDragging
+        },
+    )
 
     lateinit var workspace: PagedView; private set
     lateinit var indicator: PageIndicator; private set
@@ -353,6 +367,26 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
     }
 
     private var ripple = com.oneuiclone.home.ui.TouchRipple(1f)
+    private var pendingPressRipple: Runnable? = null
+
+    /** Schedules the icon touch ripple after a short beat so swipes across icons cancel cleanly before icons move. */
+    private fun schedulePressRipple(siblings: () -> List<View>, rawX: Float, rawY: Float) {
+        pendingPressRipple?.let { root.removeCallbacks(it) }
+        val task = Runnable {
+            pendingPressRipple = null
+            if (!drag.isDragging && (!::workspace.isInitialized || !workspace.isDragging) && !tracking && !leftPage.isActive) {
+                ripple.bounce(siblings(), rawX, rawY)
+            }
+        }
+        pendingPressRipple = task
+        root.postDelayed(task, PRESS_RIPPLE_DELAY_MS)
+    }
+
+    /** Cancels any queued press ripple and optionally eases an already-started ripple smoothly back to rest. */
+    private fun cancelPressRipple(settle: Boolean = true) {
+        pendingPressRipple?.let { root.removeCallbacks(it); pendingPressRipple = null }
+        if (settle) ripple.settle()
+    }
     val drag = com.oneuiclone.home.ui.DragController(
         activity, overlay, { dp }, { model }, { workspace }, { hotseat }, background,
         { bindWorkspace() }, { findView(it) }, { widgets.delete(it.appWidgetId) }, { findItemView(it) },
@@ -565,8 +599,8 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         com.oneuiclone.home.widgets.BubblesWidget.prefs(activity).registerOnSharedPreferenceChangeListener(bubblesListener)
         root.clipChildren = false
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = centerWallpaper()
-            override fun onViewDetachedFromWindow(v: View) {}
+            override fun onViewAttachedToWindow(v: View) { centerWallpaper(); leftPage.onAttachedToWindow() }
+            override fun onViewDetachedFromWindow(v: View) { leftPage.onDetachedFromWindow() }
         })
         // Home's window is hidden once an app's open has finished, before onStop (~300 ms later on the emulator)
         // (the listener is API 34; Android 13 gets the same call from RootLayout.onWindowVisibilityChanged)
@@ -576,8 +610,10 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         root.addView(wallpaper, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(scrim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(homeLayer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(leftPageLayer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(appsLayer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        leftPage.setMode(prefs.leftPage)
         appsLayer.visibility = View.INVISIBLE
         appsLayer.alpha = 0f
         homeLayer.clipChildren = false
@@ -588,6 +624,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
             val r = Rect(sb.left, sb.top, sb.right, sb.bottom)
             if (r != insets) {
                 insets = r
+                leftPage.applyInsets(r.top, r.bottom)
                 if (root.width > 0) setupProfile(root.width, root.height)
             }
             wi
@@ -670,6 +707,8 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         appsLayer.removeAllViews()
 
         workspace = PagedView(activity)
+        workspace.leftPageDelegate = leftPage
+        workspace.onDragStart = { cancelPressRipple(settle = true) }
         homeLayer.addView(workspace, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         // beside the Search button the dots sit closer together and a little fainter (One UI 9 Finder row)
         indicator = PageIndicator(activity, dp.indicatorSlotPx * 0.7f, dp.indicatorDotPx).apply { opacity = 0.8f }
@@ -1122,7 +1161,11 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
             isLongClickable = false                       // the widget container owns the long-press
             setOnClickListener { openBubbles(item.appWidgetId, this) }
             setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) { cancelUnlockSettle(); ripple.bounce(homeSiblings(), ev.rawX, ev.rawY) }
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { cancelUnlockSettle(); schedulePressRipple({ homeSiblings() }, ev.rawX, ev.rawY) }
+                    MotionEvent.ACTION_CANCEL -> cancelPressRipple(settle = true)
+                    MotionEvent.ACTION_UP -> cancelPressRipple(settle = false)
+                }
                 false
             }
         }
@@ -1190,7 +1233,11 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                 hole = { Rect().also { icon.iconBoundsOnScreen(it) }.apply { inset(-width() / 8, -height() / 8) } },
                 hide = { icon.iconVisible = !it })) }
             setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) { cancelUnlockSettle(); ripple.bounce(homeSiblings(), ev.rawX, ev.rawY) }
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { cancelUnlockSettle(); schedulePressRipple({ homeSiblings() }, ev.rawX, ev.rawY) }
+                    MotionEvent.ACTION_CANCEL -> cancelPressRipple(settle = true)
+                    MotionEvent.ACTION_UP -> cancelPressRipple(settle = false)
+                }
                 false
             }
         }
@@ -1204,7 +1251,10 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
             centred = com.oneuiclone.home.widgets.QuickOpenWidget.pairCentred(activity, appWidgetId)
             label = ""
             contentDescription = activity.getString(R.string.quick_pair_widget)
-            onPress = { ev, down -> if (down) { cancelUnlockSettle(); ripple.bounce(homeSiblings(), ev.rawX, ev.rawY) } }
+            onPress = { ev, down ->
+                if (down) { cancelUnlockSettle(); schedulePressRipple({ homeSiblings() }, ev.rawX, ev.rawY) }
+                else cancelPressRipple(settle = ev.actionMasked == MotionEvent.ACTION_CANCEL)
+            }
             onTap = { kind -> openQuickOpen(kind, null) }
         }
 
@@ -1576,7 +1626,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                     glideOk = null
                     app?.let { shortcutLoader.prefetch(it) }      // ready by the time a long-press fires
                     cancelUnlockSettle()
-                    ripple.bounce(siblings(), ev.rawX, ev.rawY)   // one bounce in and back; hold and lift don't touch it
+                    schedulePressRipple(siblings, ev.rawX, ev.rawY)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (drag.isDragging) { drag.move(ev.rawX, ev.rawY); return@setOnTouchListener true }
@@ -1609,6 +1659,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                     if (moved && !(prefs.lockLayout && !fromApps)) {
                         gliding = false
                         popup?.dismiss()
+                        cancelPressRipple(settle = false)
                         ripple.reset()                           // neighbours may slide aside to make room
                         if (fromApps) state.setImmediate(StateController.State.HOME)
                         // from an open folder: it stays up while the drag is on it, to rearrange its apps
@@ -1632,9 +1683,9 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                         if (ev.actionMasked == MotionEvent.ACTION_CANCEL) drag.cancel() else drag.drop()
                         folders.finishDetached()
                     }
-                    // Apps list: the touch turned into a scroll (or a pull back to Home), so the press bounce
-                    // stops and the icons ease back instead of bouncing while the list moves
-                    if (fromApps && !wasDragging && ev.actionMasked == MotionEvent.ACTION_CANCEL) ripple.settle()
+                    // Touch cancelled (page swipe, overscroll, left page, scroll or pull to Apps): stop the press ripple
+                    // and ease any moved icons straight back instead of playing the long-press bounce while swiping.
+                    if (!wasDragging) cancelPressRipple(settle = ev.actionMasked == MotionEvent.ACTION_CANCEL)
                     dragArmed = null
                     if (wasDragging) return@setOnTouchListener true
                 }
@@ -3326,6 +3377,8 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
 
     fun onPause() {
         homeResumed = false
+        cancelPressRipple(settle = false)
+        leftPage.onPause()
         root.removeCallbacks(navSwipeOverSearch)
         leftHomeAt = System.currentTimeMillis()
         BadgeService.removeListener(badgeListener)
@@ -3333,11 +3386,13 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
 
     /** Before the first frame back: a close into Home (Home was stopped behind an app with the close armed). */
     fun onStart() {
+        leftPage.onStart()
         if (homeCovered && awake()) returningToHome("start")
         playStoreNames.syncIfNeeded { repo?.apps?.map { it.key.component.packageName } ?: emptyList() }
     }
 
     fun onStop() {
+        leftPage.onStop()
         cancelUnlockSettle()
         drag.cancel()
         folders.cancelDetachedDrag()
@@ -3456,6 +3511,8 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         stoppedSinceResume = false
         AppUpdate.onResumed(activity)
         AppUpdate.checkIfDue()
+        leftPage.setMode(prefs.leftPage)
+        leftPage.onResume()
         val now = android.os.SystemClock.uptimeMillis()
         val trampolineResume = !wasStopped && (launchCard != null || effectContent != null) &&
             launchSentAt != 0L && (now - launchSentAt) in 0L..TRAMPOLINE_GRACE_MS
@@ -3791,11 +3848,14 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
             closeSearch(toHome = true)
         } else if (alreadyOnHome) {
             when {
+                leftPage.isOpen -> leftPage.close(animate = true)
                 edit.isActive -> edit.exit()
                 folders.isOpen -> folders.close()
                 state.state == StateController.State.APPS -> state.goTo(StateController.State.HOME)
                 workspace.currentPage != 0 -> workspace.snapToPage(0)
             }
+        } else if (leftPage.isOpen) {
+            leftPage.close(animate = false)
         }
     }
 
@@ -4027,6 +4087,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         picker?.let { it.dismiss(); return true }
         if (edit.isActive) { edit.exit(); return true }
         if (folders.isOpen) { folders.close(); return true }
+        if (leftPage.onBack()) return true
         if (state.state == StateController.State.APPS) {
             state.goTo(StateController.State.HOME)
             return true
@@ -4035,6 +4096,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
     }
 
     fun onUiModeChanged() {
+        leftPage.onUiModeChanged()
         shortcutLoader.clear()
         com.oneuiclone.home.icons.IconPackManager.invalidate()
         repo?.invalidateIcons(dp.iconSizePx)
@@ -4066,6 +4128,10 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
         } else if (usesDynamicPalette() && ::dp.isInitialized) {
             repo?.invalidateIcons(dp.iconSizePx)
         }
+    }
+
+    fun onConfigurationChanged() {
+        leftPage.onConfigurationChanged()
     }
 
     /** True when the active icon theme (or icon-pack Launchii fallback) tints icons with the system colour palette. */
@@ -4115,7 +4181,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                     return false
                 }
                 // sheets/popups own their vertical gestures (the widget list scrolls, resize handles drag)
-                if (folders.isOpen || edit.isActive || search != null || picker != null || popup != null || homeMenu != null || quickOpen != null ||
+                if (leftPage.isActive || folders.isOpen || edit.isActive || search != null || picker != null || popup != null || homeMenu != null || quickOpen != null ||
                     resizeFrame != null || drag.isDragging) return false
                 if (ev.pointerCount >= 2) return checkPinch(ev)
                 val dx = ev.x - downX
@@ -4126,13 +4192,16 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
                     // Just below the dock icons and down, swiping up belongs to the system's home / recents gesture
                     if (state.state == StateController.State.HOME && dy < 0 && downY >= swipeUpDeadLine()) return false
                     if (state.state == StateController.State.HOME && dy < 0) {
+                        cancelPressRipple(settle = true)
                         if (prefs.swipeUpSearch && !prefs.swipeDownSearch) { startSearchLift(fromAbove = false, startY = ev.y); consumed = true } else startTracking(true)
                         return true
                     }
                     if (state.state == StateController.State.HOME && dy > 0 && prefs.swipeDownSearch) {
+                        cancelPressRipple(settle = true)
                         startSearchLift(fromAbove = true, startY = ev.y); consumed = true; return true
                     }
                     if (state.state == StateController.State.HOME && dy > 0 && prefs.swipeDownNotifications) {
+                        cancelPressRipple(settle = true)
                         expandNotifications(); consumed = true; return true
                     }
                     // pulling down returns Home only from the top of the list; otherwise the list scrolls
@@ -4944,6 +5013,7 @@ class Launcher(val activity: LauncherActivity, initialPage: Int = 0) : AppReposi
 
     fun destroy() {
         if (live?.get() === this) live = null
+        leftPage.destroy()
         // Statics and threads that would otherwise keep this Home (activity, views, bitmaps) alive after a recreate
         if (AppUpdate.onChanged === updateChanged) AppUpdate.onChanged = null
         com.oneuiclone.home.widgets.SplitLaunch.homeDestroyed(activity)

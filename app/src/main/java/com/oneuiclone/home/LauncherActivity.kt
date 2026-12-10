@@ -133,6 +133,7 @@ class LauncherActivity : Activity() {
         } else if (paletteChanged) {
             launcher.onDynamicColorsChanged()
         }
+        launcher.onConfigurationChanged()
     }
 
     private fun readDynamicPalette(): IntArray = try {

@@ -96,6 +96,7 @@ object SettingsIndex {
         // Gestures
         sec(S.GESTURES, Glyphs.TOUCH, "Swipe down", "Gestures", "Notification panel, Search or Nothing", "notifications gesture")
         sec(S.GESTURES, Glyphs.TOUCH, "Swipe up", "Gestures", "Apps screen or Search", "drawer gesture")
+        sec(S.GESTURES, Glyphs.TOUCH, "Left page", "Gestures", "Off, Google Discover or Skipii when swiping right from your first Home page", "discover google stories news feed skipii youtube minus one companion")
 
         // Search
         sec(S.SEARCH, Glyphs.SEARCH, "Web suggestions", "Search › Results", "Show Google suggestions as you type", "google internet")
