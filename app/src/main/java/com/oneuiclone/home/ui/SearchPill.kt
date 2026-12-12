@@ -3,27 +3,40 @@ package com.oneuiclone.home.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
+import android.view.ViewTreeObserver
 import com.oneuiclone.home.device.DeviceProfile
+import kotlin.math.roundToInt
 
 /**
- * One UI 8.5 floating apps-screen search bar: 244×52dp pill, 32dp radius, white-tinted glass,
- * 1dp border, 24dp magnifier, 16dp text start padding, 15sp hint (search_bar_* dimens). Dark glass in dark mode.
+ * The Apps screen's search bar. It wears the open search bar's frosted glass ([SearchColors.frostBare] fill, the
+ * faint 1dp stroke, the top-lit rim, white ink), so tapping it grows the same bar rather than swapping looks.
+ * 24dp magnifier, 16dp text start padding, 15sp hint (search_bar_* dimens).
  */
-class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false) : View(context) {
+class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false,
+    /** The blurred wallpaper the open search bar is frosted with (the same one [AppsSearch] gets); null for a plain pill. */
+    private val glass: WidgetGlass? = null,
+    /** 0..100 see-through tint; -1 keeps the theme's own. */
+    private val transparency: Int = -1,
+) : View(context) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp.dp(1f)
     }
-    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x00000000
-        setShadowLayer(dp.dp(8f), 0f, dp.dp(2f), 0x1F000000)
+    /** The open bar's rim, lit from above: a unit-tall gradient stretched to the pill in [onDraw]. */
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp.dp(1f)
     }
+    private val rimMatrix = Matrix()
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 15f * resources.displayMetrics.scaledDensity
         typeface = Fonts.ui(context, 400)
@@ -36,19 +49,51 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     private val rect = RectF()
     private val path = Path()
 
+    // the open bar's frosted glass: the blurred wallpaper (fixed to the window) under the fill, then the Apps screen's dim
+    private val glassPaint = GlassPaint()
+    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() }
+    private val at = Matrix()
+    private val now = Matrix()
+    /** The glass is fixed to the window, so when the pill moves its layer has to be redrawn. */
+    private val moveWatch = ViewTreeObserver.OnPreDrawListener {
+        now.reset(); transformMatrixToGlobal(now)
+        if (now != at) invalidate()
+        true
+    }
+
+    /** The open bar's tint (AppsSearch's own rule): lighter over the glass, milkier without it. */
+    private fun frostTint(): Int {
+        val c = SearchColors.of(context)
+        return seeThrough(if (glass?.bitmap != null) c.frost else c.frostBare, transparency)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        glass?.views?.add(this)           // the glass redraws this view when it's rebuilt (a new wallpaper)
+        viewTreeObserver.addOnPreDrawListener(moveWatch)
+    }
+
+    override fun onDetachedFromWindow() {
+        glass?.views?.remove(this)
+        viewTreeObserver.removeOnPreDrawListener(moveWatch)
+        super.onDetachedFromWindow()
+    }
+
     init {
         isClickable = true
         setLayerType(LAYER_TYPE_HARDWARE, null)
         applyColors()
     }
 
-    private fun applyColors() {
-        val c = SearchColors.of(context)
-        fill.color = c.pill
-        border.color = c.stroke
-        text.color = c.hint
-        glyph.color = c.hint
-    }
+private fun applyColors() {
+    val c = SearchColors.of(context)
+    fill.color = frostTint()            // same tint the open search bar uses
+    border.color = FROST_STROKE
+    text.color = FROST_HINT
+    glyph.color = FROST_HINT
+    rim.shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(c.frostStroke, 0x0DFFFFFF, 0x1AFFFFFF),
+        floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+}
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -56,22 +101,27 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
         invalidate()
     }
 
-    /** The drawn pill (1dp inside the view) as the search bar's start / end state; [left]/[top] in root coordinates. */
-    fun origin(left: Float, top: Float): AppsSearch.Origin {
-        val i = dp.dp(1f)
-        return AppsSearch.Origin(
-            RectF(left + i, top + i, left + dp.searchBarWidth - i, top + dp.searchBarHeight - i), fill.color, border.color, dp.dp(2f),
-            dp.dp(16f) - i, dp.dp(24f), dp.dp(16f + 24f + 6f) - i, text.textSize,
-        )
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val inset = dp.dp(1f)
-        rect.set(inset, inset, width - inset, height - inset)
-        val r = minOf(dp.searchBarRadius, rect.height() / 2f)
-        canvas.drawRoundRect(rect, r, r, shadow)
+override fun onDraw(canvas: Canvas) {
+    val inset = border.strokeWidth / 2f
+    rect.set(inset, inset, width - inset, height - inset)
+        val r = rect.height() / 2f                              // a full pill, like the open bar
+        fill.color = frostTint()
+        at.reset(); transformMatrixToGlobal(at)
+        val g = glass
+        if (g != null && glassPaint.aim(g, at)) {
+            glassPaint.paint.alpha = 255
+            canvas.drawRoundRect(rect, r, r, glassPaint.paint)
+            dimPaint.alpha = (AppsSearch.FROST_DIM * 255).roundToInt()
+            canvas.drawRoundRect(rect, r, r, dimPaint)
+        }
         canvas.drawRoundRect(rect, r, r, fill)
         canvas.drawRoundRect(rect, r, r, border)
+        val half = rim.strokeWidth / 2f
+        rect.inset(half, half)
+        rimMatrix.setScale(1f, rect.height()); rimMatrix.postTranslate(0f, rect.top)
+        rim.shader.setLocalMatrix(rimMatrix)
+        canvas.drawRoundRect(rect, r - half, r - half, rim)
+        rect.inset(-half, -half)
         if (circle) {
             // ⋮ more button (SupportFloatingMoreMenu)
             val cx = width / 2f; val cy = height / 2f
@@ -94,6 +144,13 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
         canvas.drawText(hint, gx + box + dp.dp(6f), baseline, text)
     }
 }
+
+/** [color] with its alpha set from [transparency] (0..100 %); unchanged below 0. */
+internal fun seeThrough(color: Int, transparency: Int): Int =
+    if (transparency < 0) color else (color and 0x00FFFFFF) or (((100 - transparency.coerceAtMost(100)) * 255 / 100) shl 24)
+
+private const val FROST_HINT = 0xD9FFFFFF.toInt()    // the open bar's hint and glyph ink
+private const val FROST_STROKE = 0x14FFFFFF          // its 1dp stroke
 
 /**
  * Search bar palette: light glass with grey ink by day, dark glass with light ink in dark mode. The open bar is

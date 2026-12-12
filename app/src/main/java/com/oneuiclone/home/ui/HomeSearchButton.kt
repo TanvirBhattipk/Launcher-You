@@ -66,7 +66,10 @@ class HomeSearchButton(
     private val toWindow = android.graphics.Matrix()
     private val drawnAt = android.graphics.Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
-        if (glass != null && GlassMoves.moved(this, toWindow, drawnAt)) invalidate()
+        if (glass != null) {
+            toWindow.reset(); transformMatrixToGlobal(toWindow)
+            if (toWindow != drawnAt) invalidate()
+        }
         true
     }
 
@@ -123,12 +126,6 @@ class HomeSearchButton(
         /** Dark mode's glass tint before the transparency: opaque, so at 70 % it's a 30 % dark veil. */
         const val NIGHT_GLASS_BG = 0xFF1C1C1E.toInt()
     }
-
-    /** The pill as the search bar's start / end state; [left]/[top] are root coordinates at rest. */
-    fun origin(left: Float, top: Float, fade: Boolean = false) = AppsSearch.Origin(
-        RectF(left, top, left + pillWidth, top + pillHeight), fill.color, border.color, 0f,
-        glyphLeft, glyphBox, textStart, text.textSize, glass, if (glass != null) text.color else null, fade,
-    )
 
     override fun onDraw(canvas: Canvas) {
         val inset = dp.dp(0.5f)
