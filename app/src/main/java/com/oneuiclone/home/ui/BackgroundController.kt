@@ -31,6 +31,7 @@ class BackgroundController(
         DRAG(0.5f, 0f),           // HomeScreen.Drag blur factor 0.5
         WIDGETS(1f, 0.25f),
         QUICK_OPEN(1f, 0.20f),    // the Bubble & Split panel, Home faded out behind it
+        SEARCH(1f, 0.25f),        // App search: the same glass as the Apps screen, with its own blur and transparency
     }
 
     private val wm = activity.getSystemService(WindowManager::class.java)
@@ -51,28 +52,42 @@ class BackgroundController(
     var pixelDrawer = true
         set(v) { if (field != v) { field = v; apply() } }
 
-    /** Blur behind the Apps screen and search, as a share of [maxRadiusPx] (Settings › Layout › Apps screen). */
+    /** Blur behind the Apps screen, as a share of [maxRadiusPx] (Settings › Layout › Apps screen). */
     var appsBlur = 0.6f
         set(v) { if (field != v) { field = v; apply() } }
 
-    /** Transparency (0..1) of the Apps screen and of search; [searchShare] 0 = Apps screen, 1 = search. */
-    var appsFade = 0f
+    /** Blur behind App search, as a share of [maxRadiusPx]. */
+    var searchBlur = 0.6f
         set(v) { if (field != v) { field = v; apply() } }
-    var searchFade = 0f
+
+    /** Opacity (0..1) of the glass over the Apps screen / over App search (1 − the transparency sliders). */
+    var appsTint = 1f
         set(v) { if (field != v) { field = v; apply() } }
-    var searchShare = 0f
+    var searchTint = 1f
         set(v) { if (field != v) { field = v; apply() } }
+
     /** Told the sheet's opacity (0..1) whenever it changes. */
     var onFade: ((Float) -> Unit)? = null
         set(v) { field = v; v?.invoke(opacity()) }
 
-    private fun opacity() = 1f - (appsFade * (1f - searchShare) + searchFade * searchShare).coerceIn(0f, 1f)
+    private fun opacityOf(k: Kind) = when (k) {
+        Kind.APPS -> appsTint
+        Kind.SEARCH -> searchTint
+        else -> 1f
+    }
 
-    private fun glass(k: Kind) = pixelDrawer && k == Kind.APPS
-    private fun blurOf(k: Kind) = if (glass(k)) appsBlur else k.blurFactor
+    private fun opacity() = (if (from != Kind.NONE) progress * opacityOf(kind) + (1f - progress) * opacityOf(from) else opacityOf(kind))
+        .coerceIn(0f, 1f)
+
+    private fun glass(k: Kind) = pixelDrawer && (k == Kind.APPS || k == Kind.SEARCH)
+    private fun blurOf(k: Kind) = when {
+        !glass(k) -> k.blurFactor
+        k == Kind.SEARCH -> searchBlur
+        else -> appsBlur
+    }
     private fun dimOf(k: Kind) = if (glass(k)) 0f else k.dim
     private fun curveOf(k: Kind) = if (glass(k)) 0f else k.blurFactor.coerceAtMost(1f)
-    private fun tintOf(k: Kind) = if (glass(k)) GLASS_TINT * opacity() else 0f
+    private fun tintOf(k: Kind) = if (glass(k)) GLASS_TINT * opacityOf(k) else 0f
 
     /** The system's darkest neutral (Material You), so the glass takes the wallpaper's palette. */
     private val glassColor: Int = (try { activity.getColor(android.R.color.system_neutral1_900) } catch (_: Exception) { 0x121316 }) and 0xFFFFFF
@@ -100,6 +115,9 @@ class BackgroundController(
         this.from = from
         apply()
     }
+
+    /** Ends a lift between two backgrounds where it is going: [kind] fully in, nothing blending out. */
+    fun settle(kind: Kind) = set(kind, 1f)
 
     val current get() = kind
     val currentProgress get() = progress

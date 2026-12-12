@@ -47,6 +47,12 @@ class StateController(
 
     /** The next transition is Lift-Off (set before [begin]; cleared when it settles). */
     var liftHome = false
+    /**
+     * A view held outside Home that still takes Home's growth and blur (not its fade) while the lift runs, so it goes
+     * back with Home's content (Home's Search pill, pinned under the search).
+     */
+    var liftCompanion: View? = null
+
     /** No blur on low-RAM (Go) phones: Home only grows and fades there. */
     private val liftBlur = if (home.context.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice) 0f
         else home.resources.displayMetrics.density * LIFT_BLUR_DP
@@ -108,6 +114,23 @@ class StateController(
         finish(committed)
     }
 
+    /**
+     * The Lift-Off look on a single view at [g] (0 = as it is, 1 = gone): it grows toward the viewer, blurs and is
+     * faded out by [goneBy]. Undo it with [clearLiftLook].
+     */
+    fun liftLook(v: View, g: Float, goneBy: Float) {
+        val e = 1f - (1f - g).pow(2.2f)
+        v.scaleX = 1f + LIFT_SCALE * e; v.scaleY = v.scaleX
+        v.alpha = 1f - (g / goneBy).coerceIn(0f, 1f)
+        val r = liftBlur * e
+        v.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+    }
+
+    fun clearLiftLook(v: View) {
+        v.scaleX = 1f; v.scaleY = 1f; v.alpha = 1f
+        v.setRenderEffect(null)
+    }
+
     fun setImmediate(target: State) {
         anim?.cancel()
         toApps = target == State.APPS
@@ -141,6 +164,7 @@ class StateController(
         home.setLayerType(View.LAYER_TYPE_NONE, null)
         apps.setLayerType(View.LAYER_TYPE_NONE, null)
         home.setRenderEffect(null)
+        liftCompanion?.let { it.scaleX = 1f; it.scaleY = 1f; it.setRenderEffect(null) }
         liftHome = false
         // settle exactly
         setScreen(apps, showApps)
@@ -175,6 +199,10 @@ class StateController(
         home.alpha = 1f - ((g - FADE_FROM) / (FADE_TO - FADE_FROM)).coerceIn(0f, 1f)
         val r = liftBlur * SHEET_BLUR_X * blurE
         home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        liftCompanion?.let { c ->
+            c.scaleX = sink; c.scaleY = sink
+            c.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        }
         background.set(BackgroundController.Kind.APPS, g)
     }
 
@@ -186,6 +214,10 @@ class StateController(
         home.alpha = 1f - ((g - 0.12f) / 0.63f).coerceIn(0f, 1f)
         val r = liftBlur * e
         home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        liftCompanion?.let { c ->
+            c.scaleX = home.scaleX; c.scaleY = home.scaleX
+            c.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        }
         // the Apps screen only lends its background here (its grid stays hidden under the search)
         apps.scaleX = 1f; apps.scaleY = 1f; apps.translationY = 0f
         apps.alpha = g
