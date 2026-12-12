@@ -17,7 +17,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Switch
@@ -80,7 +79,6 @@ class SettingsSectionActivity : OneUiPage() {
     private val section get() = intent.getStringExtra(EXTRA_SECTION) ?: ABOUT
     private val appName get() = getString(R.string.app_name)
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val companionListener: () -> Unit = { if (section == GESTURES) build() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,15 +88,10 @@ class SettingsSectionActivity : OneUiPage() {
     override fun onResume() {
         super.onResume()
         if (section == ABOUT) AppUpdate.onResumed(this)
-        if (section == GESTURES) {
-            com.oneuiclone.home.leftpage.CompanionInstaller.onResumed(this)
-            com.oneuiclone.home.leftpage.CompanionInstaller.addListener(companionListener)
-        }
     }
 
     override fun onPause() {
         super.onPause()
-        com.oneuiclone.home.leftpage.CompanionInstaller.removeListener(companionListener)
         handler.removeCallbacksAndMessages(null)
     }
 
@@ -167,16 +160,46 @@ class SettingsSectionActivity : OneUiPage() {
             current?.let { register(title, it) }
         }
     }
+    private val padSteps = listOf(0, 8, 16, 24, 32, 40, 56)
+
+    /** A row whose pill shows [value] dp; tapping the row or the pill steps to the next value. */
+    private fun padRow(title: String, summary: String, value: Int, set: (Int) -> Unit) {
+        val next = { set(padSteps[(padSteps.indexOf(value).coerceAtLeast(0) + 1) % padSteps.size]); build() }
+        row(title, summary, sub, pill(if (value == 0) "None" else "$value dp", ghost = true) { next() }, { next() })
+    }
+    private val offSteps = (-24..40 step 4).toList()
+    private val offLabel = { v: Int -> if (v == 0) "Default" else if (v > 0) "+$v dp" else "$v dp" }
+
+    private fun stepRow(title: String, summary: String, steps: List<Int>, value: Int, label: (Int) -> String, set: (Int) -> Unit) {
+        val next = { set(steps[(steps.indexOf(value).let { if (it < 0) 0 else it } + 1) % steps.size]); build() }
+        row(title, summary, sub, pill(label(value), ghost = true) { next() }, { next() })
+    }
 
     private fun layoutPage() {
         gridTiles("Home screen grid", prefs.homeCols, prefs.homeRows) { (c, r) -> prefs.homeCols = c; prefs.homeRows = r }
         gridTiles("Apps screen grid", prefs.appsCols, prefs.appsRows) { (c, r) -> prefs.appsCols = c; prefs.appsRows = r }
         groupHeader("Home screen")
         card {
-            linkRow("Left page", leftPageName(prefs.leftPage)) { open(GESTURES, "Left page") }
             toggle("Hide search bar and page indicators", "Remove the Search button and page dots from the Home screen.", prefs.hideSearchRow) { prefs.hideSearchRow = it }
+            toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
+            toggle("Icon press animation", "Icons next to the one you touch bounce away from your finger, including when you start swiping pages.", prefs.pressBounce) { prefs.pressBounce = it }
+            toggle("Strict grid", "Equal margins and gaps between Home icons, like iOS.", prefs.iosGrid) { prefs.iosGrid = it }
+            padRow("Top padding", "Space above the icon grid", prefs.homePadTop) { prefs.homePadTop = it }
+            padRow("Bottom padding", "Space below the icon grid", prefs.homePadBottom) { prefs.homePadBottom = it }
             toggle("Add new apps to Home screen", null, prefs.addNewApps) { prefs.addNewApps = it }
             toggle("Lock Home screen layout", "Prevent items on the Home screen from being removed or repositioned.", prefs.lockLayout) { prefs.lockLayout = it }
+        }
+        groupHeader("Strict grid")
+        card {
+            stepRow("Icon side margin", "Space from the screen edge to the first icon", offSteps, prefs.stSide, offLabel) { prefs.stSide = it }
+            stepRow("Last label to search pill", "Gap under the last row of icons", offSteps, prefs.stLabelPill, offLabel) { prefs.stLabelPill = it }
+            stepRow("Search pill to dock plate", "Gap between the pill and the dock", offSteps, prefs.stPillPlate, offLabel) { prefs.stPillPlate = it }
+            stepRow("Dock plate height", "Taller or shorter plate", offSteps, prefs.stPlateH, offLabel) { prefs.stPlateH = it }
+            stepRow("Dock plate width", "Bigger numbers make the plate narrower", offSteps, prefs.stPlateInset, offLabel) { prefs.stPlateInset = it }
+            stepRow("Dock icon spacing", "Bigger numbers bring the dock icons closer", offSteps, prefs.stDockSpacing, offLabel) { prefs.stDockSpacing = it }
+            stepRow("Dock plate from bottom", "Bigger numbers lift the dock", offSteps, prefs.stPlateBottom, offLabel) { prefs.stPlateBottom = it }
+            stepRow("Dock plate contour", "Strength of the 45° light edge", listOf(0, 20, 40, 60, 80, 100), prefs.dockContour, { "$it %" }) { prefs.dockContour = it }
+            stepRow("Icon contour (45°)", "iOS-style lit edge on icons; Off keeps One UI's contour", listOf(0, 20, 40, 60, 80, 100), prefs.iconContour45, { if (it == 0) "Off" else "$it %" }) { prefs.iconContour45 = it }
         }
         groupHeader("Apps screen")
         card {
@@ -234,189 +257,6 @@ class SettingsSectionActivity : OneUiPage() {
                 typeface = Fonts.ui(this@SettingsSectionActivity, 400)
                 setPadding(dp(20f), 0, dp(20f), dp(14f))
             })
-        }
-        leftPageCard()
-    }
-
-    private fun leftPageName(mode: String) = when (mode) {
-        Prefs.LEFT_DISCOVER -> "Google Discover"
-        Prefs.LEFT_SKIPII -> "Skipii"
-        else -> "Off"
-    }
-
-    private fun leftPageCard() {
-        val modes = listOf(Prefs.LEFT_OFF, Prefs.LEFT_DISCOVER, Prefs.LEFT_SKIPII)
-        val labels = listOf("Off", "Google Discover", "Skipii")
-        val selected = modes.indexOf(prefs.leftPage).coerceAtLeast(0)
-        groupHeader("Left page", labels[selected])
-        card {
-            pictureTiles(labels, selected, 58f, 92f,
-                draw = { i, c, w, h, on -> drawLeftPage(c, w, h, i, on) }) { i ->
-                prefs.leftPage = modes[i]
-                build()
-            }
-            current?.let { register("Left page", it) }
-
-            when (prefs.leftPage) {
-                Prefs.LEFT_DISCOVER -> {
-                    val googleOk = com.oneuiclone.home.leftpage.DiscoverOverlayClient.isGoogleAppInstalled(this)
-                    val bridge = com.oneuiclone.home.leftpage.DiscoverOverlayClient.installedBridgePackage(this)
-                    val st = com.oneuiclone.home.leftpage.CompanionInstaller.state(
-                        com.oneuiclone.home.leftpage.CompanionInstaller.Target.DISCOVER_COMPANION
-                    )
-                    when {
-                        !googleOk -> {
-                            statusRow(
-                                "Google app required",
-                                "Install or enable the Google app on your phone to use Google Discover.",
-                                ok = false,
-                                action = "Check",
-                                fix = { build() },
-                            )
-                        }
-                        bridge != null -> {
-                            val bridgeLabel = when (bridge) {
-                                com.oneuiclone.home.leftpage.DiscoverOverlayClient.LAUNCHII_COMPANION_PKG -> "Launchii Discover companion"
-                                "app.lawnchair.lawnfeed" -> "Lawnfeed"
-                                "amirz.aidlbridge" -> "AIDLBridge"
-                                else -> bridge
-                            }
-                            statusRow(
-                                "Discover companion ready",
-                                "Connected via $bridgeLabel. Swipe right from your first Home page.",
-                                ok = true,
-                                fix = {},
-                            )
-                        }
-                        else -> {
-                            val actionLabel = when (st.phase) {
-                                com.oneuiclone.home.leftpage.CompanionInstaller.Phase.Downloading -> "${(st.progress * 100).toInt()}%"
-                                com.oneuiclone.home.leftpage.CompanionInstaller.Phase.Installing -> "Installing"
-                                com.oneuiclone.home.leftpage.CompanionInstaller.Phase.Failed -> "Retry"
-                                else -> "Install"
-                            }
-                            val summary = when (st.phase) {
-                                com.oneuiclone.home.leftpage.CompanionInstaller.Phase.Failed ->
-                                    "Download failed (${st.error ?: "try again"}). Tap Retry to download the 16 KB companion from GitHub."
-                                else ->
-                                    "Install the tiny 16 KB Launchii Discover companion from GitHub so Google Discover can connect."
-                            }
-                            statusRow(
-                                "Launchii Discover companion",
-                                summary,
-                                ok = false,
-                                action = actionLabel,
-                                fix = {
-                                    com.oneuiclone.home.leftpage.CompanionInstaller.install(
-                                        this,
-                                        com.oneuiclone.home.leftpage.CompanionInstaller.Target.DISCOVER_COMPANION,
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-                Prefs.LEFT_SKIPII -> {
-                    val installed = com.oneuiclone.home.leftpage.SkipiiFeedClient.isInstalled(this)
-                    val hasProvider = installed && com.oneuiclone.home.leftpage.SkipiiFeedClient.hasProvider(this)
-                    val st = com.oneuiclone.home.leftpage.CompanionInstaller.state(
-                        com.oneuiclone.home.leftpage.CompanionInstaller.Target.SKIPII
-                    )
-                    val actionLabel = when (st.phase) {
-                        com.oneuiclone.home.leftpage.CompanionInstaller.Phase.Downloading -> "${(st.progress * 100).toInt()}%"
-                        com.oneuiclone.home.leftpage.CompanionInstaller.Phase.Installing -> "Installing"
-                        com.oneuiclone.home.leftpage.CompanionInstaller.Phase.Failed -> "Retry"
-                        else -> if (installed) "Update" else "Install"
-                    }
-                    when {
-                        hasProvider -> statusRow(
-                            "Skipii connected",
-                            "Swipe right from your first Home page to browse your Skipii Home feed.",
-                            ok = true,
-                            fix = {},
-                            onTap = { com.oneuiclone.home.leftpage.SkipiiFeedClient.openSkipii(this) },
-                        )
-                        installed -> statusRow(
-                            "Update Skipii",
-                            "Install the newest Skipii release so it can share your Home feed with Launchii.",
-                            ok = false,
-                            action = actionLabel,
-                            fix = {
-                                com.oneuiclone.home.leftpage.CompanionInstaller.install(
-                                    this,
-                                    com.oneuiclone.home.leftpage.CompanionInstaller.Target.SKIPII,
-                                )
-                            },
-                        )
-                        else -> statusRow(
-                            "Skipii not installed",
-                            "Download Skipii from GitHub to show your ad-free YouTube Home feed on the left page.",
-                            ok = false,
-                            action = actionLabel,
-                            fix = {
-                                com.oneuiclone.home.leftpage.CompanionInstaller.install(
-                                    this,
-                                    com.oneuiclone.home.leftpage.CompanionInstaller.Target.SKIPII,
-                                )
-                            },
-                        )
-                    }
-                }
-                else -> {
-                    current?.addView(TextView(this).apply {
-                        text = "Choose Google Discover or Skipii to show a feed when you swipe right from your first Home page."
-                        setTextColor(sub); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        typeface = Fonts.ui(this@SettingsSectionActivity, 400)
-                        setPadding(dp(20f), 0, dp(20f), dp(14f))
-                    })
-                }
-            }
-        }
-    }
-
-    /** Phone outline with a minus-one card sliding from the left: 0 = Off, 1 = Google Discover, 2 = Skipii. */
-    private fun drawLeftPage(c: Canvas, w: Float, h: Float, kind: Int, on: Boolean) {
-        val ink = if (on) primary else sub
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f * d; color = ink; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-        val inset = p.strokeWidth
-        c.drawRoundRect(RectF(inset, inset, w - inset, h - inset), 9f * d, 9f * d, p)
-        if (kind == 0) {
-            val g = GlyphDrawable(Glyphs.BLOCK, ink, dp(24f))
-            g.setBounds(0, 0, w.toInt(), h.toInt())
-            g.draw(c)
-            return
-        }
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = ink }
-        if (kind == 1) {
-            // Google Discover: 4 dots + stacked card lines
-            val cx = w * 0.5f
-            val r = 2.6f * d
-            fill.color = if (on) 0xFF4285F4.toInt() else ink; c.drawCircle(cx - 5f * d, h * 0.28f, r, fill)
-            fill.color = if (on) 0xFFEA4335.toInt() else ink; c.drawCircle(cx + 5f * d, h * 0.28f, r * 0.85f, fill)
-            fill.color = if (on) 0xFFFBBC05.toInt() else ink; c.drawCircle(cx + 5f * d, h * 0.39f, r * 0.95f, fill)
-            fill.color = if (on) 0xFF34A853.toInt() else ink; c.drawCircle(cx - 5f * d, h * 0.39f, r * 0.8f, fill)
-            fill.color = ink; fill.alpha = if (on) 140 else 95
-            c.drawRoundRect(RectF(w * 0.18f, h * 0.52f, w * 0.82f, h * 0.68f), 4f * d, 4f * d, fill)
-            c.drawRoundRect(RectF(w * 0.18f, h * 0.73f, w * 0.82f, h * 0.86f), 4f * d, 4f * d, fill)
-        } else {
-            // Skipii: red rounded pill with double-play + card below
-            val pillRect = RectF(w * 0.22f, h * 0.22f, w * 0.78f, h * 0.48f)
-            fill.color = if (on) 0xFFFF1E38.toInt() else ink
-            fill.alpha = if (on) 255 else 180
-            c.drawRoundRect(pillRect, 6f * d, 6f * d, fill)
-            val tri = android.graphics.Path()
-            val cy = pillRect.centerY()
-            val hh = pillRect.height() * 0.24f
-            val tw = pillRect.width() * 0.22f
-            fun addTri(x: Float) { tri.moveTo(x, cy - hh); tri.lineTo(x + tw, cy); tri.lineTo(x, cy + hh); tri.close() }
-            addTri(pillRect.left + pillRect.width() * 0.30f)
-            addTri(pillRect.left + pillRect.width() * 0.52f)
-            fill.color = if (on) Color.WHITE else cardColor
-            fill.alpha = 255
-            c.drawPath(tri, fill)
-            fill.color = ink; fill.alpha = if (on) 140 else 95
-            c.drawRoundRect(RectF(w * 0.18f, h * 0.56f, w * 0.82f, h * 0.72f), 4f * d, 4f * d, fill)
-            c.drawRoundRect(RectF(w * 0.18f, h * 0.77f, w * 0.65f, h * 0.85f), 3f * d, 3f * d, fill)
         }
     }
 
@@ -844,72 +684,35 @@ class SettingsSectionActivity : OneUiPage() {
     }
 
     /**
-     * Software update: mirrors Home's Update pill (AppUpdate, which stays on Home as it is). Tapping checks GitHub
-     * right away (bypassing the 6-hour timer), or installs when a newer version is ready.
+     * Software update: mirrors Home's Update pill (AppUpdate, which stays on Home as it is). With nothing newer it
+     * says Up to date; while an update downloads or installs it follows along.
      */
     private fun updateRow() {
-        var manualCheck = false
-        val trigger = {
-            val busy = AppUpdate.isChecking || AppUpdate.phase == AppUpdate.Phase.Downloading || AppUpdate.phase == AppUpdate.Phase.Installing
-            if (!busy) {
-                if (AppUpdate.available != null) {
-                    AppUpdate.install(this)
-                } else {
-                    manualCheck = true
-                    AppUpdate.checkNow(this) { if (!isDestroyed) handler.post(updateTicker) }
-                }
-                handler.post(updateTicker)
-            }
-        }
-        val refreshIcon = ImageView(this).apply {
-            setImageDrawable(GlyphDrawable(Glyphs.REFRESH, sub, dp(20f)))
-            scaleType = ImageView.ScaleType.CENTER
-        }
-        val spin = android.animation.ObjectAnimator.ofFloat(refreshIcon, View.ROTATION, 0f, 360f).apply {
-            duration = 900L
-            repeatCount = android.animation.ValueAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator()
-        }
-        val updateButton = pill("Update", glyph = Glyphs.DOWNLOAD) { trigger() }
-        val actions = FrameLayout(this).apply {
-            addView(refreshIcon, FrameLayout.LayoutParams(dp(24f), dp(24f), Gravity.END or Gravity.CENTER_VERTICAL))
-            addView(updateButton, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36f), Gravity.END or Gravity.CENTER_VERTICAL))
-        }
-        val r = row("Software update", "", primary, actions, { trigger() })
+        val button = pill("Update", glyph = Glyphs.DOWNLOAD) { AppUpdate.install(this); handler.post(updateTicker) }
+        val r = row("Software update", "", primary, button, null)
         val summary = (r.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
         updateShown = {
             val rel = AppUpdate.available
-            val checking = AppUpdate.isChecking
             val busy = AppUpdate.phase == AppUpdate.Phase.Downloading || AppUpdate.phase == AppUpdate.Phase.Installing
             summary.text = when {
-                checking -> "Checking for updates…"
-                rel != null && AppUpdate.phase == AppUpdate.Phase.Downloading -> "Downloading version ${rel.version}… ${(AppUpdate.progress * 100).toInt()}%"
-                rel != null && AppUpdate.phase == AppUpdate.Phase.Installing -> "Installing version ${rel.version}…"
-                rel != null && AppUpdate.phase == AppUpdate.Phase.Failed -> "Couldn't update to version ${rel.version}. Tap Update to try again."
-                rel != null -> "Version ${rel.version} is ready. The Update pill on Home does the same."
-                AppUpdate.lastCheckFailed -> "Couldn't check for updates. Tap to try again."
-                manualCheck && AppUpdate.lastCheckedAt > 0L -> "Up to date · checked just now"
-                else -> "Up to date · tap to check"
+                rel == null -> "Up to date"
+                AppUpdate.phase == AppUpdate.Phase.Downloading -> "Downloading version ${rel.version}… ${(AppUpdate.progress * 100).toInt()}%"
+                AppUpdate.phase == AppUpdate.Phase.Installing -> "Installing version ${rel.version}…"
+                AppUpdate.phase == AppUpdate.Phase.Failed -> "Couldn't update to version ${rel.version}. Tap Update to try again."
+                else -> "Version ${rel.version} is ready. The Update pill on Home does the same."
             }
-            updateButton.visibility = if (!checking && rel != null && !busy) View.VISIBLE else View.GONE
-            refreshIcon.visibility = if (checking || (rel == null && !busy)) View.VISIBLE else View.GONE
-            if (checking) {
-                if (!spin.isStarted) spin.start()
-            } else if (spin.isStarted) {
-                spin.cancel()
-                refreshIcon.rotation = 0f
-            }
-            checking || busy
+            button.visibility = if (rel != null && !busy) View.VISIBLE else View.GONE
+            busy
         }
         handler.post(updateTicker)
     }
 
-    /** Shows the update's state in the Software update row; true while checking, downloading, or installing. */
+    /** Shows the update's state in the Software update row; true while it's downloading or installing. */
     private var updateShown: (() -> Boolean)? = null
     private val updateTicker = object : Runnable {
         override fun run() {
             if (isDestroyed) return
-            if (updateShown?.invoke() == true) handler.postDelayed(this, 300)
+            if (updateShown?.invoke() == true) handler.postDelayed(this, 500)
         }
     }
 }

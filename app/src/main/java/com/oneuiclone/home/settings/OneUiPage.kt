@@ -1,30 +1,21 @@
 package com.oneuiclone.home.settings
 
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
-import androidx.core.graphics.ColorUtils
-import com.oneuiclone.home.motion.Easing
 import com.oneuiclone.home.ui.Fonts
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.roundToInt
 
 /**
  * One UI settings page: rounded cards (26dp), 17sp titles with functional summaries in the accent, switches tinted
@@ -76,11 +67,6 @@ abstract class OneUiPage : Activity() {
 
     /** Rows by title, for [EXTRA_HIGHLIGHT]; [row] adds each, pages add other views with [register]. */
     private val rowsByTitle = HashMap<String, View>()
-    private val dropdownSetters = HashMap<View, (Int) -> Unit>()
-
-    protected fun setDropdownSelection(row: View, selected: Int) {
-        dropdownSetters[row]?.invoke(selected)
-    }
 
     protected fun register(title: String, v: View) { rowsByTitle[title] = v }
 
@@ -266,92 +252,35 @@ abstract class OneUiPage : Activity() {
             visibility = if (summaries == null) View.GONE else View.VISIBLE
         }
         box.addView(summary)
-        val pill = View(this).apply {
-            background = GradientDrawable().apply { cornerRadius = 100f * d; setColor(primary) }
+        val seg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+            background = GradientDrawable().apply { cornerRadius = 100f * d; setColor(if (night) 0xFF2A2A2C.toInt() else 0xFFEDEDF0.toInt()) }
         }
-        var chosen = selected.coerceIn(0, options.lastIndex.coerceAtLeast(0))
-        var pos = chosen.toFloat()
-        var boldIdx = -1
-        var anim: ValueAnimator? = null
+        var chosen = selected
         val cells = ArrayList<TextView>()
-        fun applyPos(p: Float) {
-            if (cells.isEmpty()) return
-            val clamped = p.coerceIn(0f, cells.lastIndex.toFloat())
-            pos = clamped
-            val lo = floor(clamped).toInt().coerceIn(0, cells.lastIndex)
-            val hi = ceil(clamped).toInt().coerceIn(0, cells.lastIndex)
-            val frac = clamped - lo
-            pill.translationX = Easing.lerp(cells[lo].left.toFloat(), cells[hi].left.toFloat(), frac)
-            cells.forEachIndexed { idx, c ->
-                val weight = (1f - abs(clamped - idx)).coerceIn(0f, 1f)
-                c.setTextColor(ColorUtils.blendARGB(this@OneUiPage.text, onPrimary, weight))
-            }
-            val nearest = clamped.roundToInt().coerceIn(0, cells.lastIndex)
-            if (boldIdx != nearest) {
-                boldIdx = nearest
-                cells.forEachIndexed { idx, c -> c.typeface = Fonts.ui(this@OneUiPage, if (idx == nearest) 600 else 400) }
-            }
+        fun paint() = cells.forEachIndexed { i, c ->
+            val on = i == chosen
+            c.background = GradientDrawable().apply { cornerRadius = 100f * d; setColor(if (on) primary else Color.TRANSPARENT) }
+            c.setTextColor(if (on) onPrimary else this@OneUiPage.text)
+            c.typeface = Fonts.ui(this@OneUiPage, if (on) 600 else 400)
+            c.isSelected = on
         }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         options.forEachIndexed { i, o ->
             val c = TextView(this).apply {
                 text = o; gravity = Gravity.CENTER; isSingleLine = true
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                isSelected = i == chosen
-                background = RippleDrawable(
-                    ColorStateList.valueOf(if (night) 0x26FFFFFF else 0x14000000),
-                    null,
-                    GradientDrawable().apply { cornerRadius = 100f * d; setColor(Color.WHITE) },
-                )
                 setOnClickListener {
                     if (i == chosen) return@setOnClickListener
-                    val steps = abs(i - chosen)
-                    chosen = i
-                    cells.forEachIndexed { idx, cell -> cell.isSelected = idx == chosen }
-                    anim?.cancel()
-                    anim = ValueAnimator.ofFloat(pos, chosen.toFloat()).apply {
-                        duration = 280L + 30L * (steps - 1).coerceAtLeast(0)
-                        interpolator = Easing.BASIC
-                        addUpdateListener { applyPos(it.animatedValue as Float) }
-                        start()
-                    }
-                    summaries?.let {
-                        summary.animate().cancel()
-                        summary.alpha = 0.45f
-                        summary.text = it[i]
-                        summary.animate().alpha(1f).setDuration(180L).setInterpolator(Easing.BASIC).start()
-                    }
+                    chosen = i; paint()
+                    summaries?.let { summary.text = it[i] }
                     onPick(i)
                 }
             }
             cells += c
-            row.addView(c, LinearLayout.LayoutParams(0, dp(38f), 1f))
+            seg.addView(c, LinearLayout.LayoutParams(0, dp(38f), 1f))
         }
-        val seg = object : FrameLayout(this) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-                val innerW = (measuredWidth - paddingLeft - paddingRight).coerceAtLeast(0)
-                val pillW = cells.firstOrNull()?.measuredWidth?.takeIf { it > 0 } ?: (innerW / options.size.coerceAtLeast(1))
-                pill.measure(
-                    MeasureSpec.makeMeasureSpec(pillW, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(dp(38f), MeasureSpec.EXACTLY),
-                )
-            }
-            override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-                super.onLayout(changed, left, top, right, bottom)
-                applyPos(pos)
-            }
-        }.apply {
-            setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
-            background = GradientDrawable().apply { cornerRadius = 100f * d; setColor(if (night) 0xFF2A2A2C.toInt() else 0xFFEDEDF0.toInt()) }
-            addView(pill, FrameLayout.LayoutParams(0, dp(38f), Gravity.TOP or Gravity.LEFT))
-            addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38f)))
-            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {}
-                override fun onViewDetachedFromWindow(v: View) { anim?.cancel(); summary.animate().cancel() }
-            })
-        }
-        applyPos(pos)
+        paint()
         box.addView(seg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12f) })
         current?.addView(box)
         rowsByTitle[title] = box
@@ -568,14 +497,6 @@ abstract class OneUiPage : Activity() {
             val y = if (roomBelow >= menu.measuredHeight + dp(16f)) dp(6f) else -(chip.height + menu.measuredHeight + dp(6f))
             popup.showAsDropDown(chip, chip.width - menu.measuredWidth, y)
         })
-        dropdownSetters[r] = { idx ->
-            val clamped = idx.coerceIn(0, options.lastIndex.coerceAtLeast(0))
-            if (clamped != chosen) {
-                chosen = clamped
-                chip.text = options[clamped]
-                summaries?.let { ((r.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text = it[clamped] }
-            }
-        }
         return r
     }
 

@@ -60,9 +60,7 @@ class StylePreview(private val activity: Activity) {
     /** The icon settings being previewed (sliders preview before they're saved). */
     data class Look(val iconScale: Int, val themed: Boolean, val themeAll: Boolean, val plateAlpha: Float, val labels: Boolean, val dark: Boolean,
                     val minimal: Boolean, val look: String, val mode: String, val shape: String,
-                    val comicBorder: Boolean, val shine: Boolean, val themeColor: Int = 0, val iconPack: String = "",
-                    val packFallback: IconFactory.PackFallback = IconFactory.PackFallback(),
-                    val themeGlyphDark: Boolean = false, val maskUnthemed: Boolean = false) {
+                    val comicBorder: Boolean, val shine: Boolean, val themeColor: Int = 0) {
         companion object {
             /** The saved settings, with any slider being dragged in their place. */
             fun of(prefs: Prefs, iconScale: Int = prefs.iconScale, transparency: Int = prefs.glassIconTransparency) = Look(
@@ -79,10 +77,6 @@ class StylePreview(private val activity: Activity) {
                 comicBorder = prefs.comicBorder,
                 shine = prefs.iconShine,
                 themeColor = prefs.themeColor,
-                iconPack = prefs.iconPack,
-                packFallback = IconThemeActivity.packFallback(prefs, transparency),
-                themeGlyphDark = prefs.themeGlyphDark,
-                maskUnthemed = prefs.iconPackMaskUnthemed,
             )
         }
     }
@@ -122,8 +116,8 @@ class StylePreview(private val activity: Activity) {
     var version = 0; private set
     private var widgetCaptures: Map<Int, com.oneuiclone.home.widgets.WidgetManager.WidgetCapture> = emptyMap()
     private var generation = 0
-    /** Icons last made (bitmap + per-icon glass flag), and for which size and look, so a label-only change reuses them. */
-    private var icons: Map<AppKey, Pair<Bitmap, Boolean>> = emptyMap()
+    /** Icons last made, and for which size and look, so a label-only change reuses them. */
+    private var icons: Map<AppKey, Bitmap> = emptyMap()
     private var iconsFor: Any? = null
 
     /** (Re)reads the wallpapers and Home's first page, then calls [done] on the main thread. */
@@ -165,7 +159,7 @@ class StylePreview(private val activity: Activity) {
         for (k in keys.distinct()) {
             val user = users.getUserForSerialNumber(k.userSerial) ?: continue
             val info = try { launcherApps.resolveActivity(Intent(Intent.ACTION_MAIN).setComponent(k.component), user) } catch (_: Exception) { null } ?: continue
-            val raw = com.oneuiclone.home.icons.DynamicCalendarIcon.loadOrDefault(activity, info, dpi)
+            val raw = info.getIcon(dpi)
             val d = if (user == android.os.Process.myUserHandle()) raw else activity.packageManager.getUserBadgedIcon(raw, user)
             drawables[k] = info.label.toString() to d
         }
@@ -221,33 +215,13 @@ class StylePreview(private val activity: Activity) {
     fun homeView(look: Look, bright: Boolean, done: (View) -> Unit) =
         withIcons(look) { l, dp, made -> done(buildHome(l, dp, look, made, bright)) }
 
-    /** One laid-out Home item (icon, folder, widget, search pill or page dots) captured for the unlock-settle preview. */
-    class SettleItem(
-        val bitmap: Bitmap,
-        val rect: android.graphics.RectF,
-        val isDock: Boolean,
-        val isMultiCellWidget: Boolean,
-        val isChrome: Boolean,
-    )
-
-    /** Per-item Home layout + lock/home wallpapers for the live "Settle in on unlock" preview. */
-    class SettleScene(
-        val wallpaper: Bitmap,
-        val lockWallpaper: Bitmap,
-        val items: List<SettleItem>,
-        val width: Int,
-        val height: Int,
-        val density: Float,
-    )
-
     /**
      * What the App opening animation page plays (0.262): the wallpaper (display-sized), Home's first page on a clear
-     * background at [scale] of the display, the app it opens (a dock app near the middle, else any app on the page),
-     * its icon and where that sits on the display, plus [settle] for the unlock-settle preview below it.
+     * background at [scale] of the display, and the app it opens: a dock app near the middle (else any app on the
+     * page), its icon and where that sits on the display.
      */
     class OpenScene(val wallpaper: Bitmap, val home: Bitmap, val scale: Float, val key: AppKey, val label: String,
-                    val icon: Bitmap, val iconRect: android.graphics.RectF, val width: Int, val height: Int,
-                    val settle: SettleScene)
+                    val icon: Bitmap, val iconRect: android.graphics.RectF, val width: Int, val height: Int)
 
     fun openScene(look: Look, scale: Float, done: (OpenScene?) -> Unit) = withIcons(look) { l, dp, made ->
         val root = buildHome(l, dp, look, made, bright(l))
@@ -265,61 +239,25 @@ class StylePreview(private val activity: Activity) {
         // the dock's middle app (lowest row, nearest the centre)
         val pick = rects.maxWithOrNull(compareBy<Pair<IconView, Rect>> { it.second.top / (dp.cellHeight / 2) }
             .thenBy { -kotlin.math.abs(it.second.centerX() - width / 2) })
-        val app = pick?.let { (v, _) -> made.entries.firstOrNull { it.value.first === v.icon } }
+        val app = pick?.let { (v, _) -> made.entries.firstOrNull { it.value === v.icon } }
         if (pick == null || app == null) { done(null); return@withIcons }
         val wall = l.home ?: gradient(l.homeColors)
-        val lockWall = l.lock ?: wall
         val home = Bitmap.createBitmap((width * scale).toInt(), (height * scale).toInt(), Bitmap.Config.ARGB_8888)
         Canvas(home).apply { scale(scale, scale); root.draw(this) }
-
-        val settleItems = ArrayList<SettleItem>()
-        fun capture(v: View, isDock: Boolean, isMultiCellWidget: Boolean, isChrome: Boolean) {
-            if (v.visibility != View.VISIBLE || v.width <= 0 || v.height <= 0) return
-            val bw = (v.width * scale).toInt().coerceAtLeast(1)
-            val bh = (v.height * scale).toInt().coerceAtLeast(1)
-            val b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-            Canvas(b).apply { scale(scale, scale); v.draw(this) }
-            val r = Rect(0, 0, v.width, v.height)
-            root.offsetDescendantRectToMyCoords(v, r)
-            val rf = android.graphics.RectF(
-                r.left + v.translationX, r.top + v.translationY,
-                r.right + v.translationX, r.bottom + v.translationY,
-            )
-            settleItems += SettleItem(b, rf, isDock, isMultiCellWidget, isChrome)
-        }
-        val page = root.getChildAt(0) as? CellLayout
-        val hotseat = root.getChildAt(1) as? CellLayout
-        if (page != null) {
-            for (i in 0 until page.childCount) {
-                val c = page.getChildAt(i)
-                val lp = c.layoutParams as? CellLayout.LayoutParams
-                val multiWidget = c is ShotView && lp != null && (lp.spanX > 1 || lp.spanY > 1)
-                capture(c, isDock = false, isMultiCellWidget = multiWidget, isChrome = false)
-            }
-        }
-        if (hotseat != null) {
-            for (i in 0 until hotseat.childCount) {
-                capture(hotseat.getChildAt(i), isDock = true, isMultiCellWidget = false, isChrome = false)
-            }
-        }
-        for (i in 2 until root.childCount) {
-            capture(root.getChildAt(i), isDock = false, isMultiCellWidget = false, isChrome = true)
-        }
-        val settle = SettleScene(wall, lockWall, settleItems, width, height, dp.density)
-        done(OpenScene(wall, home, scale, app.key, l.drawables[app.key]?.first ?: "", app.value.first,
-            android.graphics.RectF(pick.second), width, height, settle))
+        done(OpenScene(wall, home, scale, app.key, l.drawables[app.key]?.first ?: "", app.value,
+            android.graphics.RectF(pick.second), width, height))
     }
 
     /** Frosted folders, plates and the search pill blur [full] (a display-sized wallpaper) from now on. */
     fun rebuildGlass(full: Bitmap) = glass.rebuild(full)
 
     /** Makes (or reuses) the icons for [look], then [then] on the main thread unless a newer request came in. */
-    private fun withIcons(look: Look, then: (Loaded, DeviceProfile, Map<AppKey, Pair<Bitmap, Boolean>>) -> Unit) {
+    private fun withIcons(look: Look, then: (Loaded, DeviceProfile, Map<AppKey, Bitmap>) -> Unit) {
         val l = loaded ?: return
         val gen = ++generation
         val dp = profile(look.iconScale)
-        val key = listOf(dp.iconSizePx, look.themed, look.themeAll, look.plateAlpha, look.dark, look.minimal, look.look, look.mode, look.shape, look.comicBorder, look.shine, look.themeColor, look.themeGlyphDark, look.iconPack, look.maskUnthemed, look.packFallback, iconFactory.isNight())
-        val use = { made: Map<AppKey, Pair<Bitmap, Boolean>> -> if (gen == generation) then(l, dp, made) }
+        val key = listOf(dp.iconSizePx, look.themed, look.themeAll, look.plateAlpha, look.dark, look.minimal, look.look, look.mode, look.shape, look.comicBorder, look.shine, look.themeColor, iconFactory.isNight())
+        val use = { made: Map<AppKey, Bitmap> -> if (gen == generation) then(l, dp, made) }
         if (key == iconsFor) { use(icons); return }
         io.execute {
             val made = makeIcons(l, dp, look)
@@ -332,19 +270,15 @@ class StylePreview(private val activity: Activity) {
     }
 
     /** Home's icons in [look], at [dp]'s size, in [look]'s Icon colour. Off the main thread (on [io]). */
-    private fun makeIcons(l: Loaded, dp: DeviceProfile, look: Look): Map<AppKey, Pair<Bitmap, Boolean>> {
+    private fun makeIcons(l: Loaded, dp: DeviceProfile, look: Look): Map<AppKey, Bitmap> {
         val night = iconFactory.isNight()
         iconFactory.ownColour = look.themeColor
-        val users = activity.getSystemService(UserManager::class.java)
         return l.drawables.mapValues { (k, v) ->
-            val user = users.getUserForSerialNumber(k.userSerial)
-            val r = iconFactory.homeIconResult(v.second, dp.iconSizePx, night, look.themed, look.themeAll, look.plateAlpha, look.dark, k.component.packageName, look.minimal, look.look, look.mode, look.iconPack, k.component, user, look.packFallback, look.maskUnthemed)
-            r.icon to r.needsGlass
+            iconFactory.homeIcon(v.second, dp.iconSizePx, night, look.themed, look.themeAll, look.plateAlpha, look.dark, k.component.packageName, look.minimal, look.look, look.mode).first
         }
     }
 
     private var stripsGen = 0
-    private var tilesGen = 0
 
     /**
      * The dock strip ([render]'s second bitmap) at [dockWidth] for each of [looks], handed to [done] together (main
@@ -421,7 +355,7 @@ class StylePreview(private val activity: Activity) {
     }
 
     /** Home's first page, dock, search button and dots, laid out at the full display size. */
-    private fun buildHome(l: Loaded, dp: DeviceProfile, look: Look, made: Map<AppKey, Pair<Bitmap, Boolean>>, bright: Boolean): FrameLayout {
+    private fun buildHome(l: Loaded, dp: DeviceProfile, look: Look, made: Map<AppKey, Bitmap>, bright: Boolean): FrameLayout {
         val root = FrameLayout(activity)
         val page = CellLayout(activity, dp.homeCols, dp.homeRows).apply {
             setPadding(dp.workspaceGrid.left, dp.workspaceGrid.top, dp.widthPx - dp.workspaceGrid.right, dp.heightPx - dp.workspaceGrid.bottom)
@@ -435,15 +369,15 @@ class StylePreview(private val activity: Activity) {
 
         fun itemView(item: HomeItem): View? = when (item) {
             is HomeItem.App -> {
-                val (icon, appGlass) = made[item.key] ?: return null
+                val icon = made[item.key] ?: return null
                 IconView(activity, dp).apply {
                     this.icon = icon
                     label = l.drawables[item.key]?.first ?: ""
-                    if (needsGlass(look) || appGlass) plateGlass = glass
+                    if (needsGlass(look)) plateGlass = glass
                 }
             }
             is HomeItem.Folder -> {
-                val content = l.folders[item.id].orEmpty().mapNotNull { k -> made[k]?.let { it.first to k } }
+                val content = l.folders[item.id].orEmpty().mapNotNull { k -> made[k]?.let { it to k } }
                 (if (item.large) LargeFolderIconView(activity, dp).apply {
                     folderId = item.id
                     apps = content.map { it.first to it.second }
@@ -451,18 +385,8 @@ class StylePreview(private val activity: Activity) {
                     hasCustomTint = item.color != 0
                 } else FolderIconView(activity, dp).apply { previews = content.map { it.first } }).apply {
                     label = item.title
-                    val smoked = look.dark || (look.themed && (look.look == IconFactory.LOOK_PUFFY ||
-                        (look.look == IconFactory.LOOK_IOS && IconFactory.lookNight(look.mode, iconFactory.isNight()))))
                     val seeThrough = look.themed && !look.dark && (look.plateAlpha < 1f || look.look == IconFactory.LOOK_CLEAR_COLOUR)
-                    if (this !is LargeFolderIconView && item.color == 0 && smoked) {
-                        bgColor = com.oneuiclone.home.icons.Puffy.FOLDER_TINT
-                        fillOpacity = 1f
-                        glass = this@StylePreview.glass
-                    } else if (this !is LargeFolderIconView && item.color == 0 && look.themed && look.look == IconFactory.LOOK_FLUID) {
-                        bgColor = com.oneuiclone.home.icons.Fluid.FOLDER_TINT
-                        fillOpacity = 1f
-                        glass = this@StylePreview.glass
-                    } else if (this !is LargeFolderIconView && item.color == 0 && seeThrough) {
+                    if (this !is LargeFolderIconView && item.color == 0 && seeThrough) {
                         val acc = if (look.themeColor != 0) look.themeColor else IconFactory.themeAccent(activity)
                         val ta = look.plateAlpha * (if (look.look == IconFactory.LOOK_CLEAR_COLOUR) (1f + IconFactory.CLEAR_VEIL_FOOT) / 2f else 1f)
                         bgColor = (acc and 0x00FFFFFF) or ((ta.coerceIn(0f, 1f) * 255).toInt() shl 24)
@@ -516,7 +440,7 @@ class StylePreview(private val activity: Activity) {
     /** Whether Home's wallpaper is light enough for dark labels and dots. */
     private fun bright(l: Loaded) = l.homeColors != null && (l.homeColors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
 
-    private fun drawHome(l: Loaded, dp: DeviceProfile, look: Look, made: Map<AppKey, Pair<Bitmap, Boolean>>, homeWidth: Int, dockWidth: Int): Pair<Bitmap, Bitmap> {
+    private fun drawHome(l: Loaded, dp: DeviceProfile, look: Look, made: Map<AppKey, Bitmap>, homeWidth: Int, dockWidth: Int): Pair<Bitmap, Bitmap> {
         val root = buildHome(l, dp, look, made, bright(l))
         val wall = l.home ?: gradient(l.homeColors)
         val screenW = width.toFloat()
@@ -557,8 +481,6 @@ class StylePreview(private val activity: Activity) {
     /** [themeTiles] on a clear background when [clear] (the Settings hub's Icons tile, which has the wallpaper under it). */
     fun themeTiles(looks: List<Look>, w: Int, h: Int, clear: Boolean, done: (Int, Bitmap) -> Unit) {
         val l = loaded ?: return
-        val gen = ++tilesGen
-        val users = activity.getSystemService(UserManager::class.java)
         val apps = (l.items.filter { it.container == Container.HOTSEAT }.sortedBy { it.x } +
             l.items.filter { it.container == Container.WORKSPACE }.sortedWith(compareBy({ it.y }, { it.x })))
             .filterIsInstance<HomeItem.App>().map { it.key }
@@ -574,7 +496,7 @@ class StylePreview(private val activity: Activity) {
             val patch = Bitmap.createScaledBitmap(Bitmap.createBitmap(wall, sx.coerceAtLeast(0), sy.coerceAtLeast(0),
                 cw.coerceAtMost(wall.width), ch), w, h, true)
             // Home's glass (WidgetGlass: the whole wallpaper blurred and graded), placed as the patch is
-            val frost = if (looks.none { needsGlass(it) || it.packFallback.needsGlass }) null else try {
+            val frost = if (looks.none { needsGlass(it) }) null else try {
                 WidgetGlass.blurred(width, height) { WallpaperLayer.drawFramed(it, wall); true }
             } catch (e: Exception) { null }
             val frostPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -593,27 +515,26 @@ class StylePreview(private val activity: Activity) {
             val top = (h - size * 2 - gap) / 2f
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
             for ((i, look) in looks.withIndex()) {
-                if (io.isShutdown || gen != tilesGen) return@execute
+                if (io.isShutdown) return@execute
                 iconFactory.ownColour = look.themeColor
                 val out = if (clear) Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) else patch.copy(Bitmap.Config.ARGB_8888, true)
                 val c = Canvas(out)
                 for ((j, k) in apps.withIndex()) {
                     val d = l.drawables[k]?.second ?: continue
-                    val user = users.getUserForSerialNumber(k.userSerial)
-                    val rendered = try {
-                        iconFactory.homeIconResult(d, size, night, look.themed, look.themeAll, look.plateAlpha, look.dark,
-                            k.component.packageName, look.minimal, look.look, look.mode, look.iconPack, k.component, user, look.packFallback, look.maskUnthemed)
+                    val icon = try {
+                        iconFactory.homeIcon(d, size, night, look.themed, look.themeAll, look.plateAlpha, look.dark,
+                            k.component.packageName, look.minimal, look.look, look.mode).first
                     } catch (e: Exception) { continue }
                     val x = left + (j % 2) * (size + gap)
                     val y = top + (j / 2) * (size + gap)
-                    if (frost != null && (needsGlass(look) || rendered.needsGlass)) {
+                    if (frost != null && needsGlass(look)) {
                         plate.set(IconFactory.maskPath(size.toFloat()))
                         plate.offset(x, y)
                         c.drawPath(plate, frostPaint)
                     }
-                    c.drawBitmap(rendered.icon, x, y, paint)
+                    c.drawBitmap(icon, x, y, paint)
                 }
-                main.post { if (!io.isShutdown && gen == tilesGen) done(i, out) }
+                main.post { if (!io.isShutdown) done(i, out) }
             }
         }
     }
@@ -636,8 +557,7 @@ class StylePreview(private val activity: Activity) {
         val c = Canvas(out)
         val k = outWidth / width.toFloat()
         c.scale(k, k)
-        val lockBmp = l.lock ?: gradient(l.lockColors)
-        c.drawBitmap(lockBmp, null, android.graphics.Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+        c.drawBitmap(l.lock ?: gradient(l.lockColors), 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
         val d = activity.resources.displayMetrics.density
         val bright = l.lockColors != null && (l.lockColors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
         val ink = if (bright) 0xFF1B1B1F.toInt() else 0xFFFFFFFF.toInt()
