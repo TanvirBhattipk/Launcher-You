@@ -198,7 +198,40 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     val scrim = ScrimView(activity)
     val wallpaper = com.oneuiclone.home.ui.WallpaperLayer(activity).apply { drivesLive = true }
     /** Blurred wallpaper behind widgets set to Style › Blur. */
-    private val widgetGlass = com.oneuiclone.home.ui.WidgetGlass().also { g -> wallpaper.onLoaded = { g.rebuild(wallpaper); syncBlurredWallpaper() } }
+    /** Extra glass for the Customization blur sliders, one per strength in use (100 % shares [widgetGlass]). */
+    private val blurGlasses = HashMap<Int, com.oneuiclone.home.ui.WidgetGlass>()
+    private val widgetGlass = com.oneuiclone.home.ui.WidgetGlass().also { g ->
+        wallpaper.onLoaded = { g.rebuild(wallpaper); blurGlasses.values.forEach { it.rebuild(wallpaper) }; syncBlurredWallpaper() }
+    }
+
+    private fun glassAt(blur: Int): com.oneuiclone.home.ui.WidgetGlass = if (blur >= 100) widgetGlass else blurGlasses.getOrPut(blur) {
+        com.oneuiclone.home.ui.WidgetGlass(com.oneuiclone.home.ui.WidgetGlass.LEVEL * blur / 100f).also { it.rebuild(wallpaper) }
+    }
+
+    /** Drops the glasses no slider asks for any more. */
+    private fun pruneGlasses() {
+        val used = setOf(prefs.drawerBarBlur, prefs.searchBarBlur, prefs.dockPlateBlur)
+        blurGlasses.entries.removeAll { e -> (e.key !in used).also { if (it) e.value.destroy() } }
+    }
+
+    private fun applyBackgroundPrefs() {
+        background.appsBlur = prefs.appsBlurAmount / 100f
+        background.appsFade = prefs.drawerTransparency / 100f
+        background.searchFade = prefs.searchTransparency / 100f
+    }
+
+    private var searchShareAnim: android.animation.ValueAnimator? = null
+
+    /** Moves the background between the Apps screen's transparency (0) and search's (1). */
+    private fun shareSearchBackground(to: Float, animate: Boolean = true) {
+        searchShareAnim?.cancel()
+        if (!animate) { background.searchShare = to; return }
+        searchShareAnim = android.animation.ValueAnimator.ofFloat(background.searchShare, to).apply {
+            duration = 200
+            addUpdateListener { background.searchShare = it.animatedValue as Float }
+            start()
+        }
+    }
     val background = BackgroundController(activity, scrim, wallpaper)
     val homeLayer = FrameLayout(activity)
     val appsLayer = FrameLayout(activity)
@@ -555,6 +588,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             iconScale = prefs.iconScale / 100f, labelScale = prefs.labelScale / 100f,
             homePadTopDp = prefs.homePadTop.toFloat(), homePadBottomDp = prefs.homePadBottom.toFloat(),
             strictGrid = prefs.iosGrid,
+            appsIconPadDp = prefs.appsRowPad.toFloat(), dockIconLiftDp = prefs.dockIconPad.toFloat(),
             stSideDp = prefs.stSide.toFloat(), stLabelPillDp = prefs.stLabelPill.toFloat(),
             stPillPlateDp = prefs.stPillPlate.toFloat(), stPlateHDp = prefs.stPlateH.toFloat(),
             stPlateInsetDp = prefs.stPlateInset.toFloat(), stDockSpacingDp = prefs.stDockSpacing.toFloat(),
@@ -626,8 +660,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         })
         homeSearch = HomeSearchButton(activity, dp, activity.getString(R.string.search_hint))
         homeSearch.setOnClickListener { openSearch(fromHome = true) }
-        // the folders' glass at the folders' default transparency
-        homeSearch.glassTransparency = com.oneuiclone.home.widgets.WidgetStyles.FOLDER_DEFAULT_TRANSPARENCY / 100f
+        // the folders' glass, at the Search pill transparency slider (default: the folders' own)
+        homeSearch.glassTransparency = prefs.pillTransparency / 100f
         homeSearch.glass = widgetGlass
         homeLayer.addView(homeSearch, FrameLayout.LayoutParams(homeSearch.pillWidth, homeSearch.pillHeight).apply {
             topMargin = dp.indicatorRect.top + (dp.indicatorRect.height() - homeSearch.pillHeight) / 2
@@ -645,7 +679,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         })
         indicator.leadingGapPx = dp.dp(6f)
         indicator.leadingPx = homeSearch.pillWidth.toFloat()
-                val shift = rowShift(homeSearch.pillHeight)
+                val shift = rowShift(homeSearch.pillHeight) - dp.dpi(prefs.pillOffset.toFloat())   // slider: up +
         if (shift != 0) {
             for (v in listOf<View>(indicator, homeSearch, updatePill)) {
                 (v.layoutParams as FrameLayout.LayoutParams).topMargin += shift
@@ -658,8 +692,11 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         if (searchRowHidden) { indicator.visibility = View.INVISIBLE; homeSearch.visibility = View.INVISIBLE }
         AppUpdate.onChanged = { syncUpdatePill() }
         syncUpdatePill()
-          dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, widgetGlass).also { plate ->
-            val r = dp.hotseatRect
+          pruneGlasses()
+        dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, glassAt(prefs.dockPlateBlur)).also { plate ->
+            // the plate stays put when the Dock icons padding slider lifts the icons
+            val r = android.graphics.Rect(dp.hotseatRect).apply { offset(0, dp.dpi(prefs.dockIconPad.toFloat())) }
+            plate.transparency = prefs.dockPlateTransparency
             val strict = prefs.iosGrid
             val l = if (strict) dp.plateSide else maxOf(dp.dpi(8f), r.left - dp.dpi(8f))
             val rt = if (strict) dp.widthPx - dp.plateSide else minOf(dp.widthPx - dp.dpi(8f), r.right + dp.dpi(8f))
@@ -750,6 +787,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val listStart = dp.appsListTop
         // the sheet itself: rounded top just under the status bar, behind the bar and the list
         val sheetPanel = com.oneuiclone.home.ui.SheetPanel(activity, dp)
+        background.onFade = { sheetPanel.fade = it }
+        applyBackgroundPrefs()
         appsLayer.addView(sheetPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
             topMargin = dp.sheetTop
         })
@@ -764,7 +803,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 gravity = android.view.Gravity.END; topMargin = top.toInt()
             })
         }
-        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = widgetGlass)
+        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = glassAt(prefs.drawerBarBlur),
+            transparency = prefs.drawerBarTransparency)
         searchPill.setOnClickListener { openSearch() }
         // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
         appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.appsBarWidth, dp.searchBarHeight).apply {
@@ -2905,7 +2945,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             edit.reset()
             setupProfile(root.width, root.height)
         }
-        background.appsBlur = prefs.appsBlurAmount / 100f
+        applyBackgroundPrefs()
         wallpaper.reloadIfChanged()
         syncBlurredWallpaper()
         // Home is showing with no close to play (a new instance after a recreate, or a return already under way):
@@ -3721,7 +3761,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             sources = searchSources,
             firstPage = { model?.firstPageApps() ?: emptySet() },
             recent = recentRow,
-            glass = widgetGlass,
+            glass = glassAt(prefs.searchBarBlur),
+            barTransparency = prefs.searchBarTransparency,
             onOpenIntent = { v, intent ->
                 closeSearch(toHome = false)
                 launchFrom(v) { _, opts -> activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), opts) }
@@ -3739,7 +3780,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             searchPill.visibility = View.VISIBLE
             if (!searchRowHidden) homeSearch.visibility = View.VISIBLE
             removeSearch(s)
-            if (search === s) search = null
+            if (search === s) { search = null; shareSearchBackground(0f, animate = false) }
             if (state.state == StateController.State.HOME && !state.isTransitioning) restoreAppsChrome()
         }
         // above both screens, so the bar isn't faded or scaled by the Home ⇄ Apps transition
@@ -3747,6 +3788,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         search = s
         searchFromHome = fromHome
         searchPill.visibility = View.INVISIBLE
+        shareSearchBackground(1f, animate = !fromHome)
         if (fromHome) {
             homeSearch.visibility = View.INVISIBLE
             appsScroll.animate().cancel(); appsScroll.alpha = 0f; appsScroll.translationY = 0f
@@ -3933,6 +3975,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 state.goTo(StateController.State.HOME, com.oneuiclone.home.ui.AppsSearch.MORPH_MS)
         } else {
             appsScroll.animate().alpha(1f).setDuration(200).start()
+            shareSearchBackground(0f)
             s.close(drawerSearchOrigin(), lift)
         }
     }
@@ -3948,6 +3991,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         if (!s.isOpen) return
         searchFromHome = false
         searchLift = false
+        shareSearchBackground(0f)
         if (state.state != StateController.State.APPS) state.goTo(StateController.State.APPS, com.oneuiclone.home.ui.AppsSearch.MORPH_MS)
         for (v in listOf<View>(appsScroll)) {
             v.animate().cancel()
@@ -4187,6 +4231,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         backdropThread.quitSafely()
         wallpaper.destroy()
         widgetGlass.destroy()
+        blurGlasses.values.forEach { it.destroy() }
         repo?.destroy()
     }
 
