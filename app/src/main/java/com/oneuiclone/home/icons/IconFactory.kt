@@ -1,6 +1,5 @@
 package com.oneuiclone.home.icons
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -18,10 +17,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
-import android.os.Process
-import android.os.UserHandle
 import com.oneuiclone.home.R
-import java.util.Calendar
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -48,7 +44,6 @@ class IconFactory(private val context: Context) {
         val FORCE_TONAL = setOf("com.t3tools.t3code")
         /** Chrome, drawn as One UI shows it ([createChrome]) rather than from its own icon, whose layout varies by version. */
         private val CHROME = setOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary")
-        private val PHOTOS = setOf("com.google.android.apps.photos")
         /** Instagram, drawn as its crisp white camera glyph in Clear Colour ([drawInstagramGlyph]) so it doesn't wash out on glass. */
         private val INSTAGRAM = setOf("com.instagram.android", "com.instagram.lite")
         /**
@@ -119,13 +114,10 @@ class IconFactory(private val context: Context) {
         @Volatile var comicBorder = true
         /** The icons' contour (One UI's emboss: a light rim along the top, a faint dark one all round; Satin's light rim; Icons › Icon contour, Prefs.iconShine). */
         @Volatile var iconShine = true
+        /** Icons › 45° contour, 0–100 %: iOS's lit edge (bright top-left, softer bottom-right) instead of One UI's emboss; 0 = off. */
+        @Volatile var contour45 = 0
         /** Icons › Icon colour: the colour Themed and Frosted icons take (opaque ARGB), or 0 for the colour palette's (Prefs.themeColor). */
         @Volatile var themeColor = 0
-        /** Icons › Symbol colour: when true, Themed and Frosted draw their centre symbol in dark charcoal ([DARK_GLYPH_COLOR]) instead of white (Prefs.themeGlyphDark). */
-        @Volatile var themeGlyphDark = false
-        /** Dark symbol colour (Icons › Symbol colour › Dark): neutral charcoal (#474747) matching Material You's tone-30 dark glyph luminance without warm tint or pure AMOLED black. */
-        const val DARK_GLYPH_CHANNEL = 0x47
-        const val DARK_GLYPH_COLOR = 0xFF474747.toInt()
 
         /**
          * Themed and Frosted icons' plate: the picked [themeColor], or the colour palette's accent (system_accent1_400).
@@ -191,25 +183,8 @@ class IconFactory(private val context: Context) {
          * (as Minimal is Themed's white symbol alone). [createMinimalColour].
          */
         const val LOOK_MINIMAL_COLOUR = "minimalcolour"
-        /**
-         * Icon theme › Puffy: each app's symbol as a glossy puffed-up sticker in vivid colour, with a light rim and fine
-         * dots, on near-black frosted glass with a dot mesh (Neon's N1 mockup, picked 2026-11-30). [createPuffy], [Puffy].
-         */
-        const val LOOK_PUFFY = "puffy"
-        /**
-         * Icon theme › Liquid Silk: each app on its own colour filled with soft liquid waves, the symbol in pearl white or
-         * in its own colours; colourful logos on white with pastel waves (Neon's N1 Fluid mockup, picked 2026-11-30).
-         * [createFluid], [Fluid].
-         */
-        const val LOOK_FLUID = "fluid"
-        /**
-         * Icon theme › Quiet Current: plate-less single-hue icons with hue-shifted ramps and an unexpected third
-         * colour where overlapping planes meet (Concept 1 of mockups/google-ai-era-opus-mockups.html).
-         * [createQuietCurrent], [QuietCurrent].
-         */
-        const val LOOK_QUIET_CURRENT = "quietcurrent"
-        /** The looks that show the blurred wallpaper under the icon (Prefs.iconGlass): Stencil's cut-out, Clear Colour's and Puffy's glass. */
-        val GLASS_LOOKS = setOf(LOOK_STENCIL, LOOK_CLEAR_COLOUR, LOOK_PUFFY)
+        /** The looks that show the blurred wallpaper under the icon (Prefs.iconGlass): Stencil's cut-out, Clear Colour's glass. */
+        val GLASS_LOOKS = setOf(LOOK_STENCIL, LOOK_CLEAR_COLOUR)
         /**
          * Its veil over the glass is the Icon colour (as Frosted's plate), the Icon transparency see-through at the top and
          * fading to this share of that at the foot (0.231's white veil ran 30 % to 11 %); the glow along its top edge is white (16 %).
@@ -236,8 +211,6 @@ class IconFactory(private val context: Context) {
         private const val CLEAR_FULL_ART = 0.8f
         /** Under this share left, the cut took the whole symbol. */
         private const val CLEAR_EMPTY = 0.01f
-        /** Liquid Silk: a single-colour symbol covering this much of a white plate is a badge ([badge]). */
-        private const val BADGE_COVER = 0.30f
         /** clearArt: the outer ring it reads the background from (share of the icon from its centre). */
         private const val ART_RING_IN = 0.40f
         private const val ART_RING_OUT = 0.47f
@@ -331,7 +304,7 @@ class IconFactory(private val context: Context) {
         const val MODE_LIGHT = "light"
         const val MODE_DARK = "dark"
 
-        /** Whether a light/dark look or third-party icon pack is drawn in its dark version: [mode], or with dark mode ([systemNight]) for Auto. */
+        /** Whether a Dot or Prism icon is drawn in its dark version: [mode], or with dark mode ([systemNight]) for Auto. */
         fun lookNight(mode: String, systemNight: Boolean): Boolean = when (mode) {
             MODE_LIGHT -> false
             MODE_DARK -> true
@@ -349,9 +322,6 @@ class IconFactory(private val context: Context) {
             LOOK_GROOVY -> if (night) GROOVY_PLATE_DARK else GROOVY_PLATE_LIGHT
             LOOK_IOS -> if (night) IOS_DARK_PLATE else Color.WHITE
             LOOK_CLEAR_COLOUR, LOOK_MINIMAL_COLOUR -> Color.WHITE
-            LOOK_PUFFY -> Puffy.PLATE
-            LOOK_FLUID -> Color.WHITE
-            LOOK_QUIET_CURRENT -> Color.WHITE
             else -> if (night) PRISM_PLATE_DARK else PRISM_PLATE_LIGHT
         }
 
@@ -365,10 +335,6 @@ class IconFactory(private val context: Context) {
             look == LOOK_CLEAR_COLOUR -> null
             // no plate: the card fills in from nothing behind the symbol (Launcher), in the app's splash colour
             look == LOOK_MINIMAL_COLOUR -> null
-            // each app's plate is its own colour, as its splash
-            look == LOOK_FLUID -> null
-            // no plate: the card fills in from nothing behind the silhouette, in the app's splash colour
-            look == LOOK_QUIET_CURRENT -> null
             else -> lookPlate(look, night)
         }
 
@@ -381,39 +347,12 @@ class IconFactory(private val context: Context) {
          * Temporary (0.168, the white-corner bug on the user's phone): how each icon was made ("package/size" →
          * description), shown by Icons › Icon check.
          */
-        val DIAG = Diag()
-
-        /**
-         * [DIAG]'s store: what each icon was made from is kept as plain values, and only written out as text when Icon
-         * check reads it (the same text as before), not on every icon load.
-         */
-        class Diag internal constructor() {
-            private class Made(val fixed: Int, val src: Class<*>, val adaptive: Boolean, val bg: Class<*>?, val fg: Class<*>?,
-                               val mono: Boolean, val styled: Boolean, val own: Boolean, val corner: Int?,
-                               val config: Bitmap.Config?, val alpha: Boolean, val premul: Boolean, val width: Int)
-            private val made = java.util.concurrent.ConcurrentHashMap<String, Made>()
-
-            operator fun get(key: String): String? = made[key]?.run {
-                "loose at made $fixed (cleared), src ${src.simpleName}" +
-                    (if (adaptive) " (bg ${bg?.simpleName}, fg ${fg?.simpleName})" else "") +
-                    ", mono $mono, styled $styled, own icon $own; made: corner ${cornerText(corner)}, " +
-                    "$config alpha $alpha premul $premul ${width}px"
-            }
-
-            internal fun record(key: String, fixed: Int, d: Drawable, mono: Boolean, styled: Boolean, own: Boolean, out: Bitmap) {
-                val a = d as? AdaptiveIconDrawable
-                made[key] = Made(fixed, d.javaClass, a != null, a?.background?.javaClass, a?.foreground?.javaClass, mono, styled,
-                    own, if (out.isRecycled) null else out.getPixel(1, 1), out.config, out.hasAlpha(), out.isPremultiplied, out.width)
-            }
-        }
-
-        /** A corner pixel as [corner] shows it; null = the bitmap was recycled. */
-        private fun cornerText(px: Int?): String = if (px == null) "recycled" else px.let {
-            "a${Color.alpha(it)}" + if (Color.alpha(it) > 0) " #%06X".format(it and 0xFFFFFF) else ""
-        }
+        val DIAG = java.util.concurrent.ConcurrentHashMap<String, String>()
 
         /** A corner pixel just outside every icon shape: its alpha and colour, which should be "a0". */
-        fun corner(b: Bitmap): String = cornerText(if (b.isRecycled) null else b.getPixel(1, 1))
+        fun corner(b: Bitmap): String = if (b.isRecycled) "recycled" else b.getPixel(1, 1).let {
+            "a${Color.alpha(it)}" + if (Color.alpha(it) > 0) " #%06X".format(it and 0xFFFFFF) else ""
+        }
 
         /**
          * Temporary (0.170): the raw premultiplied bytes, which [Bitmap.getPixel] hides (it reports every alpha-0 pixel
@@ -476,80 +415,20 @@ class IconFactory(private val context: Context) {
     fun isNight(ctx: Context = context): Boolean =
         (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    /** Built-in Launchii theme settings used to style apps not covered by an active third-party icon pack. */
-    data class PackFallback(
-        val themed: Boolean = false,
-        val dark: Boolean = false,
-        val minimal: Boolean = false,
-        val look: String = "",
-        val plateAlpha: Float = 1f,
-    ) {
-        val enabled: Boolean get() = themed || dark
-        val needsGlass: Boolean get() = themed && (plateAlpha < 1f || look in GLASS_LOOKS)
-    }
-
-    /** Result of rendering an app icon, including whether this specific icon needs a blurred glass plate behind it. */
-    data class RenderedIcon(val icon: Bitmap, val plain: Bitmap, val needsGlass: Boolean = false)
-
     /**
      * Home screen icon (themed per the settings) to the Apps screen icon (always the app's own colours). Shared by
      * AppRepository and the Wallpaper and style preview.
      */
     fun homeIcon(d: Drawable, size: Int, night: Boolean, themed: Boolean, themeAll: Boolean, plateAlpha: Float,
                  dark: Boolean = false, pkg: String? = null, minimal: Boolean = false, look: String = "",
-                 lookMode: String = MODE_AUTO, iconPack: String = "", component: ComponentName? = null,
-                 badgeUser: UserHandle? = null, packFallback: PackFallback = PackFallback(),
-                 maskUnthemed: Boolean = true): Pair<Bitmap, Bitmap> =
-        homeIconResult(d, size, night, themed, themeAll, plateAlpha, dark, pkg, minimal, look, lookMode, iconPack, component, badgeUser, packFallback, maskUnthemed)
-            .let { it.icon to it.plain }
-
-    /** Like [homeIcon], also reporting whether this individual icon requires blurred wallpaper glass behind it. */
-    fun homeIconResult(d: Drawable, size: Int, night: Boolean, themed: Boolean, themeAll: Boolean, plateAlpha: Float,
-                       dark: Boolean = false, pkg: String? = null, minimal: Boolean = false, look: String = "",
-                       lookMode: String = MODE_AUTO, iconPack: String = "", component: ComponentName? = null,
-                       badgeUser: UserHandle? = null, packFallback: PackFallback = PackFallback(),
-                       maskUnthemed: Boolean = true): RenderedIcon {
+                 lookMode: String = MODE_AUTO): Pair<Bitmap, Bitmap> {
         val chrome = pkg in CHROME
         val normal = if (chrome) createChrome(size, dark = false) else create(d, size, night)
-        if (iconPack.isNotEmpty() && pkg != null) {
-            val packNight = lookNight(lookMode, night)
-            val themedByPack = runCatching { loadPackThemedIcon(size, iconPack, component, pkg, badgeUser, packNight) }
-                .onFailure { android.util.Log.w("IconFactory", "Icon pack failed: $iconPack for $pkg", it) }
-                .getOrNull()
-            if (themedByPack != null) {
-                val fixed = runCatching { loose(themedByPack, fix = true).first }.getOrDefault(-1)
-                DIAG.record("$pkg/$size", fixed, d, false, true, false, themedByPack)
-                return RenderedIcon(themedByPack, normal, needsGlass = false)
-            }
-            if (packFallback.enabled) {
-                val fb = homeIconResult(
-                    d, size, night,
-                    themed = packFallback.themed,
-                    themeAll = themeAll,
-                    plateAlpha = packFallback.plateAlpha,
-                    dark = packFallback.dark,
-                    pkg = pkg,
-                    minimal = packFallback.minimal,
-                    look = packFallback.look,
-                    lookMode = lookMode,
-                )
-                return fb.copy(plain = normal, needsGlass = packFallback.needsGlass)
-            }
-            val masked = if (maskUnthemed) {
-                runCatching { loadPackMaskedFallback(d, size, iconPack, component, pkg, packNight) }
-                    .onFailure { android.util.Log.w("IconFactory", "Icon pack mask failed: $iconPack for $pkg", it) }
-                    .getOrNull()
-            } else null
-            val out = masked ?: normal
-            val fixed = runCatching { loose(out, fix = true).first }.getOrDefault(-1)
-            DIAG.record("$pkg/$size", fixed, d, false, masked != null, out === normal, out)
-            return RenderedIcon(out, normal, needsGlass = false)
-        }
         val forced = pkg in FORCE_TONAL
         // a real themed version only exists for adaptive icons with a monochrome layer
         val hasMono = (d as? android.graphics.drawable.AdaptiveIconDrawable)?.monochrome != null && !forced
         val styled = themed && look.isNotEmpty() && (hasMono || themeAll || forced)
-        val out = when {
+        return when {
             dark && chrome -> createChrome(size, dark = true)
             dark && isGame(pkg) -> normal
             // one odd icon must not take Home down with it (icons load at start, so a throw here crash-loops)
@@ -558,12 +437,6 @@ class IconFactory(private val context: Context) {
             themed && look == LOOK_IOS -> runCatching { createIos(d, size, lookNight(lookMode, night), pkg) }.onFailure { android.util.Log.w("IconFactory", "Glass icon failed: $pkg", it) }.getOrNull() ?: normal
             // Clear Colour also works from each app's own icon, so every app gets it
             themed && look == LOOK_CLEAR_COLOUR -> runCatching { createClearColour(d, size, pkg, plateAlpha) }.onFailure { android.util.Log.w("IconFactory", "Clear Colour icon failed: $pkg", it) }.getOrNull() ?: normal
-            // Puffy too works from each app's own icon, so every app gets it
-            themed && look == LOOK_PUFFY -> runCatching { createPuffy(d, size, pkg) }.onFailure { android.util.Log.w("IconFactory", "Puffy icon failed: $pkg", it) }.getOrNull() ?: normal
-            // Liquid Silk too works from each app's own icon
-            themed && look == LOOK_FLUID -> runCatching { createFluid(d, size, pkg) }.onFailure { android.util.Log.w("IconFactory", "Liquid Silk icon failed: $pkg", it) }.getOrNull() ?: normal
-            // Quiet Current too works from each app's own icon, plate-less
-            themed && look == LOOK_QUIET_CURRENT -> runCatching { createQuietCurrent(d, size, pkg) }.onFailure { android.util.Log.w("IconFactory", "Quiet Current icon failed: $pkg", it) }.getOrNull() ?: normal
             themed && look == LOOK_MINIMAL_COLOUR -> runCatching { createMinimalColour(d, size, pkg) }.onFailure { android.util.Log.w("IconFactory", "Minimal Colour icon failed: $pkg", it) }.getOrNull() ?: normal
             styled -> runCatching { createLook(d, size, lookNight(lookMode, night), look, hasMono, pkg?.hashCode() ?: 0) }.onFailure { android.util.Log.w("IconFactory", "$look icon failed: $pkg", it) }.getOrNull() ?: normal
             themed && minimal && hasMono -> createMinimal(d, size)
@@ -571,132 +444,14 @@ class IconFactory(private val context: Context) {
             themed && hasMono -> createThemed(d, size, night, plateAlpha)
             themed && (themeAll || forced) -> createTonal(d, size, night, plateAlpha)
             else -> normal
-        }.also { built ->
+        }.also { out ->
             // a loose pixel (colour above its alpha) is invisible to software drawing but drawn by the GPU: clear any
-            val fixed = runCatching { loose(built, fix = true).first }.getOrDefault(-1)
-            if (pkg != null) DIAG.record("$pkg/$size", fixed, d, hasMono, styled, built === normal, built)
-        }
-        val glass = themed && (plateAlpha < 1f || look in GLASS_LOOKS)
-        return RenderedIcon(out, normal, needsGlass = glass)
-    }
-
-    /**
-     * Loads and renders an explicit themed icon (including dynamic calendar & dynamic clock) from
-     * third-party icon pack [packPackage], or returns `null` when the app is not covered by the pack.
-     */
-    private fun loadPackThemedIcon(
-        size: Int,
-        packPackage: String,
-        component: ComponentName?,
-        pkg: String,
-        badgeUser: UserHandle? = null,
-        night: Boolean = isNight(),
-    ): Bitmap? {
-        val pack = IconPackManager.load(context, packPackage, night) ?: return null
-        val cal = Calendar.getInstance()
-        val dpi = context.resources.displayMetrics.densityDpi
-        val packDrawable = pack.loadDrawable(
-            component = component,
-            pkg = pkg,
-            densityDpi = dpi,
-            calendarDay = cal.get(Calendar.DAY_OF_MONTH),
-            hour24 = cal.get(Calendar.HOUR_OF_DAY),
-            minute = cal.get(Calendar.MINUTE),
-            second = cal.get(Calendar.SECOND),
-        ) ?: return null
-        val badged = if (badgeUser != null && badgeUser != Process.myUserHandle()) {
-            runCatching { context.packageManager.getUserBadgedIcon(packDrawable, badgeUser) }.getOrDefault(packDrawable)
-        } else packDrawable
-        return renderPackDrawable(badged, size)
-    }
-
-    /** Composites an unthemed app using the third-party pack's own `<iconback>`/`<iconmask>`/`<iconupon>`/`<scale>`, if defined. */
-    private fun loadPackMaskedFallback(
-        src: Drawable,
-        size: Int,
-        packPackage: String,
-        component: ComponentName?,
-        pkg: String,
-        night: Boolean = isNight(),
-    ): Bitmap? {
-        val pack = IconPackManager.load(context, packPackage, night) ?: return null
-        val dpi = context.resources.displayMetrics.densityDpi
-        val seed = component?.flattenToShortString() ?: pkg
-        val assets = pack.loadMaskAssets(seed, dpi) ?: return null
-        return compositePackFallback(src, size, assets)
-    }
-
-    /** Renders a third-party pack drawable without adding One UI's white tray or emboss, clipped to [IconShape]. */
-    private fun renderPackDrawable(d: Drawable, size: Int): Bitmap {
-        val layers = blank(size)
-        val c = Canvas(layers)
-        if (d is AdaptiveIconDrawable) {
-            drawAdaptive(c, d, size, opaqueBase = false)
-        } else {
-            drawCenteredFit(c, d, size)
-        }
-        return clip(layers, size)
-    }
-
-    /** Composites an unthemed app icon using the pack's `<iconback>`, `<iconmask>` (`DST_OUT`), `<iconupon>`, and `<scale>`. */
-    private fun compositePackFallback(src: Drawable, size: Int, assets: IconPack.MaskAssets): Bitmap {
-        // 1. Render original app artwork cleanly without One UI's tray or emboss
-        var appBmp = blank(size)
-        val appCanvas = Canvas(appBmp)
-        if (src is AdaptiveIconDrawable) {
-            drawAdaptive(appCanvas, src, size, opaqueBase = false)
-            // Shape adaptive icons when unmasked or scaled down so full-bleed squares don't show harsh corners inside circular iconbacks.
-            if (assets.mask == null || assets.scale < 0.95f) appBmp = clip(appBmp, size)
-        } else {
-            drawCenteredFit(appCanvas, src, size)
-        }
-
-        // 2. Scale centered into foreground buffer and apply iconmask via PorterDuff.Mode.DST_OUT
-        val fg = blank(size)
-        val fgCanvas = Canvas(fg)
-        val scaled = size * assets.scale
-        val left = (size - scaled) / 2f
-        val top = (size - scaled) / 2f
-        fgCanvas.drawBitmap(appBmp, null, RectF(left, top, left + scaled, top + scaled), bitmapPaint)
-        appBmp.recycle()
-
-        assets.mask?.let { maskDrawable ->
-            val maskBmp = blank(size)
-            maskDrawable.setBounds(0, 0, size, size)
-            maskDrawable.draw(Canvas(maskBmp))
-            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-            }
-            fgCanvas.drawBitmap(maskBmp, 0f, 0f, maskPaint)
-            maskBmp.recycle()
-        }
-
-        // 3. Layer stack: iconback -> masked scaled app icon -> iconupon -> IconShape clip
-        val layers = blank(size)
-        val c = Canvas(layers)
-        assets.back?.let { back ->
-            back.setBounds(0, 0, size, size)
-            back.draw(c)
-        }
-        c.drawBitmap(fg, 0f, 0f, bitmapPaint)
-        fg.recycle()
-        assets.upon?.let { upon ->
-            upon.setBounds(0, 0, size, size)
-            upon.draw(c)
-        }
-        return clip(layers, size)
-    }
-
-    private fun drawCenteredFit(c: Canvas, d: Drawable, size: Int) {
-        val iw = d.intrinsicWidth.takeIf { it > 0 } ?: size
-        val ih = d.intrinsicHeight.takeIf { it > 0 } ?: size
-        val s = size.toFloat() / max(iw, ih)
-        val w = (iw * s).roundToInt().coerceAtLeast(1)
-        val h = (ih * s).roundToInt().coerceAtLeast(1)
-        val l = (size - w) / 2
-        val t = (size - h) / 2
-        d.setBounds(l, t, l + w, t + h)
-        d.draw(c)
+            val fixed = runCatching { loose(out, fix = true).first }.getOrDefault(-1)
+            if (pkg != null) DIAG["$pkg/$size"] = "loose at made $fixed (cleared), src ${d.javaClass.simpleName}" +
+                ((d as? AdaptiveIconDrawable)?.let { " (bg ${it.background?.javaClass?.simpleName}, fg ${it.foreground?.javaClass?.simpleName})" } ?: "") +
+                ", mono $hasMono, styled $styled, own icon ${out === normal}; made: corner ${corner(out)}, " +
+                "${out.config} alpha ${out.hasAlpha()} premul ${out.isPremultiplied} ${out.width}px"
+        } to normal
     }
 
     /** Games keep their own art under Dark icons: it's an illustration, not a logo to restyle. Every other look styles them (the user's choice: Monopoly GO themed in Dot, Prism and the playful looks). */
@@ -718,33 +473,22 @@ class IconFactory(private val context: Context) {
         val res = context.resources
         val accent = accent()
         val bg = (accent and 0x00FFFFFF) or ((plateAlpha.coerceIn(0f, 1f) * 255).roundToInt() shl 24)
-        val fg = if (themeGlyphDark) DARK_GLYPH_COLOR else Color.WHITE
+        val fg = Color.WHITE
         val glyph = mono.constantState?.newDrawable(res)?.mutate() ?: mono.mutate()
         glyph.setTint(fg)
         val themed = AdaptiveIconDrawable(android.graphics.drawable.ColorDrawable(bg), glyph)
         return create(themed, size, night = false, opaqueBase = plateAlpha >= 1f)
     }
 
-    /** Minimal icon: [createThemed]'s glyph on its own, no plate ([minimal]). Falls back to the normal icon. */
-    fun createMinimal(src: Drawable, size: Int, darkGlyph: Boolean = false): Bitmap {
+    /** Minimal icon: [createThemed]'s white glyph on its own, no plate ([minimal]). Falls back to the normal icon. */
+    fun createMinimal(src: Drawable, size: Int): Bitmap {
         val mono = (src as? AdaptiveIconDrawable)?.monochrome ?: return create(src, size)
-        return minimal(monoGlyph(mono, size, if (darkGlyph) DARK_GLYPH_COLOR else Color.WHITE), size)
+        return minimal(monoGlyph(mono, size), size)
     }
 
-    /** Closed-folder preview for Frosted icons: just the symbol in the active Symbol colour (light or dark), no plate. */
-    fun frostedPreview(src: Drawable, size: Int, night: Boolean, themeAll: Boolean, pkg: String? = null): Bitmap {
-        val forced = pkg in FORCE_TONAL
-        val hasMono = (src as? AdaptiveIconDrawable)?.monochrome != null && !forced
-        return when {
-            hasMono -> createMinimal(src, size, darkGlyph = themeGlyphDark)
-            themeAll || forced -> createTonal(src, size, night, glyphOnly = true, darkGlyph = themeGlyphDark)
-            else -> create(src, size, night)
-        }
-    }
-
-    /** The monochrome layer in [tint] (white by default), at the size it has on the themed plate, clipped to the mask. */
-    private fun monoGlyph(mono: Drawable, size: Int, tint: Int = Color.WHITE): Bitmap {
-        val glyph = (mono.constantState?.newDrawable(context.resources)?.mutate() ?: mono.mutate()).apply { setTint(tint) }
+    /** The monochrome layer in white, at the size it has on the themed plate, clipped to the mask. */
+    private fun monoGlyph(mono: Drawable, size: Int): Bitmap {
+        val glyph = (mono.constantState?.newDrawable(context.resources)?.mutate() ?: mono.mutate()).apply { setTint(Color.WHITE) }
         val layers = blank(size)
         val inset = (size * 0.25f).roundToInt()
         glyph.bounds = Rect(-inset, -inset, size + inset, size + inset)
@@ -1209,18 +953,14 @@ class IconFactory(private val context: Context) {
      * paler in a closed folder (whose preview is the white glyph) than open (user, 0.252).
      */
     fun createTonal(src: Drawable, size: Int, night: Boolean = isNight(), plateAlpha: Float = 1f, glyphOnly: Boolean = false,
-                    bare: Boolean = false, darkGlyph: Boolean = !glyphOnly && themeGlyphDark): Bitmap {
+                    bare: Boolean = false): Bitmap {
         val res = context.resources
         val plate = accent()
-        // light or dark glyph (Icons › Symbol colour); detail on the other side of the plate goes the opposite way
-        val glyph = if (darkGlyph) DARK_GLYPH_COLOR else Color.WHITE
-        val away = if (darkGlyph) {
-            if (picked() != 0) androidx.core.graphics.ColorUtils.blendARGB(plate, Color.WHITE, 0.45f)
-            else res.getColor(android.R.color.system_accent1_100, null)
-        } else {
-            if (picked() != 0) androidx.core.graphics.ColorUtils.blendARGB(plate, Color.BLACK, 0.5f)
+        // white glyph in light and dark mode alike (as createThemed), so detail on the other side of the plate goes deep
+        val glyph = Color.WHITE
+        // the deep side: the palette's darker tone, or the picked colour darkened to about as far
+        val away = if (picked() != 0) androidx.core.graphics.ColorUtils.blendARGB(plate, Color.BLACK, 0.5f)
             else res.getColor(android.R.color.system_accent1_700, null)
-        }
 
         val layers = blank(size)
         val c = Canvas(layers)
@@ -1281,14 +1021,13 @@ class IconFactory(private val context: Context) {
             val up = (Math.pow((d / toward).coerceIn(0f, 1f).toDouble(), 0.75).toFloat() + chroma * 0.6f).coerceAtMost(1f)
             val dn = Math.pow((-d / from).coerceIn(0f, 1f).toDouble(), 0.9).toFloat()
             // glyph only: faint detail (a tile a shade off its background) would show as a see-through square
-            val gVal = if (darkGlyph) DARK_GLYPH_CHANNEL else 255
-            if (glyphOnly) { px[i] = Color.argb((255 * smooth(0.22f, 0.6f, up)).roundToInt(), gVal, gVal, gVal); continue }
+            if (glyphOnly) { px[i] = Color.argb((255 * smooth(0.22f, 0.6f, up)).roundToInt(), 255, 255, 255); continue }
             if (plateAlpha < 1f) {
-                // the symbol (as glyphOnly) over the plate at plateAlpha, composited
+                // the white glyph (as glyphOnly) over the plate at plateAlpha, composited
                 val g = smooth(0.22f, 0.6f, up)
                 val pa = plateAlpha.coerceIn(0f, 1f) * (1f - g)
                 val a = pa + g
-                fun ch(p: Int) = if (a <= 0f) 0 else ((p * pa + gVal * g) / a).roundToInt().coerceIn(0, 255)
+                fun ch(p: Int) = if (a <= 0f) 0 else ((p * pa + 255 * g) / a).roundToInt().coerceIn(0, 255)
                 px[i] = Color.argb((255 * a).roundToInt().coerceIn(0, 255), ch(Color.red(plate)), ch(Color.green(plate)), ch(Color.blue(plate)))
                 continue
             }
@@ -1475,484 +1214,6 @@ class IconFactory(private val context: Context) {
         iosRim(c, size, if (night && !game) IOS_RIM_DARK else IOS_RIM_LIGHT, IOS_RIM_WIDTH)
         return clip(layers, size)
     }
-
-    /**
-     * Icon theme › Puffy ([LOOK_PUFFY]): Clear Colour's symbol (the app's own colours, its plate cut away; Chrome drawn;
-     * games' art keyed out), fitted to [Puffy.SYMBOL_SPAN] of the plate and drawn by [Puffy] as a glossy sticker on smoked
-     * glass, over the blurred wallpaper Home draws under the icon. The same in light and dark mode. Art with no
-     * background to take away shows whole, smaller, on the glass. [plate] false: the sticker alone (folder previews).
-     */
-    fun createPuffy(src: Drawable, size: Int, pkg: String?, plate: Boolean = true): Bitmap {
-        val glyph = clearGlyph(src, size, pkg) ?: clearArt(src, size)
-        if (glyph == null && !plate) error("no symbol to show alone")
-        val fitted = blank(size)
-        if (glyph != null) {
-            val box = opaqueBounds(glyph)
-            if (!box.isEmpty) {
-                val k = (Puffy.SYMBOL_SPAN * size / max(box.width(), box.height())).coerceIn(0.8f, 1.45f)
-                Canvas(fitted).apply {
-                    translate(size / 2f, size / 2f)
-                    scale(k, k)
-                    translate(-box.exactCenterX(), -box.exactCenterY())
-                    drawBitmap(glyph, 0f, 0f, bitmapPaint)
-                }
-            }
-            glyph.recycle()
-        }
-        val n = size * size
-        val px = IntArray(n)
-        fitted.getPixels(px, 0, size, 0, 0, size, size)
-        fitted.recycle()
-        val shapeBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ALPHA_8)
-        Canvas(shapeBmp).drawPath(maskPath(size.toFloat()), Paint(Paint.ANTI_ALIAS_FLAG))
-        val sa = IntArray(n)
-        shapeBmp.copy(Bitmap.Config.ARGB_8888, false).also { it.getPixels(sa, 0, size, 0, 0, size, size); it.recycle() }
-        shapeBmp.recycle()
-        val shape = FloatArray(n) { (sa[it] ushr 24) / 255f }
-        val out = Puffy.render(px, shape, size, plate, iconShine)
-        val layers = blank(size)
-        layers.setPixels(out, 0, size, 0, 0, size, size)
-        if (glyph == null && plate) {
-            // nothing to puff up: the app's own icon, smaller, on the glass
-            val own = blank(size)
-            ownIcon(Canvas(own), src, size)
-            val clipped = clip(own, size)
-            val k = 0.66f
-            Canvas(layers).drawBitmap(clipped, null, RectF(size * (1 - k) / 2f, size * (1 - k) / 2f, size * (1 + k) / 2f, size * (1 + k) / 2f), bitmapPaint)
-            clipped.recycle()
-        }
-        return if (plate) clip(layers, size) else layers
-    }
-
-    /**
-     * Icon theme › Liquid Silk ([LOOK_FLUID]): the app's own icon split into its plate colour and its symbol, drawn by
-     * [Fluid]: the plate becomes the liquid waves (a gradient plate keeps its gradient, Instagram's), a white symbol
-     * turns pearl white, and a symbol with colours or dark details of its own keeps them exactly as the app draws them
-     * (Waze's own figure, Spotify's green). A white or near-white plate becomes the light plate with pastel waves in the
-     * symbol's colours (Chrome, Photos, Gmail); a black one gets charcoal waves. Games and legacy icons: the art with
-     * its background taken away ([clearArt]) on its background's colour; nothing usable: the app's own icon, smaller.
-     */
-    fun createFluid(src: Drawable, size: Int, pkg: String?): Bitmap {
-        val n = size * size
-        val s = size.toFloat()
-        var glyph: Bitmap? = null
-        var bg: IntArray? = null
-        var forcePearl = false
-        when {
-            pkg in CHROME -> {
-                glyph = blank(size).also { drawChromeLogo(Canvas(it), s / 2f, s / 2f, s * CLEAR_CHROME_RADIUS) }
-                bg = IntArray(n) { Color.WHITE }
-            }
-            pkg in INSTAGRAM -> {
-                glyph = blank(size).also { drawInstagramGlyph(Canvas(it), s / 2f, s / 2f, s * CLEAR_INSTAGRAM_SIZE) }
-                // Instagram's own gradient, gold at the lower left to violet at the top right
-                bg = IntArray(n) { i ->
-                    val t = (((i % size) / s) + (1f - (i / size) / s)) / 2f
-                    val stops = intArrayOf(0xFFFFC94D.toInt(), 0xFFFF6A2B.toInt(), 0xFFE52A78.toInt(), 0xFF7A3CF0.toInt())
-                    val pos = floatArrayOf(0f, 0.3f, 0.62f, 1f)
-                    var k = 0
-                    while (k < 2 && t > pos[k + 1]) k++
-                    androidx.core.graphics.ColorUtils.blendARGB(stops[k], stops[k + 1], ((t - pos[k]) / (pos[k + 1] - pos[k])).coerceIn(0f, 1f))
-                }
-                forcePearl = true
-            }
-            src is AdaptiveIconDrawable && src.foreground != null -> {
-                val inset = (size * 0.25f).roundToInt()
-                val bounds = Rect(-inset, -inset, size + inset, size + inset)
-                val g = blank(size)
-                src.foreground.bounds = bounds
-                src.foreground.draw(Canvas(g))
-                val px = IntArray(n)
-                g.getPixels(px, 0, size, 0, 0, size, size)
-                val plate = blank(size)
-                src.background?.let { it.bounds = bounds; it.draw(Canvas(plate)) }
-                val bp = IntArray(n)
-                plate.getPixels(bp, 0, size, 0, 0, size, size)
-                plate.recycle()
-                if (!isGame(pkg)) {
-                    // the plate showing through the symbol is cut out (as Clear Colour does), so only the symbol is left
-                    val drawn = px.copyOf()
-                    for (i in px.indices) {
-                        val a = Color.alpha(px[i])
-                        if (a == 0 || Color.alpha(bp[i]) < 128) continue
-                        val k = smooth(0.06f, 0.16f, colorDistance(px[i], bp[i]))
-                        if (k < 1f) px[i] = (px[i] and 0x00FFFFFF) or ((a * k).roundToInt() shl 24)
-                    }
-                    unmixEdges(px, drawn, bp, size)
-                }
-                if (coverage(px, size) in CLEAR_EMPTY..CLEAR_FULL_ART && averageColor(bp) != null) {
-                    g.setPixels(px, 0, size, 0, 0, size, size)
-                    glyph = g
-                    // a see-through background layer: the colour it has where it is drawn
-                    val avg = averageColor(bp)!!
-                    bg = IntArray(n) { if (Color.alpha(bp[it]) >= 128) bp[it] or 0xFF000000.toInt() else avg }
-                } else g.recycle()
-            }
-        }
-        if (glyph == null) {
-            // all art (a game, a legacy icon, a foreground filling the icon): the art without its background
-            val own = blank(size)
-            ownIcon(Canvas(own), src, size)
-            val op = IntArray(n)
-            own.getPixels(op, 0, size, 0, 0, size, size)
-            own.recycle()
-            val ring = ringMedian(op, size)
-            bg = IntArray(n) { ring }
-            glyph = clearArt(src, size)
-        }
-        // the plate colour, softened (a gradient stays, texture goes)
-        val base = bg!!.let { b ->
-            val r = Puffy.boxBlur(FloatArray(n) { Color.red(b[it]) / 255f }, size, s * 0.06f)
-            val gg = Puffy.boxBlur(FloatArray(n) { Color.green(b[it]) / 255f }, size, s * 0.06f)
-            val bb = Puffy.boxBlur(FloatArray(n) { Color.blue(b[it]) / 255f }, size, s * 0.06f)
-            IntArray(n) { Color.rgb((r[it] * 255).roundToInt().coerceIn(0, 255), (gg[it] * 255).roundToInt().coerceIn(0, 255), (bb[it] * 255).roundToInt().coerceIn(0, 255)) }
-        }
-        var avg = averageColor(base) ?: Color.WHITE
-        var kind = when {
-            luminance(avg) > 0.80f && chroma(avg) < 0.20f -> Fluid.Kind.LIGHT
-            luminance(avg) < 0.17f -> Fluid.Kind.DARK
-            else -> Fluid.Kind.MONO
-        }
-        // one big badge of a single colour on a white plate (YT Music's red disc): the badge's colour becomes the
-        // plate, and the white inside it (the ring and play mark, cut out with the white plate) the pearl symbol
-        val g0 = glyph
-        val bd = if (kind == Fluid.Kind.LIGHT && g0 != null && pkg !in CHROME) badge(g0, size) else null
-        if (g0 != null && bd != null) {
-            g0.recycle()
-            glyph = bd.second
-            avg = bd.first
-            for (i in base.indices) base[i] = bd.first
-            kind = Fluid.Kind.MONO
-            forcePearl = true
-        }
-        // the symbol: pearl white if it is a white (or plain light) mark; its own colours if it has any, or dark details
-        var light = 0f; var darkW = 0f; var colourW = 0f; var all = 0f
-        val fitted = blank(size)
-        var useOwn = false
-        if (glyph != null) {
-            val gp = IntArray(n)
-            glyph.getPixels(gp, 0, size, 0, 0, size, size)
-            for (p in gp) {
-                val a = (p ushr 24) / 255f
-                if (a < 0.5f) continue
-                all += a
-                val l = luminance(p); val ch = chroma(p)
-                if (l > 0.70f && ch < 0.22f) light += a
-                if (l < 0.30f) darkW += a
-                if (ch > 0.25f) colourW += a
-            }
-            val pearl = forcePearl || (kind != Fluid.Kind.LIGHT && all > 0f &&
-                light / all >= 0.75f && darkW / all < 0.06f && colourW / all < 0.12f)
-            val box = opaqueBounds(glyph)
-            if (!box.isEmpty) {
-                val span = if (pearl) Fluid.SPAN_WHITE else Fluid.SPAN_ART
-                val k = (span * size / max(box.width(), box.height())).coerceIn(0.8f, 1.45f)
-                Canvas(fitted).apply {
-                    translate(size / 2f, size / 2f)
-                    scale(k, k)
-                    translate(-box.exactCenterX(), -box.exactCenterY())
-                    drawBitmap(glyph, 0f, 0f, bitmapPaint)
-                }
-            }
-            glyph.recycle()
-            useOwn = !pearl
-        }
-        val gpx = IntArray(n)
-        fitted.getPixels(gpx, 0, size, 0, 0, size, size)
-        fitted.recycle()
-        val shapeBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ALPHA_8)
-        Canvas(shapeBmp).drawPath(maskPath(s), Paint(Paint.ANTI_ALIAS_FLAG))
-        val sa = IntArray(n)
-        shapeBmp.copy(Bitmap.Config.ARGB_8888, false).also { it.getPixels(sa, 0, size, 0, 0, size, size); it.recycle() }
-        shapeBmp.recycle()
-        val shape = FloatArray(n) { (sa[it] ushr 24) / 255f }
-        val pastels = if (kind == Fluid.Kind.LIGHT) Fluid.pastels(gpx) else intArrayOf(Color.WHITE)
-        val out = Fluid.render(base, kind, pastels, gpx, !useOwn && all > 0f, shape, size, iconShine, (pkg ?: "").hashCode())
-        val layers = blank(size)
-        layers.setPixels(out, 0, size, 0, 0, size, size)
-        if (all == 0f) {
-            // nothing to show as a symbol: the app's own icon, smaller, on its colour's waves
-            val own = blank(size)
-            ownIcon(Canvas(own), src, size)
-            val clipped = clip(own, size)
-            val k = 0.66f
-            Canvas(layers).drawBitmap(clipped, null, RectF(size * (1 - k) / 2f, size * (1 - k) / 2f, size * (1 + k) / 2f, size * (1 + k) / 2f), bitmapPaint)
-            clipped.recycle()
-        }
-        return clip(layers, size)
-    }
-
-    /**
-     * Icon theme › Quiet Current ([LOOK_QUIET_CURRENT]): plate-less single-hue icons following Concept 1 of
-     * `mockups/google-ai-era-opus-mockups.html`:
-     * - Chrome keeps the four brightened Google colours; Photos renders its warm orange-to-pink pinwheel.
-     * - Apps with a coloured/dark plate and a monochrome symbol become sculpted two-plane silhouettes in the app's
-     *   hue-shifted ramp with a glowing third colour in the overlap and a crisp white mark on top.
-     * - Apps with a coloured silhouette on a light plate (YT Music, Messages, Feedii, Waze, YouTube, Maps, etc.) keep
-     *   their own real silhouette as two overlapping planes with interior marks lifted into crisp white.
-     * - Games keep their extracted character art plate-less over Quiet Current's soft shadow.
-     */
-    fun createQuietCurrent(src: Drawable, size: Int, pkg: String?): Bitmap {
-        val n = size * size
-        val s = size.toFloat()
-        if (pkg in CHROME) return QuietCurrent.renderChrome(size, iconShine)
-        if (pkg in PHOTOS) return QuietCurrent.renderPhotos(size, iconShine)
-        if (pkg in INSTAGRAM) {
-            val g = blank(size).also { drawInstagramGlyph(Canvas(it), s / 2f, s / 2f, s * CLEAR_INSTAGRAM_SIZE) }
-            return QuietCurrent.renderPlateApp(g, QuietCurrent.HueRamp.MAGENTA, 0, size, iconShine).also { g.recycle() }
-        }
-        if (pkg in CAMERA) {
-            val g = blank(size).also { drawCameraGlyph(Canvas(it), s) }
-            return QuietCurrent.renderPlateApp(g, QuietCurrent.HueRamp.GRAPHITE, 1, size, iconShine).also { g.recycle() }
-        }
-        if (isGame(pkg)) {
-            val art = clearGlyph(src, size, pkg) ?: clearArt(src, size)
-            if (art != null) return QuietCurrent.wrapWithShadow(art, size)
-            val own = blank(size).also { ownIcon(Canvas(it), src, size) }
-            return QuietCurrent.wrapWithShadow(clip(own, size), size)
-        }
-
-        // Extract foreground glyph and plate colour from adaptive layers (or legacy fallback)
-        var fgPx: IntArray? = null
-        var bgAvg: Int? = null
-        if (src is AdaptiveIconDrawable && src.foreground != null) {
-            val inset = (size * 0.25f).roundToInt()
-            val bounds = Rect(-inset, -inset, size + inset, size + inset)
-            val gBmp = blank(size)
-            src.foreground.bounds = bounds
-            src.foreground.draw(Canvas(gBmp))
-            val px = IntArray(n)
-            gBmp.getPixels(px, 0, size, 0, 0, size, size)
-            gBmp.recycle()
-
-            val pBmp = blank(size)
-            src.background?.let { it.bounds = bounds; it.draw(Canvas(pBmp)) }
-            val bp = IntArray(n)
-            pBmp.getPixels(bp, 0, size, 0, 0, size, size)
-            pBmp.recycle()
-
-            val drawn = px.copyOf()
-            for (i in px.indices) {
-                val a = Color.alpha(px[i])
-                if (a == 0 || Color.alpha(bp[i]) < 128) continue
-                val k = smooth(0.06f, 0.16f, colorDistance(px[i], bp[i]))
-                if (k < 1f) px[i] = (px[i] and 0x00FFFFFF) or ((a * k).roundToInt() shl 24)
-            }
-            unmixEdges(px, drawn, bp, size)
-            if (coverage(px, size) in CLEAR_EMPTY..CLEAR_FULL_ART) {
-                fgPx = px
-                bgAvg = averageColor(bp) ?: Color.WHITE
-            }
-        }
-        if (fgPx == null) {
-            val own = blank(size)
-            ownIcon(Canvas(own), src, size)
-            val op = IntArray(n)
-            own.getPixels(op, 0, size, 0, 0, size, size)
-            own.recycle()
-            bgAvg = ringMedian(op, size)
-            val art = clearArt(src, size)
-            if (art != null) {
-                val ap = IntArray(n)
-                art.getPixels(ap, 0, size, 0, 0, size, size)
-                art.recycle()
-                fgPx = ap
-            } else {
-                val fallback = blank(size).also { ownIcon(Canvas(it), src, size) }
-                return QuietCurrent.wrapWithShadow(clip(fallback, size), size)
-            }
-        }
-
-        val px = fgPx
-        val plateCol = bgAvg ?: Color.WHITE
-        val isLightPlate = luminance(plateCol) > 0.78f && chroma(plateCol) < 0.20f
-        val isDarkPlate = luminance(plateCol) < 0.18f && chroma(plateCol) < 0.20f
-        val fgDominant = dominantChromaticColor(px)
-
-        // Inspect foreground character: is it a light monochrome glyph or a coloured silhouette?
-        var fgTotal = 0f; var fgChromatic = 0f
-        for (p in px) {
-            val a = (p ushr 24) / 255f
-            if (a < 0.45f) continue
-            fgTotal += a
-            if (chroma(p) >= 0.22f) fgChromatic += a
-        }
-        val chromaticFg = fgTotal > 0f && (fgChromatic / fgTotal) >= 0.35f
-
-        // Branch 1: Coloured or dark plate with a monochrome / light symbol (Instagram, T3, Muse, Ledgii, Split, Replay, etc.)
-        if (!isLightPlate && !(isDarkPlate && chromaticFg)) {
-            val brand = if (isDarkPlate && fgDominant != null) fgDominant else plateCol
-            val ramp = QuietCurrent.pickRamp(brand)
-            val gBmp = blank(size).also { it.setPixels(px, 0, size, 0, 0, size, size) }
-            val variant = (pkg ?: "").hashCode()
-            return QuietCurrent.renderPlateApp(gBmp, ramp, variant, size, iconShine).also { gBmp.recycle() }
-        }
-
-        // Branch 2: Light plate (or solid coloured silhouette on dark plate, e.g. Spotify)
-        val ramp = if (fgDominant != null) QuietCurrent.pickRamp(fgDominant) else QuietCurrent.HueRamp.GRAPHITE
-
-        // Flood-fill outside transparency so enclosed interior marks (YT Music ring, Feedii drop, Messages dots) stay inside the silhouette
-        val solid = BooleanArray(n) { (px[it] ushr 24) >= 96 }
-        val outside = BooleanArray(n)
-        val queue = IntArray(n)
-        var head = 0; var tail = 0
-        fun push(i: Int) { if (!solid[i] && !outside[i]) { outside[i] = true; queue[tail++] = i } }
-        for (k in 0 until size) {
-            push(k); push((size - 1) * size + k); push(k * size); push(k * size + size - 1)
-        }
-        while (head < tail) {
-            val i = queue[head++]
-            val x = i % size; val y = i / size
-            if (x > 0) push(i - 1)
-            if (x < size - 1) push(i + 1)
-            if (y > 0) push(i - size)
-            if (y < size - 1) push(i + size)
-        }
-
-        // Build solid outer silhouette mask & count bounding box fill ratio
-        val silPx = IntArray(n)
-        var x0 = size; var y0 = size; var x1 = -1; var y1 = -1
-        var silCount = 0
-        for (i in 0 until n) {
-            val a = if (outside[i]) (px[i] ushr 24) else 255
-            if (a > 24) {
-                silPx[i] = (a shl 24) or 0xFFFFFF
-                if (a >= 128) {
-                    silCount++
-                    val x = i % size; val y = i / size
-                    if (x < x0) x0 = x; if (x > x1) x1 = x
-                    if (y < y0) y0 = y; if (y > y1) y1 = y
-                }
-            }
-        }
-        val boxArea = if (x1 >= x0 && y1 >= y0) (x1 - x0 + 1) * (y1 - y0 + 1) else 0
-        val fillRatio = if (boxArea > 0) silCount.toFloat() / boxArea else 0f
-        val totalCov = silCount.toFloat() / n
-
-        // Super thin wireframe glyphs on white: place as crisp white mark on a sculpted two-plane silhouette
-        if (totalCov < 0.06f || fillRatio < 0.18f) {
-            val gBmp = blank(size).also { it.setPixels(px, 0, size, 0, 0, size, size) }
-            return QuietCurrent.renderPlateApp(gBmp, ramp, (pkg ?: "").hashCode(), size, iconShine).also { gBmp.recycle() }
-        }
-
-        // Extract interior marks (transparent cutouts, enclosed bright white detail, or small dark facial detail like Waze)
-        val markPx = IntArray(n)
-        var darkInside = 0
-        if (ramp != QuietCurrent.HueRamp.GRAPHITE) {
-            for (i in 0 until n) {
-                if (!outside[i] && (px[i] ushr 24) > 128 && luminance(px[i]) < 0.24f && chroma(px[i]) < 0.16f) darkInside++
-            }
-        }
-        val keepDarkDetail = darkInside > 0 && darkInside < silCount * 0.18f
-        var markCount = 0
-        for (i in 0 until n) {
-            if (outside[i]) continue
-            val p = px[i]
-            val a = p ushr 24
-            val ma = when {
-                a < 210 -> 255 - a
-                luminance(p) > 0.80f && chroma(p) < 0.16f -> a
-                keepDarkDetail && luminance(p) < 0.24f && chroma(p) < 0.16f -> a
-                else -> 0
-            }
-            if (ma > 24) {
-                markPx[i] = (ma shl 24) or 0xFFFFFF
-                if (ma >= 128) markCount++
-            }
-        }
-
-        val silBmp = blank(size).also { it.setPixels(silPx, 0, size, 0, 0, size, size) }
-        val innerMark = if (markCount >= max(8, (silCount * 0.012f).roundToInt())) {
-            blank(size).also { it.setPixels(markPx, 0, size, 0, 0, size, size) }
-        } else null
-
-        val result = QuietCurrent.renderSilhouetteApp(silBmp, innerMark, ramp, size, iconShine)
-        silBmp.recycle()
-        innerMark?.recycle()
-        return result
-    }
-
-    /** Mode chromatic colour of [px] (weighted by alpha × chroma across 24 hue bins), or null if neutral. */
-    private fun dominantChromaticColor(px: IntArray): Int? {
-        val bins = FloatArray(24)
-        val rSum = FloatArray(24); val gSum = FloatArray(24); val bSum = FloatArray(24)
-        val hsl = FloatArray(3)
-        var total = 0f
-        for (p in px) {
-            val a = (p ushr 24) / 255f
-            if (a < 0.45f) continue
-            val ch = chroma(p)
-            if (ch < 0.16f) continue
-            androidx.core.graphics.ColorUtils.colorToHSL(p or 0xFF000000.toInt(), hsl)
-            val bin = ((hsl[0] / 15f).toInt() % 24 + 24) % 24
-            val w = a * ch
-            bins[bin] += w
-            rSum[bin] += Color.red(p) * w
-            gSum[bin] += Color.green(p) * w
-            bSum[bin] += Color.blue(p) * w
-            total += w
-        }
-        if (total < 4f) return null
-        val best = bins.indices.maxByOrNull { bins[it] } ?: return null
-        val w = bins[best]
-        if (w <= 0f) return null
-        return Color.rgb((rSum[best] / w).roundToInt().coerceIn(0, 255),
-            (gSum[best] / w).roundToInt().coerceIn(0, 255),
-            (bSum[best] / w).roundToInt().coerceIn(0, 255))
-    }
-
-    /**
-     * Liquid Silk: when [glyph] is one big badge in a single colour (at least [BADGE_COVER] of the icon, nearly all one
-     * hue), that colour and the badge's inside (its holes: what the white plate showed through) as a white symbol.
-     */
-    private fun badge(glyph: Bitmap, size: Int): Pair<Int, Bitmap>? {
-        val n = size * size
-        val px = IntArray(n)
-        glyph.getPixels(px, 0, size, 0, 0, size, size)
-        if (coverage(px, size) < BADGE_COVER) return null
-        var w = 0f; var colourW = 0f
-        val bins = FloatArray(24)
-        var r = 0f; var g = 0f; var b = 0f
-        val hsl = FloatArray(3)
-        for (p in px) {
-            val a = (p ushr 24) / 255f
-            if (a < 0.5f) continue
-            w += a
-            if (chroma(p) < 0.25f) continue
-            colourW += a
-            androidx.core.graphics.ColorUtils.colorToHSL(p or 0xFF000000.toInt(), hsl)
-            bins[(hsl[0] / 15f).toInt().coerceIn(0, 23)] += a
-            r += Color.red(p) * a; g += Color.green(p) * a; b += Color.blue(p) * a
-        }
-        if (w == 0f || colourW / w < 0.85f) return null
-        val top = bins.indices.maxByOrNull { bins[it] } ?: return null
-        val near = bins[top] + bins[(top + 1) % 24] + bins[(top + 23) % 24]
-        if (near / colourW < 0.9f) return null
-        // the holes: transparent pixels the outside can't reach
-        val solid = BooleanArray(n) { (px[it] ushr 24) >= 128 }
-        val outside = BooleanArray(n)
-        val stack = ArrayDeque<Int>()
-        for (k in 0 until size) for (i in intArrayOf(k, (size - 1) * size + k, k * size, k * size + size - 1))
-            if (!solid[i] && !outside[i]) { outside[i] = true; stack.addLast(i) }
-        while (stack.isNotEmpty()) {
-            val i = stack.removeLast()
-            val x = i % size; val y = i / size
-            for ((dx, dy) in arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
-                val xx = x + dx; val yy = y + dy
-                if (xx !in 0 until size || yy !in 0 until size) continue
-                val j = yy * size + xx
-                if (!solid[j] && !outside[j]) { outside[j] = true; stack.addLast(j) }
-            }
-        }
-        val inner = IntArray(n) { i -> if (outside[i]) 0 else (((255 - (px[i] ushr 24)) shl 24) or 0xFFFFFF) }
-        if (inner.count { (it ushr 24) > 128 } < n * 0.01f) return null
-        val out = blank(size)
-        out.setPixels(inner, 0, size, 0, 0, size, size)
-        return Color.rgb((r / colourW).roundToInt(), (g / colourW).roundToInt(), (b / colourW).roundToInt()) to out
-    }
-
-    /** A Puffy app's folder preview (AppInfo.previewIcon): the sticker alone, the folder's glass being its plate. */
-    fun puffyPreview(d: Drawable, size: Int, pkg: String?): Bitmap? = runCatching { createPuffy(d, size, pkg, plate = false) }.getOrNull()
 
     /**
      * Icon theme › Clear Colour ([LOOK_CLEAR_COLOUR]): each app's symbol in its own colours on clear frosted glass: a
@@ -2217,7 +1478,6 @@ class IconFactory(private val context: Context) {
      */
     private fun coolShiftRedSegment(px: IntArray, size: Int) {
         val hsl = FloatArray(3)
-        val out = FloatArray(3)
         val alphaRow = if (iconShine) IntArray(px.size) { px[it] ushr 24 } else null
         val step = max(1, (size * 0.014f).roundToInt())
         for (i in px.indices) {
@@ -2232,8 +1492,7 @@ class IconFactory(private val context: Context) {
             val hNew = (h - 7f + 360f) % 360f
             val sNew = (s * 1.08f).coerceIn(0f, 1f)
             val lNew = if (l < 0.44f) (l + 0.09f).coerceIn(0.44f, 0.52f) else (l - 0.02f).coerceIn(0.46f, 0.54f)
-            out[0] = hNew; out[1] = sNew; out[2] = lNew
-            val shifted = androidx.core.graphics.ColorUtils.HSLToColor(out)
+            val shifted = androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hNew, sNew, lNew))
             var rgb = androidx.core.graphics.ColorUtils.blendARGB(p or 0xFF000000.toInt(), shifted, rw)
             if (alphaRow != null) {
                 val y = i / size
@@ -2252,8 +1511,6 @@ class IconFactory(private val context: Context) {
      */
     private fun coolShiftRedPurple(px: IntArray, plain: Boolean) {
         val hsl = FloatArray(3)
-        val out = FloatArray(3)
-        fun hslToColor(h: Float, s: Float, l: Float): Int { out[0] = h; out[1] = s; out[2] = l; return androidx.core.graphics.ColorUtils.HSLToColor(out) }
         for (i in px.indices) {
             val p = px[i]
             val a = p ushr 24
@@ -2265,7 +1522,9 @@ class IconFactory(private val context: Context) {
             if (w <= 0f) {
                 // Keep warm amber/gold tail of gradients (Instagram) slightly lifted so it flows smoothly
                 if (plain && h in 28f..62f && chroma(p) > 0.25f) {
-                    val boosted = hslToColor(h, (s * 1.12f).coerceIn(0f, 1f), (l + 0.08f).coerceIn(0.58f, 0.76f))
+                    val boosted = androidx.core.graphics.ColorUtils.HSLToColor(
+                        floatArrayOf(h, (s * 1.12f).coerceIn(0f, 1f), (l + 0.08f).coerceIn(0.58f, 0.76f))
+                    )
                     px[i] = (a shl 24) or (boosted and 0x00FFFFFF)
                 }
                 continue
@@ -2275,13 +1534,13 @@ class IconFactory(private val context: Context) {
                 val hNew = (h - 5f + 360f) % 360f
                 val sNew = (s * 1.05f).coerceIn(0f, 1f)
                 val lNew = if (h >= 330f || h <= 22f) (l - 0.03f).coerceIn(0.44f, 0.50f) else (l + 0.08f).coerceIn(0.46f, 0.66f)
-                hslToColor(hNew, sNew, lNew)
+                androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hNew, sNew, lNew))
             } else {
                 // Recoloured thin/gradient glyphs (Instagram, Twitch): electric violet / cherry-pink lift
                 val hNew = if (h >= 252f) (h - 18f + 360f) % 360f else (h - 10f + 360f) % 360f
                 val sNew = (s * 1.18f).coerceIn(0f, 1f)
                 val lNew = if (h >= 252f) (l + 0.16f).coerceIn(0.54f, 0.72f) else (l + 0.14f).coerceIn(0.56f, 0.72f)
-                hslToColor(hNew, sNew, lNew)
+                androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hNew, sNew, lNew))
             }
             val blended = androidx.core.graphics.ColorUtils.blendARGB(p or 0xFF000000.toInt(), shifted, w)
             px[i] = (a shl 24) or (blended and 0x00FFFFFF)
@@ -2527,12 +1786,10 @@ class IconFactory(private val context: Context) {
             val i = y * size + x
             if (kotlin.math.hypot(x - h, y - h) / size >= ART_RING_IN && away[i] < ART_SEED) { cleared[i] = true; queue.add(i) }
         }
-        val nb = IntArray(4)
         while (queue.isNotEmpty()) {
             val i = queue.removeFirst()
             val x = i % size
-            neighbours(nb, i, x, size)
-            for (j in nb) {
+            for (j in intArrayOf(if (x > 0) i - 1 else -1, if (x < size - 1) i + 1 else -1, i - size, i + size)) {
                 if (j < 0 || j >= n || cleared[j] || away[j] >= ART_PROP || colorDistance(px[i], px[j]) >= ART_STEP) continue
                 cleared[j] = true; queue.add(j)
             }
@@ -2544,8 +1801,7 @@ class IconFactory(private val context: Context) {
             if (cleared[i]) { px[i] = 0; continue }
             val x = i % size
             var near = 1f
-            neighbours(nb, i, x, size)
-            for (j in nb) {
+            for (j in intArrayOf(if (x > 0) i - 1 else -1, if (x < size - 1) i + 1 else -1, i - size, i + size)) {
                 if (j >= 0 && j < n && cleared[j]) near = minOf(near, colorDistance(src[i], src[j]))
             }
             if (near < 1f) px[i] = (src[i] and 0x00FFFFFF) or ((Color.alpha(src[i]) * smooth(0.04f, 0.25f, near)).roundToInt() shl 24)
@@ -2554,11 +1810,6 @@ class IconFactory(private val context: Context) {
         if (cover < ART_MIN || cover > ART_MAX) { work.recycle(); return null }
         work.setPixels(px, 0, size, 0, 0, size, size)
         return work
-    }
-
-    /** [i]'s four neighbours in a [size]-wide grid (x = its column) into [out]: left, right, up, down; −1 past a side edge. */
-    private fun neighbours(out: IntArray, i: Int, x: Int, size: Int) {
-        out[0] = if (x > 0) i - 1 else -1; out[1] = if (x < size - 1) i + 1 else -1; out[2] = i - size; out[3] = i + size
     }
 
     /** How far apart two hues are, 0–180°. */
@@ -2907,12 +2158,10 @@ class IconFactory(private val context: Context) {
         // a shadow's faint outer reach: translucent pixels joined to the cleared area go with it
         val queue = ArrayDeque<Int>()
         for (i in 0 until n) if (cleared[i] == 1) queue.add(i)
-        val nb = IntArray(4)
         while (queue.isNotEmpty()) {
             val i = queue.removeFirst()
             val x = i % size
-            neighbours(nb, i, x, size)
-            for (j in nb) {
+            for (j in intArrayOf(if (x > 0) i - 1 else -1, if (x < size - 1) i + 1 else -1, i - size, i + size)) {
                 if (j < 0 || j >= n || cleared[j] == 1 || edge[j]) continue
                 val a = Color.alpha(fg[j])
                 if (a == 0 || a > 128) continue
@@ -3170,11 +2419,31 @@ class IconFactory(private val context: Context) {
 
     private fun applyEmboss(c: Canvas, size: Int) {
         if (!iconShine) return
+        if (contour45 > 0) { drawContour45(c, size); return }
         // the bitmaps follow the squircle's edge; another shape gets the same rims drawn along its own
         if (!IconShape.isSquircle) { IconShape.drawEmboss(c, size); return }
         val dst = Rect(0, 0, size, size)
         c.drawBitmap(highlight, null, dst, highlightPaint)
         c.drawBitmap(shadow, null, dst, shadowPaint)
+    }
+
+    /** iOS's 45° contour: a light line just inside the edge, bright at the top left, softer at the bottom right, faint between. */
+    private fun drawContour45(c: Canvas, size: Int) {
+        val s = size.toFloat()
+        val a = contour45 / 100f
+        fun white(x: Float): Int = (((x * a).coerceIn(0f, 1f) * 255).roundToInt() shl 24) or 0x00FFFFFF
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = s * 0.034f                              // half of it is clipped away: the line inside the edge is ~1.7 % of the icon
+            shader = android.graphics.LinearGradient(0f, 0f, s, s,
+                intArrayOf(white(0.90f), white(0.12f), white(0.06f), white(0.60f)), floatArrayOf(0f, 0.30f, 0.70f, 1f),
+                Shader.TileMode.CLAMP)
+        }
+        val path = maskPath(s)
+        c.save()
+        c.clipPath(path)
+        c.drawPath(path, p)
+        c.restore()
     }
 
     /**
