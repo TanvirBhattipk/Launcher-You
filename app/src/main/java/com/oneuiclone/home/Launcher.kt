@@ -2450,7 +2450,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         v?.iconVisible = false
         cardIcon = v
         val loadAt = android.os.SystemClock.uptimeMillis()
-        if (v != null) splashLook.loadIcon(app.activityInfo) { d ->
+        if (v != null) splashLook.loadSplashIcon(app.activityInfo, card.color) { s ->
+            val d = splashDrawable(s)
             AnimLog.log("zoom in: full icon after ${android.os.SystemClock.uptimeMillis() - loadAt}ms" + if (launchCard === card) "" else " (card gone)")
             if (launchCard === card) card.splashIcon = d
         }
@@ -2586,7 +2587,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             v?.iconVisible = false
             effectIcon = v
             val loadAt = android.os.SystemClock.uptimeMillis()
-            splashLook.loadIcon(app.activityInfo) { d ->
+            splashLook.loadSplashIcon(app.activityInfo, splash) { s ->
+                val d = splashDrawable(s)
                 AnimLog.log("open effect: full icon after ${android.os.SystemClock.uptimeMillis() - loadAt}ms")
                 if (com.oneuiclone.home.ui.LiveWallpaper.effect === e) {
                     e.splashIcon = splashCircle(d)
@@ -2604,6 +2606,24 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      * [d] at the splash's 160 dp, in a circle: an adaptive icon's layers without the system mask (they reach a
      * quarter of the size past each side, as in [com.oneuiclone.home.ui.LaunchCard]).
      */
+    /** A splash icon as one drawable: a theme's icon gets its backing disc and padding scale drawn into the 160 dp circle. */
+    private fun splashDrawable(s: com.oneuiclone.home.icons.SplashLook.SplashIcon): android.graphics.drawable.Drawable {
+        if (!s.fromTheme && s.iconBackground == null) return s.drawable
+        val px = (160f * activity.resources.displayMetrics.density).toInt()
+        val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        s.iconBackground?.let {
+            c.drawCircle(px / 2f, px / 2f, px / 2f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = it })
+        }
+        val d = s.drawable
+        val adaptive = d is android.graphics.drawable.AdaptiveIconDrawable
+        val side = (px * if (adaptive) 1f else s.scale).toInt()
+        val inset = (px - side) / 2
+        d.setBounds(inset, inset, inset + side, inset + side)
+        d.draw(c)
+        return android.graphics.drawable.BitmapDrawable(activity.resources, bmp)
+    }
+
     private fun splashCircle(d: android.graphics.drawable.Drawable): android.graphics.Bitmap {
         val px = (160f * activity.resources.displayMetrics.density).toInt()
         val full = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
@@ -2885,6 +2905,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             edit.reset()
             setupProfile(root.width, root.height)
         }
+        background.appsBlur = prefs.appsBlurAmount / 100f
         wallpaper.reloadIfChanged()
         syncBlurredWallpaper()
         // Home is showing with no close to play (a new instance after a recreate, or a return already under way):
