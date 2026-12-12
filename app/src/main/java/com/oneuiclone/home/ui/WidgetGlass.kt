@@ -187,7 +187,7 @@ class WidgetGlass(
          * The glass for a [w]×[h] window whose wallpaper [draw] paints (false when it can't): quarter size, blurred
          * and graded. Window pixels per bitmap pixel are w / its width.
          */
-        fun blurred(w: Int, h: Int, draw: (Canvas) -> Boolean): Bitmap? = blurredPair(w, h, draw)?.first
+        fun blurred(w: Int, h: Int, draw: (Canvas) -> Boolean): Bitmap? = blurredPair(w, h, LEVEL, draw)?.first
 
         /**
          * Standard + crystal glass directly from a thumbnail [thumb] framed centre-cropped onto [screenW]×[screenH]
