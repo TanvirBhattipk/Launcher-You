@@ -45,7 +45,8 @@ class QuickOpenPairView(context: Context, dp: DeviceProfile, private val frost: 
     private val toWindow = Matrix()
     private val drawnAt = Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
-        if (GlassMoves.moved(this, toWindow, drawnAt)) invalidate()
+        toWindow.reset(); transformMatrixToGlobal(toWindow)
+        if (toWindow != drawnAt) invalidate()
         true
     }
     private val slop = ViewConfiguration.get(context).scaledTouchSlop

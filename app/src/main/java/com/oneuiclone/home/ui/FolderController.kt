@@ -113,14 +113,8 @@ class FolderController(
     private var folder: HomeItem.Folder? = null
     /** The open folder's apps, in the order shown. */
     private var folderItems: List<HomeItem.App> = emptyList()
-    /** Snapshot of what the open panel currently displays, so [sync] only rebuilds when something actually changed. */
-    private var displayedTitle = ""
-    private var displayedColor = 0
-    private var displayedIcons: List<Pair<Bitmap?, CharSequence>> = emptyList()
     /** An app from the folder is being dragged: the panel stays attached (it has the touch stream) until it ends. */
     private var dragging = false
-    /** The current close animation is a drag-exit or dissolve fade (stale panel: never reverse it on tap). */
-    private var exitingDrag = false
     /** How open the folder is (0..1), last set by [report]. */
     private var openness = 0f
     /** A pop-up's dim over everything behind the card: just under [overlay], so an app opened from the folder
@@ -143,8 +137,28 @@ class FolderController(
 
     private class Flier(val view: FlyingIcon, val from: RectF, val to: RectF)
 
-    private fun buildPanel(dp: DeviceProfile, icon: FolderIconView, folder: HomeItem.Folder, apps: List<AppInfo>,
-                           items: List<HomeItem.App>, anchor: Rect): FolderPanel {
+    /** [placeholder]: the last app is one being dragged in, its cell left empty until it's dropped. */
+    fun open(icon: FolderIconView, folder: HomeItem.Folder, apps: List<AppInfo>, items: List<HomeItem.App> = emptyList(),
+             placeholder: Boolean = false) {
+        if (isOpen || dragging) return
+        if (anim?.isRunning == true) {
+            // tapped again while it closes: it turns round where it is
+            val p = panel
+            if (p != null && !placeholder && this.folder?.id == folder.id) {
+                isOpen = true
+                p.passThrough = false
+                runAnimation(open = true)
+                return
+            }
+            finishClose()
+        }
+        val dp = dpProvider()
+        isOpen = true
+        source = icon
+        this.folder = folder
+        folderItems = items
+        val anchor = Rect().also { icon.iconBoundsOnScreen(it) }
+        restRect.set(anchor)
         val p = FolderPanel(context, dp, folder, apps, onLaunch, { title -> onRename(folder, title) }, { close() },
             if (popupFolders()) android.graphics.PointF(anchor.exactCenterX(), anchor.exactCenterY()) else null,
             transparency(folder)?.let { 1f - it / 100f } ?: FolderPanel.GLASS_OPACITY,
@@ -153,42 +167,9 @@ class FolderController(
             (icon.bgColor and 0x00FFFFFF) or ((android.graphics.Color.alpha(icon.bgColor) * icon.fillOpacity).toInt() shl 24)) { v, i ->
             configureIcon(v, items.getOrNull(i), apps[i])
         }
+        if (placeholder) p.placeholder = p.gridIcons().lastOrNull()
         p.onAdd = { close(); onAddApps(folder) }
         p.onMore = { onFolderOptions(folder) }
-        return p
-    }
-
-    /** [placeholder]: the last app is one being dragged in, its cell left empty until it's dropped. */
-    fun open(icon: FolderIconView, folder: HomeItem.Folder, apps: List<AppInfo>, items: List<HomeItem.App> = emptyList(),
-             placeholder: Boolean = false) {
-        if (isOpen || (!placeholder && dragging)) return
-        if (anim?.isRunning == true) {
-            // tapped again while it closes: it turns round where it is (only if not a stale drag-exit/dissolve and contents still match)
-            val p = panel
-            if (p != null && !placeholder && !exitingDrag && this.folder?.id == folder.id &&
-                folderItems.size == items.size && folderItems.indices.all { folderItems[it].id == items[it].id } &&
-                displayedTitle == folder.title && displayedColor == folder.color) {
-                isOpen = true
-                p.passThrough = false
-                if (p.isPopup) p.alpha = 1f
-                runAnimation(open = true)
-                return
-            }
-            finishClose()
-        }
-        val dp = dpProvider()
-        isOpen = true
-        exitingDrag = false
-        source = icon
-        this.folder = folder
-        folderItems = items
-        displayedTitle = folder.title
-        displayedColor = folder.color
-        displayedIcons = apps.map { it.icon to it.label }
-        val anchor = Rect().also { icon.iconBoundsOnScreen(it) }
-        restRect.set(anchor)
-        val p = buildPanel(dp, icon, folder, apps, items, anchor)
-        if (placeholder) p.placeholder = p.gridIcons().lastOrNull()
         panel = p
         val host = overlay.parent as? ViewGroup
         if (p.isPopup && dim.parent == null && host != null) {
@@ -201,11 +182,6 @@ class FolderController(
         p.measure(View.MeasureSpec.makeMeasureSpec(dp.widthPx, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(dp.heightPx, View.MeasureSpec.EXACTLY))
         p.layout(0, 0, dp.widthPx, dp.heightPx)
-        // Large folder opened from page 2+: start on the page showing those apps so they fly cleanly in place
-        val largeStart = (icon as? LargeFolderIconView)?.pageStartIndex ?: 0
-        if (!placeholder && largeStart > 0 && p.itemsPerPage > 0) {
-            p.setPageImmediate(largeStart / p.itemsPerPage)
-        }
         // The last frame still shows Home without the card: that's the glass's backdrop.
         if (p.isPopup && !p.hasFolderGlass) backdrop?.invoke(p.trayRect) { if (panel === p) p.setBackdrop(it) }
         runAnimation(open = true)
@@ -241,8 +217,8 @@ class FolderController(
                 if (adding) close()                                       // (its empty cell would stay)
             }
             override fun drop(landed: (Rect?, Int) -> Unit) {
-                // post on overlay (always attached) so landed and model updates still run even if the panel closes
-                overlay.post {
+                // after the touch event that dropped it: the icons may change parents
+                p.post {
                     val order = p.commitReorder()
                     val f = folder
                     if (order != null && order.all { it < folderItems.size }) {
@@ -251,7 +227,7 @@ class FolderController(
                     }
                     if (adding) p.placeholder = null                      // (it shows when the drag view lands)
                     val rank = p.gridIcons().indexOf(v)
-                    overlay.post { landed(if (panel === p && p.isAttachedToWindow) p.iconRectInPanel(v) else null, rank) }
+                    p.post { landed(if (panel === p) p.iconRectInPanel(v) else null, rank) }
                 }
             }
         }
@@ -264,14 +240,7 @@ class FolderController(
     fun openForDrop(icon: FolderIconView, folder: HomeItem.Folder, apps: List<AppInfo>, items: List<HomeItem.App>): DragController.FolderDrag? {
         if (isOpen || anim?.isRunning == true) return null
         // a folder the drag came out of is still attached (its icon has the touch stream) until the touch ends
-        panel?.let { old ->
-            old.cancelOpeningTouch()
-            old.passThrough = true
-            old.visibility = View.INVISIBLE
-            lingering += old
-            panel = null
-        }
-        exitingDrag = false
+        panel?.let { lingering += it; panel = null }
         open(icon, folder, apps, items, placeholder = true)
         val p = panel ?: return null
         return beginDrag(p.gridIcons().lastOrNull() ?: return null, adding = true)
@@ -287,10 +256,7 @@ class FolderController(
     private fun exitDrag(p: FolderPanel, dragged: IconView) {
         if (!isOpen || panel !== p) return
         isOpen = false
-        exitingDrag = true
         anim?.cancel()
-        p.cancelOpeningTouch()
-        p.passThrough = true
         p.cancelReorder()
         source?.let { s ->
             val key = dragged.appInfo?.key
@@ -327,145 +293,18 @@ class FolderController(
         finishClose()
     }
 
-    /**
-     * The drag that took an app out of the folder was cancelled without its touch ending (Home intent, say): the
-     * folder lets go of it at once, with no animation. A folder the drag left (still attached, see-through, until the
-     * touch would have ended) goes away; one still open stays open. Does nothing when no such drag is going on, so
-     * it's safe to call any time.
-     */
-    fun cancelDetachedDrag() {
-        if (!dragging && lingering.isEmpty()) return
-        dragging = false
-        lingering.forEach { overlay.removeView(it) }
-        lingering.clear()
-        if (!isOpen && panel != null) finishClose()
-    }
-
-    /**
-     * Home was bound again while a folder is up: refreshes the closed folder icon reference, and if the open folder's
-     * contents changed (an app removed, uninstalled, added, renamed, or the folder dissolved), updates the panel in
-     * place or closes it cleanly.
-     */
-    fun sync(
-        findIcon: (HomeItem.Folder) -> FolderIconView?,
-        findFolder: (Long) -> HomeItem.Folder?,
-        loadApps: (HomeItem.Folder) -> Pair<List<AppInfo>, List<HomeItem.App>>,
-    ) {
+    /** Home was bound again while the folder is up: its icon is a new view now (hidden while the folder is open). */
+    fun rebound(find: (HomeItem.Folder) -> FolderIconView?) {
         val f = folder ?: return
-        val p = panel ?: return
-        val newSource = findIcon(f)
-        if (newSource != null) {
-            source = newSource
-            if (isOpen) { newSource.previewAlpha = 0f; newSource.containerAlpha = 0f }
-        }
-        if (!isOpen || dragging) return
-        val live = findFolder(f.id)
-        if (live == null) {
-            closeDissolved()
-            return
-        }
-        val (apps, items) = loadApps(live)
-        if (items.isEmpty()) {
-            closeDissolved()
-            return
-        }
-        this.folder = live
-        val sameOrder = items.size == folderItems.size && items.indices.all { items[it].id == folderItems[it].id }
-        val sameVisuals = sameOrder && apps.size == displayedIcons.size &&
-            apps.indices.all { apps[it].icon === displayedIcons[it].first && apps[it].label == displayedIcons[it].second }
-        if (sameVisuals && live.color == displayedColor) {
-            if (live.title != displayedTitle) {
-                displayedTitle = live.title
-                p.updateTitle(live.title)
-            }
-            return
-        }
-        val icon = newSource ?: source ?: return
-        rebuildOpenPanel(live, apps, items, icon, p)
-    }
-
-    /** Replaces the open folder panel in place when apps were removed/added/uninstalled while open. */
-    private fun rebuildOpenPanel(live: HomeItem.Folder, apps: List<AppInfo>, items: List<HomeItem.App>,
-                                 icon: FolderIconView, oldPanel: FolderPanel) {
-        val a = anim
-        anim = null
-        a?.cancel()
-        clearFliers()
-        val dp = dpProvider()
-        val oldPage = oldPanel.currentPage
-        val oldBackdrop = oldPanel.savedBackdrop
-        val oldTray = Rect(oldPanel.trayRect)
-        folderItems = items
-        displayedTitle = live.title
-        displayedColor = live.color
-        displayedIcons = apps.map { it.icon to it.label }
-        val newPanel = buildPanel(dp, icon, live, apps, items, restRect)
-        val idx = overlay.indexOfChild(oldPanel).coerceAtLeast(0)
-        overlay.removeView(oldPanel)
-        overlay.addView(newPanel, idx, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        newPanel.measure(View.MeasureSpec.makeMeasureSpec(dp.widthPx, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(dp.heightPx, View.MeasureSpec.EXACTLY))
-        newPanel.layout(0, 0, dp.widthPx, dp.heightPx)
-        newPanel.setPageImmediate(oldPage)
-        newPanel.opening = false
-        newPanel.contentAlpha(1f, false)
-        if (newPanel.isPopup && !newPanel.hasFolderGlass && oldBackdrop != null) {
-            newPanel.reuseBackdrop(oldBackdrop, oldTray)
-        }
-        panel = newPanel
-        shownE = 1f; shownF = 1f; shownTint = 0f; shownContent = 1f
-        if (newPanel.isPopup) report(1f) else {
-            homeContent().alpha = 0f
-            background.set(BackgroundController.Kind.FOLDER, 1f)
-        }
-        icon.previewAlpha = 0f; icon.containerAlpha = 0f
-    }
-
-    /** The open folder dissolved (down to 1 app) or disappeared: fade out cleanly instead of flying into a missing icon. */
-    private fun closeDissolved() {
-        val p = panel ?: run { finishClose(); return }
-        if (!isOpen) return
-        isOpen = false
-        exitingDrag = true
-        val old = anim; anim = null; old?.cancel()
-        clearFliers()
-        p.cancelOpeningTouch()
-        p.hideKeyboard(commit = false)
-        p.passThrough = true
-        val home = homeContent()
-        val fromHome = home.alpha
-        val fromPanel = p.alpha
-        val fromOpenness = openness
-        val popup = p.isPopup
-        val fromBg = if (!popup && background.current == BackgroundController.Kind.FOLDER) background.currentProgress else 0f
-        anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 180
-            interpolator = Easing.BASIC
-            addUpdateListener {
-                val f = it.animatedFraction
-                p.alpha = fromPanel * (1f - f)
-                val sc = 1f - 0.08f * f
-                p.scaleX = sc; p.scaleY = sc
-                if (popup) {
-                    report(fromOpenness * (1f - f))
-                } else {
-                    home.alpha = fromHome + (1f - fromHome) * f
-                    if (fromBg > 0f) background.set(BackgroundController.Kind.FOLDER, fromBg * (1f - f))
-                }
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (anim === animation && panel === p) finishClose()
-                }
-            })
-            start()
-        }
+        if (panel == null) return
+        val v = find(f) ?: return
+        source = v
+        if (isOpen) { v.previewAlpha = 0f; v.containerAlpha = 0f }
     }
 
     fun close(animate: Boolean = true) {
         if (!isOpen) return
         isOpen = false
-        panel?.cancelOpeningTouch()
         panel?.hideKeyboard()
         if (!animate) { finishClose(); return }
         // a tap while it closes is for Home (the folder icon under the shrinking card reopens it), not its apps
@@ -475,12 +314,7 @@ class FolderController(
 
     /** Closes the folder at once, open or still closing: Home is about to be covered. */
     fun closeNow() {
-        if (isOpen) close(animate = false) else if (panel != null || lingering.isNotEmpty() || anim?.isRunning == true) {
-            dragging = false
-            lingering.forEach { overlay.removeView(it) }
-            lingering.clear()
-            finishClose()
-        }
+        if (isOpen) close(animate = false) else if (anim?.isRunning == true && !dragging) finishClose()
     }
 
     /** Where the last frame left the animation, so a reversal picks up from there instead of jumping. */
@@ -513,14 +347,9 @@ class FolderController(
         val tray = p.trayRect
         val srcSize = icon.iconSizePx()
         val srcHeight = icon.iconHeightPx()
-        val large = icon as? LargeFolderIconView
         // a wide pop-up card (3×2) shrinks by its height: its centred square is what becomes the icon
         // (Icons › Folder icons › Outside: the icon's plate is smaller than the icon)
-        val startScale = if (p.isPopup && large != null) {
-            minOf(srcSize / tray.width().toFloat(), srcHeight / tray.height().toFloat()).coerceAtMost(1f)
-        } else {
-            srcSize * icon.plateScale / (if (p.isPopup) minOf(tray.width(), tray.height()) else tray.width()).toFloat()
-        }
+        val startScale = srcSize * icon.plateScale / (if (p.isPopup) minOf(tray.width(), tray.height()) else tray.width()).toFloat()
         val dx = iconRect.exactCenterX() - tray.exactCenterX()
         val dy = iconRect.exactCenterY() - tray.exactCenterY()
         p.pivotX = tray.exactCenterX()
@@ -531,22 +360,16 @@ class FolderController(
         // and ends exactly as the icon. The full folder scales out a copy of the icon's squircle instead.
         val popup = p.isPopup
         // (the icon's fill as the icon draws it: its colour at the folder's fill opacity)
-        if (popup) {
-            val fill = (icon.bgColor and 0x00FFFFFF) or ((android.graphics.Color.alpha(icon.bgColor) * icon.fillOpacity).toInt() shl 24)
-            if (large != null) {
-                p.prepareReveal(fill, android.graphics.Path(), srcSize / startScale, srcHeight / startScale, large.paneRadiusPx / startScale)
-            } else {
-                p.prepareReveal(fill,
-                    // the apps poking past the plate, from the icon into the card's coordinates: the icon (srcSize) is the
-                    // card's shorter side over plateScale, centred on the card (see startScale)
-                    icon.appShapes().apply {
-                        val k = minOf(tray.width(), tray.height()) / (srcSize * icon.plateScale)
-                        transform(android.graphics.Matrix().apply {
-                            setTranslate(-srcSize / 2f, -srcHeight / 2f); postScale(k, k); postTranslate(tray.width() / 2f, tray.height() / 2f)
-                        })
-                    })
-            }
-        }
+        if (popup) p.prepareReveal((icon.bgColor and 0x00FFFFFF) or
+            ((android.graphics.Color.alpha(icon.bgColor) * icon.fillOpacity).toInt() shl 24),
+            // the apps poking past the plate, from the icon into the card's coordinates: the icon (srcSize) is the
+            // card's shorter side over plateScale, centred on the card (see startScale)
+            icon.appShapes().apply {
+                val k = minOf(tray.width(), tray.height()) / (srcSize * icon.plateScale)
+                transform(android.graphics.Matrix().apply {
+                    setTranslate(-srcSize / 2f, -srcHeight / 2f); postScale(k, k); postTranslate(tray.width() / 2f, tray.height() / 2f)
+                })
+            })
 
         // folder container bitmap that scales with the panel
         val bgCopy = FolderBgCopy(context, icon)
@@ -554,18 +377,17 @@ class FolderController(
         bgCopy.x = iconRect.left.toFloat(); bgCopy.y = iconRect.top.toFloat()
         bgCopy.pivotX = 0f; bgCopy.pivotY = 0f
 
-        // flying preview icons (only icons on the currently visible page fly, so closing from page 2+ never flies off-screen)
+        // flying preview icons
         val previewRect = RectF()
         // (Icons › Folder icons › Pixel: the four in the preview fly to their places; the rest come with the card)
+        val large = icon as? LargeFolderIconView
         val inFolder = p.gridIcons().filter { it !== p.placeholder }
         val pageStart = large?.pageStartIndex ?: 0
         val visible = if (large != null) minOf(LargeFolderIconView.PER_PAGE, (inFolder.size - pageStart).coerceAtLeast(0))
             else minOf(icon.previewSlots, inFolder.size)
-        val activePage = p.currentPage
         (0 until visible).forEach { slot ->
             // (Pixel's preview shows the folder's top-left 2×2, not its first four; large folder flies its active page)
             val target = inFolder.getOrNull(if (large != null) pageStart + slot else icon.rankInSlot(slot)) ?: return@forEach
-            if (p.pageOf(target) != activePage) return@forEach
             icon.childRect(slot, previewRect)
             previewRect.offset(iconRect.left.toFloat(), iconRect.top.toFloat())
             val to = RectF(p.iconRectInPanel(target))
@@ -577,7 +399,7 @@ class FolderController(
         }
         icon.previewAlpha = 0f
         icon.containerAlpha = 0f
-        p.contentAlpha(content0, animating = true)
+        p.contentAlpha(content0, fliers.isNotEmpty())
         // while it opens, a tap goes by where the apps are landing (a quick tap aims at the app's place)
         p.opening = open
 
@@ -637,7 +459,7 @@ class FolderController(
                 val content = if (open) content0 + (1f - content0) * (if (popup) (ms - 100f) / 200f else (ms - 40f) / 200f).coerceIn(0f, 1f)
                     else content0 * (1f - (if (popup) ms / 160f else ms / 200f)).coerceIn(0f, 1f)
                 shownContent = content
-                p.contentAlpha(content, animating = true)
+                p.contentAlpha(content, fliers.isNotEmpty())
                 // background + home fade (DEACCEL_2)
                 if (!popup) {
                     // opened by a drag hovering on it: from the drag's background
@@ -682,12 +504,7 @@ class FolderController(
         source?.apply { previewAlpha = 1f; containerAlpha = 1f }
         source = null
         folder = null
-        folderItems = emptyList()
-        displayedTitle = ""
-        displayedColor = 0
-        displayedIcons = emptyList()
         dragging = false
-        exitingDrag = false
         // (a drag that left the folder has the background now)
         if (background.current == BackgroundController.Kind.FOLDER) background.set(BackgroundController.Kind.FOLDER, 0f)
         homeContent().alpha = 1f
@@ -709,9 +526,8 @@ class FolderController(
         private val preview = preview?.takeIf { it !== bmp }
         var mix = 1f
             set(v) { if (field != v) { field = v; if (preview != null) invalidate() } }
-        private val dst = Rect()
         override fun onDraw(canvas: Canvas) {
-            dst.set(0, 0, width, height)
+            val dst = Rect(0, 0, width, height)
             val p = preview
             if (p == null) { paint.alpha = 255; bmp?.let { shaped.draw(canvas, it, dst, paint) }; return }
             if (mix < 1f) { paint.alpha = (255 * (1f - mix)).toInt(); shaped.draw(canvas, p, dst, paint) }
@@ -817,16 +633,8 @@ class FolderPanel(
         }
     }
 
-    private val onRenameCallback = onRename
-    private var initialTitle = folder.title
-    val currentPage get() = pager.currentPage
-    val itemsPerPage get() = perPage
-    var savedBackdrop: Bitmap? = null; private set
-
-    private fun setupTitle(folder: HomeItem.Folder, sizeSp: Float) {
-        initialTitle = folder.title
+    private fun setupTitle(folder: HomeItem.Folder, onRename: (String) -> Unit, sizeSp: Float) {
         title.setText(folder.title)
-        title.hint = "Folder name"
         title.setTextColor(ink)
         title.setHintTextColor((ink and 0x00FFFFFF) or 0x80000000.toInt())
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
@@ -835,31 +643,8 @@ class FolderPanel(
         title.isSingleLine = true
         title.inputType = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_CLASS_TEXT
         title.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-        title.setOnEditorActionListener { _, _, _ -> commitRenameIfChanged(); hideKeyboard(commit = false); true }
+        title.setOnEditorActionListener { v, _, _ -> onRename(v.text.toString()); hideKeyboard(); true }
     }
-
-    fun updateTitle(text: String) {
-        initialTitle = text
-        if (!title.hasFocus() && title.text.toString() != text) title.setText(text)
-    }
-
-    private fun commitRenameIfChanged() {
-        if (popup) return
-        val edited = title.text.toString().trim()
-        if (edited != initialTitle) {
-            initialTitle = edited
-            onRenameCallback(edited)
-        }
-    }
-
-    fun setPageImmediate(page: Int) {
-        if (pager.childCount == 0) return
-        val clamped = page.coerceIn(0, pager.childCount - 1)
-        pager.setCurrentPageImmediately(clamped)
-        indicator.setPage(clamped, false)
-    }
-
-    fun pageOf(v: IconView): Int = icons.indexOf(v).let { if (it < 0) -1 else it / perPage }
 
     /** Pages of [cols]×[rows] icon cells inside [pager]; returns the page count. */
     private fun fillPages(apps: List<AppInfo>, cols: Int, rows: Int, padH: Int, padT: Int, padB: Int,
@@ -952,7 +737,6 @@ class FolderPanel(
     /** The folder icon's apps where they poke past its plate, in card coordinates ([prepareReveal]). */
     private val revealApps = android.graphics.Path()
     private val revealAppsNow = android.graphics.Path()
-    private val revealAppsMatrix = android.graphics.Matrix()
     /** The poking-out apps have sunk into the card this far into the reveal. */
     private val APPS_GONE = 0.15f
     /** The folder icon's colour over the card while it's still icon-sized (Original style). */
@@ -965,57 +749,42 @@ class FolderPanel(
      * The outline starts as the icon's own squircle plate and eases into the card's rounded rectangle: a rounded
      * rectangle all the way snapped to the squircle's rounder corners on the last frame.
      */
-    private var revealLargeRadius = -1f
-
-    fun prepareReveal(iconColor: Int, apps: android.graphics.Path,
-                      largeW: Float = 0f, largeH: Float = 0f, largeRadius: Float = -1f) {
+    fun prepareReveal(iconColor: Int, apps: android.graphics.Path) {
         val c = card ?: return
         revealApps.set(apps)
-        revealLargeRadius = largeRadius
         val w = c.width.toFloat()
         val h = c.height.toFloat()
-        if (largeRadius >= 0f && largeW > 0f && largeH > 0f) {
-            val rw = largeW.coerceAtMost(w)
-            val rh = largeH.coerceAtMost(h)
-            revealFrom.set(w / 2f - rw / 2f, h / 2f - rh / 2f, w / 2f + rw / 2f, h / 2f + rh / 2f)
-        } else {
-            val side = minOf(w, h)
-            val inset = side * 3f / 180f                                  // FolderIconView's plate inside its icon
-            revealFrom.set(w / 2f - side / 2f + inset, h / 2f - side / 2f + inset, w / 2f + side / 2f - inset, h / 2f + side / 2f - inset)
-        }
+        val side = minOf(w, h)
+        val inset = side * 3f / 180f                                  // FolderIconView's plate inside its icon
+        revealFrom.set(w / 2f - side / 2f + inset, h / 2f - side / 2f + inset, w / 2f + side / 2f - inset, h / 2f + side / 2f - inset)
         c.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: View, outline: android.graphics.Outline) {
                 val f = reveal
                 revealRect.set(revealFrom.left + (0f - revealFrom.left) * f, revealFrom.top + (0f - revealFrom.top) * f,
                     revealFrom.right + (view.width - revealFrom.right) * f, revealFrom.bottom + (view.height - revealFrom.bottom) * f)
-                if (revealLargeRadius >= 0f) {
-                    val r = revealLargeRadius + (dp.dp(28f) - revealLargeRadius) * f
-                    roundedShape(revealPath, revealRect, r, FolderController.CIRCLE_K, FolderController.CIRCLE_K)
+                // (the folder's shape: Icons › Keep folders and widgets squircle keeps it One UI's)
+                val shape = com.oneuiclone.home.icons.IconShape.container
+                if (shape == com.oneuiclone.home.icons.IconShape.SQUIRCLE) {
+                    val r = revealFrom.width() / 2f + (dp.dp(28f) - revealFrom.width() / 2f) * f
+                    roundedShape(revealPath, revealRect, r, FolderController.SQUIRCLE_V + (FolderController.CIRCLE_K - FolderController.SQUIRCLE_V) * f, FolderController.CIRCLE_K)
+                } else if (shape == com.oneuiclone.home.icons.IconShape.CIRCLE) {
+                    // a rounded rectangle is exactly a circle at the icon (one with half-side corners), so the
+                    // corners just ease from the icon's into the card's the whole way
+                    val r0 = revealFrom.width() * com.oneuiclone.home.icons.IconShape.corner(0f, shape)
+                    roundedShape(revealPath, revealRect, r0 + (dp.dp(28f) - r0) * f, FolderController.CIRCLE_K, FolderController.CIRCLE_K)
                 } else {
-                    // (the folder's shape: Icons › Keep folders and widgets squircle keeps it One UI's)
-                    val shape = com.oneuiclone.home.icons.IconShape.container
-                    if (shape == com.oneuiclone.home.icons.IconShape.SQUIRCLE) {
-                        val r = revealFrom.width() / 2f + (dp.dp(28f) - revealFrom.width() / 2f) * f
-                        roundedShape(revealPath, revealRect, r, FolderController.SQUIRCLE_V + (FolderController.CIRCLE_K - FolderController.SQUIRCLE_V) * f, FolderController.CIRCLE_K)
-                    } else if (shape == com.oneuiclone.home.icons.IconShape.CIRCLE) {
-                        // a rounded rectangle is exactly a circle at the icon (one with half-side corners), so the
-                        // corners just ease from the icon's into the card's the whole way
-                        val r0 = revealFrom.width() * com.oneuiclone.home.icons.IconShape.corner(0f, shape)
-                        roundedShape(revealPath, revealRect, r0 + (dp.dp(28f) - r0) * f, FolderController.CIRCLE_K, FolderController.CIRCLE_K)
-                    } else {
-                        // Square (iOS continuous corners), Cookie, Hexagon: a rectangle rounding into the card's corners, cut to the shape. The shape is
-                        // sized from the rectangle (as big at the icon, as big as holds it all by SHAPE_GONE), so it
-                        // eases out over the morph. (Sized from the icon, it stayed a near-square until the last
-                        // frames of a close and then snapped into the shape.)
-                        roundedShape(revealPath, revealRect, dp.dp(28f) * f, FolderController.CIRCLE_K, FolderController.CIRCLE_K)
-                        val grow = f / FolderController.SHAPE_GONE
-                        if (grow < 1f) {
-                            // (the shape fills 98 of its 100 units; the plate draws it 100/98 bigger to fill the icon)
-                            val side = maxOf(revealRect.width(), revealRect.height()) * 100f / 98f
-                            val size = side + (com.oneuiclone.home.icons.IconShape.cover(side, side) - side) * grow
-                            com.oneuiclone.home.icons.IconShape.path(revealShape, revealRect.centerX(), revealRect.centerY(), size, shape)
-                            revealPath.op(revealShape, android.graphics.Path.Op.INTERSECT)
-                        }
+                    // Square (iOS continuous corners), Cookie, Hexagon: a rectangle rounding into the card's corners, cut to the shape. The shape is
+                    // sized from the rectangle (as big at the icon, as big as holds it all by SHAPE_GONE), so it
+                    // eases out over the morph. (Sized from the icon, it stayed a near-square until the last
+                    // frames of a close and then snapped into the shape.)
+                    roundedShape(revealPath, revealRect, dp.dp(28f) * f, FolderController.CIRCLE_K, FolderController.CIRCLE_K)
+                    val grow = f / FolderController.SHAPE_GONE
+                    if (grow < 1f) {
+                        // (the shape fills 98 of its 100 units; the plate draws it 100/98 bigger to fill the icon)
+                        val side = maxOf(revealRect.width(), revealRect.height()) * 100f / 98f
+                        val size = side + (com.oneuiclone.home.icons.IconShape.cover(side, side) - side) * grow
+                        com.oneuiclone.home.icons.IconShape.path(revealShape, revealRect.centerX(), revealRect.centerY(), size, shape)
+                        revealPath.op(revealShape, android.graphics.Path.Op.INTERSECT)
                     }
                 }
                 // the apps poking past the icon's plate (Pixel, Outside): there at the icon, sinking into the card
@@ -1023,8 +792,7 @@ class FolderPanel(
                 if (!revealApps.isEmpty && f < APPS_GONE) {
                     val g = (f / APPS_GONE).let { it * it * (3f - 2f * it) }
                     val s = 1f - 0.6f * g
-                    revealAppsMatrix.setScale(s, s, view.width / 2f, view.height / 2f)
-                    revealApps.transform(revealAppsMatrix, revealAppsNow)
+                    revealApps.transform(android.graphics.Matrix().apply { setScale(s, s, view.width / 2f, view.height / 2f) }, revealAppsNow)
                     revealPath.op(revealAppsNow, android.graphics.Path.Op.UNION)
                 }
                 outline.setPath(revealPath)
@@ -1099,7 +867,6 @@ class FolderPanel(
     /** What's behind the card, captured before it opened: the card becomes frosted glass. */
     fun setBackdrop(b: Bitmap) {
         val g = glass ?: return
-        savedBackdrop = b
         g.tint = glassTint
         // A see-through card (Style › Blur) can end up dark in light mode or light in dark mode: the text follows
         // what the glass actually looks like
@@ -1113,19 +880,6 @@ class FolderPanel(
         }
         g.set(b, dp.dp(32f) * b.width / trayRect.width().toFloat())
         (card?.background as? GradientDrawable)?.setColor(glassTint)  // kept for the outline's shadow
-    }
-
-    /** Reuses an earlier panel's captured backdrop after an in-place rebuild (avoids capturing the panel itself). */
-    fun reuseBackdrop(old: Bitmap, oldTray: Rect) {
-        if (old.isRecycled || oldTray.isEmpty) return
-        val sx = old.width / oldTray.width().toFloat()
-        val sy = old.height / oldTray.height().toFloat()
-        val l = ((trayRect.left - oldTray.left) * sx).roundToInt().coerceIn(0, old.width - 1)
-        val t = ((trayRect.top - oldTray.top) * sy).roundToInt().coerceIn(0, old.height - 1)
-        val r = ((trayRect.right - oldTray.left) * sx).roundToInt().coerceIn(l + 1, old.width)
-        val b = ((trayRect.bottom - oldTray.top) * sy).roundToInt().coerceIn(t + 1, old.height)
-        val cropped = try { Bitmap.createBitmap(old, l, t, r - l, b - t) } catch (_: Exception) { old }
-        setBackdrop(cropped)
     }
 
     /** Dark text and glyphs on a light card, light ones on a dark card. */
@@ -1163,7 +917,7 @@ class FolderPanel(
         val tray = Rect((w - trayW) / 2, trayTop, (w + trayW) / 2, trayTop + trayH)
 
         // title (open_folder_title: 34sp, weight 600, #fafafa, hint #80ffffff)
-        setupTitle(folder, 34f)
+        setupTitle(folder, onRename, 34f)
         title.gravity = Gravity.CENTER
         // The spec's 5.8 % box can't hold 34sp plus EditText padding (the glyphs were clipped): size it to the
         // text, centred where that box was.
@@ -1320,12 +1074,7 @@ class FolderPanel(
         val order = orderWith(v, dragTo)
         slid.clear()
         val indices = order.map { icons.indexOf(it) }
-        if (indices.withIndex().all { it.index == it.value }) {
-            icons.forEach { it.animate().cancel(); it.translationX = 0f; it.translationY = 0f }
-            val page = icons.indexOf(v).coerceAtLeast(0) / perPage
-            if (page != pager.currentPage) setPageImmediate(page)
-            return null
-        }
+        if (indices.withIndex().all { it.index == it.value }) { icons.forEach { it.animate().cancel(); it.translationX = 0f; it.translationY = 0f }; return null }
         icons.clear(); icons.addAll(order)
         order.forEachIndexed { k, icon ->
             icon.animate().cancel(); icon.translationX = 0f; icon.translationY = 0f
@@ -1339,9 +1088,9 @@ class FolderPanel(
                 cl.requestLayout()
             }
         }
-        // the dragged app's page, so it's seen landing on screen
-        val page = order.indexOf(v).coerceAtLeast(0) / perPage
-        if (page != pager.currentPage) setPageImmediate(page)
+        // the dragged app's page, so it's seen landing
+        val page = order.indexOf(v) / perPage
+        if (page != pager.currentPage) pager.snapToPage(page)
         return indices
     }
 
@@ -1361,29 +1110,21 @@ class FolderPanel(
         return r
     }
 
-    /** Title/buttons/labels alpha during the morph (icons fly separately; non-flying icons fade with the panel). */
-    fun contentAlpha(a: Float, animating: Boolean) {
+    /** Title/buttons/labels alpha during the morph (icons fly separately). */
+    fun contentAlpha(a: Float, iconsFlying: Boolean) {
         title.alpha = a; addBtn.alpha = a; settingBtn.alpha = a; indicator.alpha = a
         icons.forEach { if (it !== placeholder) it.labelAlpha = a }
-        // the apps that don't fly from the folder icon (past its preview, or on another page) fade with the rest
-        icons.forEach { if (it !== placeholder) it.iconAlpha = if (animating) a else 1f }
-        if (!animating) icons.forEach { if (it !== placeholder) it.iconVisible = true }
+        // the apps that don't fly from the folder icon (past its preview: Pixel's fifth on) come and go with the rest
+        icons.forEach { if (it !== placeholder) it.iconAlpha = if (iconsFlying) a else 1f }
+        if (!iconsFlying) icons.forEach { if (it !== placeholder) it.iconVisible = true }
     }
 
-    fun hideKeyboard(commit: Boolean = true) {
-        if (commit) commitRenameIfChanged()
+    fun hideKeyboard() {
         if (title.hasFocus()) {
             title.clearFocus()
             context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                 ?.hideSoftInputFromWindow(title.windowToken, 0)
         }
-    }
-
-    fun cancelOpeningTouch() {
-        opening = false
-        tapping = false
-        tapApp = null
-        tapOutside = false
     }
 
     /** Closing: touches go to Home underneath. */

@@ -7,9 +7,9 @@ import android.graphics.Paint
 import kotlin.math.max
 
 /**
- * Draws the opening effects (Aura, Shutter, Orbit, Anticipate, Scan, Mist, Silk Bloom) over a wallpaper picture: for
- * Launchii's live wallpaper (its drawing thread) and for the App opening animation page's preview (0.262), so both
- * show exactly the same thing. [glow] and [palette] come from [buildGlow] / [buildPalette] for the effect's icon.
+ * Draws the opening effects (Aura, Shutter, Orbit, Anticipate, Scan, Mist) over a wallpaper picture: for Launchii's
+ * live wallpaper (its drawing thread) and for the App opening animation page's preview (0.262), so both show exactly
+ * the same thing. [glow] and [palette] come from [buildGlow] / [buildPalette] for the effect's icon.
  */
 class OpenEffectPainter(density: Float) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -26,21 +26,12 @@ class OpenEffectPainter(density: Float) {
         })
     }
     private val fxRect = android.graphics.RectF()
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val silkCols = IntArray(3)
-    private val silkHsv = FloatArray(3)
     private val splashPx = 160f * density
     /** Aura's glow and the icon's colours (Orbit, Scan, Mist) for the effect being drawn; null until built. */
     @Volatile var glow: Bitmap? = null
     @Volatile var palette: IntArray? = null
     /** A soft white disc for Orbit's glows and Mist's clouds, made once. */
     private var disc: Bitmap? = null
-    /** The blur last made for [drawPicture], and its sigma: kept while the sigma holds (once the effect is in). */
-    private var blurEffect: android.graphics.RenderEffect? = null
-    private var blurSigma = Float.NaN
-    /** Colour filters for Orbit's lights and Mist's clouds, one per light / cloud, kept while its colour holds. */
-    private val tintFilters = arrayOfNulls<android.graphics.PorterDuffColorFilter>(maxOf(ORBIT_DOTS, MIST_CLOUDS.size))
-    private val tintColours = IntArray(tintFilters.size)
 
     /**
      * One frame of [a]. A fade-out ([LiveWallpaper.OpenEffect.endAt]) draws the plain picture and the effect's
@@ -65,7 +56,6 @@ class OpenEffectPainter(density: Float) {
             LiveWallpaper.Kind.ANTICIPATE -> drawAnticipate(c, b, m, w, h)
             LiveWallpaper.Kind.SCAN -> drawScan(c, b, a, m, w, h, u)
             LiveWallpaper.Kind.MIST -> drawMist(c, b, m, w, h, u)
-            LiveWallpaper.Kind.SILK_BLOOM -> drawSilkBloom(c, b, a, m, w, h, u, now)
         }
         if (out < 1f) c.restore()
     }
@@ -85,10 +75,7 @@ class OpenEffectPainter(density: Float) {
             rc.scale(1f / d, 1f / d)
             rc.drawBitmap(b, matrix, p)
             blurNode.endRecording()
-            val s = sigma / d
-            val effect = blurEffect?.takeIf { s == blurSigma }
-                ?: android.graphics.RenderEffect.createBlurEffect(s, s, android.graphics.Shader.TileMode.CLAMP).also { blurEffect = it; blurSigma = s }
-            blurNode.setRenderEffect(effect)
+            blurNode.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(sigma / d, sigma / d, android.graphics.Shader.TileMode.CLAMP))
             c.drawRenderNode(blurNode)
         }
         if (dim > 0.001f) c.drawColor(Color.argb(dim, 0f, 0f, 0f))
@@ -145,7 +132,7 @@ class OpenEffectPainter(density: Float) {
         val cx = a.fromX + (w / 2f - a.fromX) * p
         val cy = a.fromY + (h / 2f - a.fromY) * p
         val turn = m / ORBIT_TURN_MS * 2f * Math.PI.toFloat()
-        val cols = palette ?: WHITE_ONLY
+        val cols = palette ?: intArrayOf(Color.WHITE)
         val shown = (m / 80f).coerceIn(0f, 1f)
         val glowDisc = disc()
         for (i in 0 until ORBIT_DOTS) {
@@ -155,7 +142,7 @@ class OpenEffectPainter(density: Float) {
             val y = cy + kotlin.math.sin(ang) * r
             val g = size + 28f * u
             fxRect.set(x - g / 2f, y - g / 2f, x + g / 2f, y + g / 2f)
-            fxPaint.colorFilter = tint(i, withAlpha(cols[i % cols.size], 0.85f * shown))
+            fxPaint.colorFilter = android.graphics.PorterDuffColorFilter(withAlpha(cols[i % cols.size], 0.85f * shown), android.graphics.PorterDuff.Mode.SRC_IN)
             fxPaint.alpha = 255
             c.drawBitmap(glowDisc, null, fxRect, fxPaint)
             fxPaint.colorFilter = null
@@ -230,117 +217,11 @@ class OpenEffectPainter(density: Float) {
             val y = h / 2f + kotlin.math.sin(k.angle) * d * 1.6f
             val size = (k.size + 60f) * u
             val col = if (i % 2 == 1) withAlpha(Color.WHITE, 0.6f * shown) else withAlpha(tint, 0.5f * shown)
-            fxPaint.colorFilter = tint(i, col)
+            fxPaint.colorFilter = android.graphics.PorterDuffColorFilter(col, android.graphics.PorterDuff.Mode.SRC_IN)
             fxRect.set(x - size / 2f, y - size / 2f, x + size / 2f, y + size / 2f)
             c.drawBitmap(cloud, null, fxRect, fxPaint)
         }
         fxPaint.colorFilter = null
-    }
-
-    /**
-     * Silk Bloom (0.302, mockup 3): the wallpaper softens under a luminous frost matched to the app's splash, three
-     * asymmetric colour lobes from the icon diffuse like ink in water, and the icon glides on a curved S-arc to
-     * splash centre with a breathing halo ring before a clean splash veil hands off to Android's window.
-     */
-    private fun drawSilkBloom(c: android.graphics.Canvas, b: Bitmap, a: LiveWallpaper.OpenEffect, m: Float,
-                              w: Float, h: Float, u: Float, now: Long) {
-        val bp = ease(m, SILK_BLUR_MS)
-        val z = 1f + 0.08f * bp
-        c.save()
-        c.scale(z, z, w / 2f, h / 2f)
-        drawPicture(c, b, w, h, SILK_BLUR * u * bp, 0f)
-        c.restore()
-
-        val lightSplash = Color.luminance(a.splash) > 0.5f
-        val frostCol = if (lightSplash) Color.argb((0.46f * bp * 255).toInt(), 255, 250, 248)
-                       else Color.argb((0.42f * bp * 255).toInt(), 16, 16, 22)
-        c.drawColor(frostCol)
-
-        // three asymmetric colour lobes diffusing from the tapped icon
-        fillSilkPalette(palette)
-        val lobeDisc = disc()
-        val driftEnv = smoothstep((m - 260f) / 360f)
-        val lobeAlphaScale = if (lightSplash) 1f else 0.82f
-        for (i in SILK_LOBES.indices) {
-            val l = SILK_LOBES[i]
-            val lp = ease(m - l.delayMs, SILK_LOBE_MS)
-            if (lp <= 0.001f) continue
-            val drift = 10f * u * driftEnv * kotlin.math.sin((m - 260f) / 1500f * 2f * Math.PI.toFloat() + l.phase)
-            val cx = a.fromX + (w * l.tx - a.fromX) * lp + drift
-            val cy = a.fromY + (h * l.ty - a.fromY) * lp - drift * 0.6f
-            val sz = (a.fromSize * 0.9f + (l.sizeU * u - a.fromSize * 0.9f) * lp)
-            val alpha = (lp * 1.4f).coerceAtMost(1f) * l.alpha * lobeAlphaScale
-            fxPaint.colorFilter = tint(i, withAlpha(silkCols[i], alpha))
-            fxPaint.alpha = 255
-            fxRect.set(cx - sz / 2f, cy - sz / 2f, cx + sz / 2f, cy + sz / 2f)
-            c.drawBitmap(lobeDisc, null, fxRect, fxPaint)
-        }
-        fxPaint.colorFilter = null
-
-        // luminous splash veil bridging smoothly into Android's starting window
-        val veil = smoothstep((m - SILK_VEIL_DELAY_MS) / SILK_VEIL_MS)
-        if (veil > 0.005f) c.drawColor(withAlpha(a.splash, veil * 0.94f))
-
-        // breathing halo ring around centre while waiting for the app
-        val rp = ease(m - SILK_RING_DELAY_MS, SILK_RING_MS)
-        if (rp > 0.01f) {
-            val pulse = 1f + 0.08f * kotlin.math.sin((m - SILK_RING_DELAY_MS) / 700f * 2f * Math.PI.toFloat())
-            val r = splashPx * 0.62f * (0.68f + 0.36f * rp) * pulse
-            val accent = silkCols[0]
-            ringPaint.strokeWidth = 10f * u
-            ringPaint.color = withAlpha(accent, rp * 0.16f)
-            c.drawCircle(w / 2f, h / 2f, r, ringPaint)
-            ringPaint.strokeWidth = 2.4f * u
-            ringPaint.color = withAlpha(accent, rp * 0.48f)
-            c.drawCircle(w / 2f, h / 2f, r, ringPaint)
-        }
-
-        // tapped icon glides on a split-axis S-curve (X leads Y) to splash centre and crossfades to full icon
-        val t = (m / SILK_ICON_MS).coerceIn(0f, 1f)
-        val px = SILK_X_CURVE.getInterpolation(t)
-        val py = SILK_Y_CURVE.getInterpolation(t)
-        val sp = ease(m, SILK_ICON_MS)
-        val size = a.fromSize + (splashPx - a.fromSize) * sp
-        val cx = a.fromX + (w / 2f - a.fromX) * px
-        val cy = a.fromY + (h / 2f - a.fromY) * py
-        fxRect.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
-        val big = a.splashIcon
-        val bigAlpha = if (big == null) 0f else ((now - a.splashIconAt) / SPLASH_ICON_SWAP_MS).coerceIn(0f, 1f)
-        fxPaint.alpha = ((1f - bigAlpha) * 255).toInt()
-        if (fxPaint.alpha > 0) c.drawBitmap(a.icon, null, fxRect, fxPaint)
-        if (big != null) { fxPaint.alpha = (bigAlpha * 255).toInt(); c.drawBitmap(big, null, fxRect, fxPaint) }
-        fxPaint.alpha = 255
-    }
-
-    /** Fills [silkCols] with 3 vivid colours from [pal], synthesising harmonious hue neighbours if fewer exist. */
-    private fun fillSilkPalette(pal: IntArray?) {
-        if (pal == null || pal.isEmpty()) {
-            silkCols[0] = 0xFFE1306C.toInt(); silkCols[1] = 0xFFF77737.toInt(); silkCols[2] = 0xFF833AB4.toInt()
-            return
-        }
-        silkCols[0] = pal[0]
-        if (pal.size >= 3) { silkCols[1] = pal[1]; silkCols[2] = pal[2]; return }
-        fun shift(col: Int, deg: Float): Int {
-            Color.colorToHSV(col, silkHsv)
-            silkHsv[0] = (silkHsv[0] + deg + 360f) % 360f
-            silkHsv[1] = maxOf(silkHsv[1], 0.45f)
-            silkHsv[2] = maxOf(silkHsv[2], 0.85f)
-            return Color.HSVToColor(silkHsv)
-        }
-        if (pal.size == 2) { silkCols[1] = pal[1]; silkCols[2] = shift(pal[0], 34f) }
-        else { silkCols[1] = shift(pal[0], 28f); silkCols[2] = shift(pal[0], -30f) }
-    }
-
-    private fun smoothstep(v: Float): Float {
-        val c = v.coerceIn(0f, 1f)
-        return c * c * (3f - 2f * c)
-    }
-
-    /** A SRC_IN filter in [colour] for light / cloud [i], made again only when its colour changed. */
-    private fun tint(i: Int, colour: Int): android.graphics.PorterDuffColorFilter {
-        val f = tintFilters[i]
-        if (f != null && tintColours[i] == colour) return f
-        return android.graphics.PorterDuffColorFilter(colour, android.graphics.PorterDuff.Mode.SRC_IN).also { tintFilters[i] = it; tintColours[i] = colour }
     }
 
     private fun ease(m: Float, d: Float) = AURA_CURVE.getInterpolation((m / d).coerceIn(0f, 1f))
@@ -510,24 +391,6 @@ private class Cloud(val angle: Float, val size: Float, val near: Float, val phas
 private val MIST_CLOUDS = java.util.Random(23).let { r ->
     List(8) { i -> Cloud(i / 8f * 2f * Math.PI.toFloat() + r.nextFloat() * 0.5f, 200f + r.nextFloat() * 120f, 40f + r.nextFloat() * 90f, r.nextFloat() * 6f) }
 }
-private val WHITE_ONLY = intArrayOf(Color.WHITE)
-/** Silk Bloom (0.302, mockup 3): luminous frost, 3 asymmetric colour lobes, S-curve icon flight, splash veil. */
-private const val SILK_BLUR_MS = 360f
-private const val SILK_BLUR = 18f
-private const val SILK_LOBE_MS = 440f
-private const val SILK_VEIL_DELAY_MS = 280f
-private const val SILK_VEIL_MS = 260f
-private const val SILK_RING_DELAY_MS = 140f
-private const val SILK_RING_MS = 300f
-private const val SILK_ICON_MS = 380f
-private val SILK_X_CURVE = android.view.animation.PathInterpolator(0.18f, 0.88f, 0.22f, 1f)
-private val SILK_Y_CURVE = android.view.animation.PathInterpolator(0.32f, 0.72f, 0.12f, 1f)
-private class SilkLobe(val delayMs: Float, val tx: Float, val ty: Float, val sizeU: Float, val alpha: Float, val phase: Float)
-private val SILK_LOBES = arrayOf(
-    SilkLobe(0f,   0.56f, 0.46f, 410f, 0.82f, 0.0f),
-    SilkLobe(40f,  0.32f, 0.60f, 390f, 0.76f, 1.8f),
-    SilkLobe(70f,  0.64f, 0.30f, 370f, 0.72f, 3.6f),
-)
 private const val GLOW_SAMPLES = 12
 private const val GLOW_PX = 96
 private const val GLOW_SATURATION = 1.3f

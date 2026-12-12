@@ -98,42 +98,6 @@ class GlassPaint {
 }
 
 /**
- * The pre-draw check of views drawing [WidgetGlass] (which is fixed to the window, so they redraw whenever they move
- * on screen). Cheap for views that can't be seen: Apps-screen icons while Apps is hidden, icons on other Home pages,
- * rows scrolled away. Their last drawing is simply left as it was; it was made for the mapping they last drew at, so
- * as soon as they can be seen again with a different one, the pre-draw of that same frame redraws them.
- */
-object GlassMoves {
-    private val box = android.graphics.RectF()
-
-    /** Whether [v] can be seen at all ([View.isShown], not fully see-through). Pure field reads, no native calls. */
-    fun showing(v: android.view.View): Boolean = v.alpha > 0f && v.isShown
-
-    /**
-     * Whether [v] must redraw: [toWindow] gets its mapping to the window now; true when that differs from [drawnAt]
-     * (the one its last draw used) and some of it (with a margin of its own size on every side, for anything drawn
-     * past its bounds) is inside the window.
-     */
-    fun moved(v: android.view.View, toWindow: Matrix, drawnAt: Matrix): Boolean {
-        if (!showing(v)) return false
-        toWindow.reset(); v.transformMatrixToGlobal(toWindow)
-        if (toWindow == drawnAt) return false
-        return onWindow(v, toWindow)
-    }
-
-    /** Whether [v], mapped to the window by [toWindow], could show any of itself there (see [moved]). */
-    fun onWindow(v: android.view.View, toWindow: Matrix): Boolean {
-        val root = v.rootView
-        val rw = root.width; val rh = root.height
-        if (rw <= 0 || rh <= 0) return true
-        val w = v.width.toFloat(); val h = v.height.toFloat()
-        box.set(-w, -h, 2f * w, 2f * h)
-        toWindow.mapRect(box)
-        return box.right > 0f && box.bottom > 0f && box.left < rw && box.top < rh
-    }
-}
-
-/**
  * Fills itself with [glass] (the blurred wallpaper behind it on screen) under [fill], as a closed folder's
  * container does with Style › Blur. The glass is fixed to the window, so it redraws whenever the view moves.
  */
@@ -143,7 +107,8 @@ class GlassView(context: android.content.Context, private val glass: WidgetGlass
     private val toWindow = Matrix()
     private val drawnAt = Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
-        if (GlassMoves.moved(this, toWindow, drawnAt)) invalidate()
+        toWindow.reset(); transformMatrixToGlobal(toWindow)
+        if (toWindow != drawnAt) invalidate()
         true
     }
 

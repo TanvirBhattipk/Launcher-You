@@ -125,11 +125,8 @@ class QuickOpenPanel(
     private fun dp(v: Float) = v * density
     private fun dpi(v: Float) = (v * density).roundToInt()
 
-    private val playNames = com.oneuiclone.home.model.PlayStoreNames.get(context)
-    private val index: List<SearchMatch.Entry<AppInfo>> = apps.map { a ->
-        val pkg = a.key.component.packageName
-        SearchMatch.Entry(a, a.label, pkg, SearchMatch.extraNames(a.appLabel, playNames.get(pkg)))
-    }
+    private class Entry(val app: AppInfo, val name: String, val initials: String)
+    private val index = apps.map { a -> val n = normalize(a.label); Entry(a, n, n.split(' ', '-', '.').filter { it.isNotEmpty() }.joinToString("") { it.take(1) }) }
 
     private val backdropView = ImageView(context)
     private val scrim = View(context)
@@ -591,12 +588,12 @@ class QuickOpenPanel(
         if (split) bars[1].field.hint = if (topPick == null) "" else "App below"
     }
 
-    private fun query() = SearchMatch.normalize(bars[focus].field.text.toString().trim())
+    private fun query() = normalize(bars[focus].field.text.toString().trim())
 
     /** What the active bar can pick from: everything but the app already on top, or those already added. */
     private fun pool() = when {
-        split && focus == 1 -> index.filter { it.item.key != topPick?.key }
-        multi -> index.filter { e -> picks.none { it.key == e.item.key } }
+        split && focus == 1 -> index.filter { it.app.key != topPick?.key }
+        multi -> index.filter { e -> picks.none { it.key == e.app.key } }
         else -> index
     }
 
@@ -606,16 +603,22 @@ class QuickOpenPanel(
      */
     private fun suggested(): List<AppInfo> {
         val partners = topPick?.let { recent.partners(it.key.component.packageName) } ?: emptyMap()
-        fun pkg(e: SearchMatch.Entry<AppInfo>) = e.item.key.component.packageName
-        return pool().sortedWith(compareByDescending<SearchMatch.Entry<AppInfo>> { partners[pkg(it)] ?: 0L }
+        fun pkg(e: Entry) = e.app.key.component.packageName
+        return pool().sortedWith(compareByDescending<Entry> { partners[pkg(it)] ?: 0L }
             .thenByDescending { recent.apps[pkg(it)] ?: 0L }
-            .thenByDescending { scores[it.item.key] ?: 0.0 })
-            .take(MAX_SUGGESTED).map { it.item }
+            .thenByDescending { scores[it.app.key] ?: 0.0 })
+            .take(MAX_SUGGESTED).map { it.app }
     }
 
-    /** Name starts with the query, then a word/Play Store name/alias/anywhere/typo; more used first (as search). */
+    /** Name starts with the query, then a word in it does (or its initials), then anywhere; more used first (as search). */
     private fun matches(q: String): List<AppInfo> = pool().mapNotNull { e ->
-        SearchMatch.tier(e, q).takeIf { it >= 0 }?.let { Triple(e.item, it, scores[e.item.key] ?: 0.0) }
+        val tier = when {
+            e.name.startsWith(q) -> 0
+            e.name.split(' ', '-', '.').any { it.startsWith(q) } || e.initials.startsWith(q) -> 1
+            e.name.contains(q) -> 2
+            else -> return@mapNotNull null
+        }
+        Triple(e.app, tier, scores[e.app.key] ?: 0.0)
     }.sortedWith(compareBy<Triple<AppInfo, Int, Double>> { it.second }.thenByDescending { it.third }).map { it.first }
 
     /** Apps have been opened: the keyboard can deliver Enter twice (the key and its Go action), and once is enough. */
@@ -853,47 +856,20 @@ class QuickOpenPanel(
         private var glowAnim: ValueAnimator? = null
         private val spin = ValueAnimator.ofFloat(0f, 360f).apply {
             duration = SPIN_MS; repeatCount = ValueAnimator.INFINITE; interpolator = Easing.LINEAR
-            addUpdateListener {
-                angle = it.animatedValue as Float
-                if (glow > 0f) { halo.invalidate(); skin.invalidate() } else keepSpinning()
-            }
+            addUpdateListener { angle = it.animatedValue as Float; if (glow > 0f) { halo.invalidate(); skin.invalidate() } }
         }
         private val sweepMatrix = Matrix()
 
-        /**
-         * The turning colours only show while the bar glows: with no glow (and none coming) the spin is paused, so an
-         * idle bar doesn't wake the UI thread every frame. It carries on from its angle when the glow comes back.
-         */
-        private fun keepSpinning() {
-            val needed = isAttachedToWindow && (glow > 0f || glowAnim?.isRunning == true)
-            when {
-                needed && !spin.isStarted -> spin.start()
-                needed && spin.isPaused -> spin.resume()
-                !needed && spin.isStarted && !spin.isPaused -> spin.pause()
-            }
+        private fun sweep(): Shader = SweepGradient(shape.centerX(), shape.centerY(), GLOW, null).apply {
+            sweepMatrix.setRotate(angle, shape.centerX(), shape.centerY()); setLocalMatrix(sweepMatrix)
         }
-
-        /** One sweep per paint, made again only when the bar's centre moves; [angle] turns it. */
-        private inner class Sweep {
-            private var cx = Float.NaN
-            private var cy = Float.NaN
-            private var shader: SweepGradient? = null
-            fun get(): Shader {
-                val x = shape.centerX(); val y = shape.centerY()
-                val sh = shader?.takeIf { x == cx && y == cy } ?: SweepGradient(x, y, GLOW, null).also { shader = it; cx = x; cy = y }
-                sweepMatrix.setRotate(angle, x, y); sh.setLocalMatrix(sweepMatrix)
-                return sh
-            }
-        }
-        private val haloSweep = Sweep()
-        private val edgeSweep = Sweep()
 
         private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(7f) }
         private val halo = object : View(context) {
             override fun onDraw(c: Canvas) {
                 val g = glow * (1f - tileAlpha)
                 if (g <= 0f) return
-                haloPaint.shader = haloSweep.get(); haloPaint.alpha = (g * 230).toInt()
+                haloPaint.shader = sweep(); haloPaint.alpha = (g * 230).toInt()
                 c.drawPath(path, haloPaint)
             }
         }.apply { setRenderEffect(RenderEffect.createBlurEffect(dp(11f), dp(11f), Shader.TileMode.DECAL)) }
@@ -907,7 +883,7 @@ class QuickOpenPanel(
                 val bar = 1f - tileAlpha
                 if (bar > 0f) glassy.draw(c, path, shape, bar)
                 val g = glow * bar
-                if (g > 0f) { edge.shader = edgeSweep.get(); edge.alpha = (g * 255).toInt(); c.drawPath(path, edge) }
+                if (g > 0f) { edge.shader = sweep(); edge.alpha = (g * 255).toInt(); c.drawPath(path, edge) }
                 // the widget's own tile, as the bar leaves it and lands back on it
                 val origin = origin ?: return
                 val tile = origin.tile
@@ -926,7 +902,6 @@ class QuickOpenPanel(
         var tileAlpha = 0f
             set(v) { if (field != v) { field = v; halo.invalidate(); skin.invalidate() } }
         private var corner = 0f
-        private val outlineBox = RectF()
 
         /** The bar's contents, clipped to its current outline. */
         private val body = FrameLayout(context).apply {
@@ -934,7 +909,7 @@ class QuickOpenPanel(
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
                     val p = dp(BAR_PAD_DP)
-                    val r = outlineBox.apply { set(shape); offset(-p, -p) }
+                    val r = RectF(shape).apply { offset(-p, -p) }
                     outline.setRoundRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt(), corner)
                 }
             }
@@ -964,13 +939,8 @@ class QuickOpenPanel(
                 field = v
                 glowAnim?.cancel()
                 glowAnim = ValueAnimator.ofFloat(glow, if (v) 1f else 0f).apply {
-                    duration = 200; addUpdateListener { glow = it.animatedValue as Float; halo.invalidate(); skin.invalidate() }
-                    addListener(object : android.animation.AnimatorListenerAdapter() {
-                        override fun onAnimationEnd(animation: android.animation.Animator) { keepSpinning() }
-                    })
-                    start()
+                    duration = 200; addUpdateListener { glow = it.animatedValue as Float; halo.invalidate(); skin.invalidate() }; start()
                 }
-                keepSpinning()
             }
 
         var contentAlpha: Float
@@ -1131,9 +1101,8 @@ class QuickOpenPanel(
             }
         }
 
-        override fun onAttachedToWindow() { super.onAttachedToWindow(); keepSpinning() }
-        // (the glow's end would start the spin again: it goes first)
-        override fun onDetachedFromWindow() { super.onDetachedFromWindow(); glowAnim?.cancel(); spin.cancel() }
+        override fun onAttachedToWindow() { super.onAttachedToWindow(); spin.start() }
+        override fun onDetachedFromWindow() { super.onDetachedFromWindow(); spin.cancel(); glowAnim?.cancel() }
     }
 
     /**
@@ -1150,7 +1119,8 @@ class QuickOpenPanel(
         private var sheenTop = Float.NaN
         private var sheenHeight = Float.NaN
         private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
-            if (GlassMoves.moved(view, toWindow, drawnAt)) view.invalidate()
+            toWindow.reset(); view.transformMatrixToGlobal(toWindow)
+            if (toWindow != drawnAt) view.invalidate()
             true
         }
 

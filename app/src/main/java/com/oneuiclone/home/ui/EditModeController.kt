@@ -118,8 +118,7 @@ class EditModeController(
             spring = SpringForce(to).setStiffness(stiffness).setDampingRatio(damping)
             setMinimumVisibleChange(0.002f)
             addUpdateListener { _, v, _ -> ws.scaleX = v; ws.scaleY = v; headers?.invalidate() }
-            // canceled = another spring took over (edit mode re-entered mid-exit): the exit's clean-up must not run
-            addEndListener { _, canceled, _, _ -> ws.setLayerType(View.LAYER_TYPE_NONE, null); if (!canceled) end?.invoke() }
+            addEndListener { _, _, _, _ -> ws.setLayerType(View.LAYER_TYPE_NONE, null); end?.invoke() }
             start()
         }
     }

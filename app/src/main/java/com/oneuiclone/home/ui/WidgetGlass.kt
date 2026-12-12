@@ -150,12 +150,12 @@ class WidgetGlass {
     private fun mix(pool: Array<Bitmap?>, from: Bitmap, to: Bitmap, e: Float): Bitmap {
         val m = pool[mixIndex]?.takeIf { it.width == to.width && it.height == to.height }
             ?: Bitmap.createBitmap(to.width, to.height, Bitmap.Config.ARGB_8888).also { pool[mixIndex] = it }
-        val dst = android.graphics.Rect(0, 0, to.width, to.height)
         val c = Canvas(m)
         mixPaint.alpha = 255
-        c.drawBitmap(to, null, dst, mixPaint)
+        c.drawBitmap(to, 0f, 0f, mixPaint)
         mixPaint.alpha = (255 * (1f - e)).toInt()
-        c.drawBitmap(from, null, dst, mixPaint)
+        if (from.width == to.width && from.height == to.height) c.drawBitmap(from, 0f, 0f, mixPaint)
+        else c.drawBitmap(from, null, android.graphics.Rect(0, 0, to.width, to.height), mixPaint)
         return m
     }
 
@@ -163,20 +163,6 @@ class WidgetGlass {
         choreographer.removeFrameCallback(fadeFrame)
         if (fadeTo != null) fadeArmedAt = 0L
         fadeFrom = null; fadeFromCrystal = null; fadeTo = null; fadeToCrystal = null
-        dropMixes()
-    }
-
-    /**
-     * Lets go of the reused mixes (made again by the next crossfade). Only the pools let go: a mix still shown keeps
-     * its own reference in [bitmap] until it's replaced, and [copyFor] then no longer counts it as one to draw over.
-     */
-    private fun dropMixes() {
-        mixes.fill(null); crystalMixes.fill(null)
-    }
-
-    /** Main thread (Activity.onTrimMemory): drops what rebuilds unseen — the crossfade's mixes, when none is running. */
-    fun onTrimMemory(@Suppress("UNUSED_PARAMETER") level: Int) {
-        if (fadeTo == null) dropMixes()
     }
 
     /** A copy when this is one of the reused mixes (it's about to be drawn over), else itself. */
@@ -218,15 +204,12 @@ class WidgetGlass {
             val small = Bitmap.createBitmap(max(1, w / WallpaperLayer.DOWNSCALE), max(1, h / WallpaperLayer.DOWNSCALE), Bitmap.Config.ARGB_8888)
             val c = Canvas(small)
             c.scale(small.width / w.toFloat(), small.height / h.toFloat())
-            if (!draw(c)) { small.recycle(); return null }
+            if (!draw(c)) return null
             val blurred = WallpaperBlur.boxBlur(small, LEVEL * w * 0.16f / WallpaperLayer.DOWNSCALE)
             val standard = Bitmap.createBitmap(blurred.width, blurred.height, Bitmap.Config.ARGB_8888).also {
-                Canvas(it).drawBitmap(blurred, null, android.graphics.Rect(0, 0, it.width, it.height),
-                    Paint().apply { colorFilter = ColorMatrixColorFilter(WallpaperLayer.curveMatrix()) })
+                Canvas(it).drawBitmap(blurred, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(WallpaperLayer.curveMatrix()) })
             }
-            blurred.recycle()
             val crystalBlur = WallpaperBlur.boxBlur(small, CRYSTAL_LEVEL * w * 0.16f / WallpaperLayer.DOWNSCALE)
-            small.recycle()
             val crystal = Bitmap.createBitmap(crystalBlur.width, crystalBlur.height, Bitmap.Config.ARGB_8888).also {
                 val cm = android.graphics.ColorMatrix().apply { setSaturation(1.15f) }
                 cm.postConcat(android.graphics.ColorMatrix(floatArrayOf(
@@ -235,10 +218,8 @@ class WidgetGlass {
                     0f, 0f, 1.04f, 0f, 4f,
                     0f, 0f, 0f, 1f, 0f,
                 )))
-                Canvas(it).drawBitmap(crystalBlur, null, android.graphics.Rect(0, 0, it.width, it.height),
-                    Paint().apply { colorFilter = ColorMatrixColorFilter(cm) })
+                Canvas(it).drawBitmap(crystalBlur, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(cm) })
             }
-            crystalBlur.recycle()
             return standard to crystal
         }
     }

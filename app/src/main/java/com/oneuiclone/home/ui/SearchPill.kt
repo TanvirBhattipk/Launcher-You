@@ -22,8 +22,6 @@ import kotlin.math.roundToInt
 class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false,
     /** The blurred wallpaper the open search bar is frosted with (the same one [AppsSearch] gets); null for a plain pill. */
     private val glass: WidgetGlass? = null,
-    /** 0..100 see-through tint; -1 keeps the theme's own. */
-    private val transparency: Int = -1,
 ) : View(context) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -64,7 +62,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     /** The open bar's tint (AppsSearch's own rule): lighter over the glass, milkier without it. */
     private fun frostTint(): Int {
         val c = SearchColors.of(context)
-        return seeThrough(if (glass?.bitmap != null) c.frost else c.frostBare, transparency)
+        return if (glass?.bitmap != null) c.frost else c.frostBare
     }
 
     override fun onAttachedToWindow() {
@@ -100,6 +98,18 @@ private fun applyColors() {
         applyColors()
         invalidate()
     }
+
+    /** The drawn pill (1dp inside the view) as the search bar's start / end state; [left]/[top] in root coordinates. */
+fun origin(left: Float, top: Float): AppsSearch.Origin {
+    fill.color = frostTint()
+    return AppsSearch.Origin(
+        RectF(left, top, left + (if (width > 0) width else dp.searchBarWidth), top + dp.searchBarHeight),
+        fill.color, border.color, 0f,
+        dp.dp(16f), dp.dp(24f), dp.dp(16f + 24f + 6f), text.textSize,
+        glass = glass,                                   // carried into the bar as it grows, so nothing pops
+        dim = if (glass != null) 1f else 0f,             // the pill already wears the Apps screen's dim
+    )
+}
 
 override fun onDraw(canvas: Canvas) {
     val inset = border.strokeWidth / 2f
@@ -144,10 +154,6 @@ override fun onDraw(canvas: Canvas) {
         canvas.drawText(hint, gx + box + dp.dp(6f), baseline, text)
     }
 }
-
-/** [color] with its alpha set from [transparency] (0..100 %); unchanged below 0. */
-internal fun seeThrough(color: Int, transparency: Int): Int =
-    if (transparency < 0) color else (color and 0x00FFFFFF) or (((100 - transparency.coerceAtMost(100)) * 255 / 100) shl 24)
 
 private const val FROST_HINT = 0xD9FFFFFF.toInt()    // the open bar's hint and glyph ink
 private const val FROST_STROKE = 0x14FFFFFF          // its 1dp stroke

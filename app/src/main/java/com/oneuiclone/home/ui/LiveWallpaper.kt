@@ -54,8 +54,8 @@ object LiveWallpaper {
         engines.forEach { it.requestDraw() }
     }
 
-    /** The opening animations the wallpaper draws: Aura (0.177), Shutter/Orbit/Anticipate/Scan/Mist (0.178), and Silk Bloom (0.302). */
-    enum class Kind { AURA, SHUTTER, ORBIT, ANTICIPATE, SCAN, MIST, SILK_BLOOM }
+    /** The opening animations the wallpaper draws (2026-11-06 mockups): Aura (0.177), then Shutter, Orbit, Anticipate, Scan and Mist (0.178). */
+    enum class Kind { AURA, SHUTTER, ORBIT, ANTICIPATE, SCAN, MIST }
 
     /**
      * An opening animation drawn over the picture from the tap until the app covers the wallpaper. Android fades
@@ -150,9 +150,7 @@ object LiveWallpaper {
     fun turnOff(context: Context): Boolean {
         val wm = WallpaperManager.getInstance(context)
         val bmp = BitmapFactory.decodeFile(java.io.File(context.filesDir, WallpaperLayer.OWN_FILE).path) ?: return false
-        // getWallpaperInfo(which) is API 34; on 33 only a lock screen sharing Home's wallpaper (no id of its own) is known
-        val lockToo = (android.os.Build.VERSION.SDK_INT >= 34 &&
-            try { wm.getWallpaperInfo(WallpaperManager.FLAG_LOCK)?.packageName == context.packageName } catch (_: Exception) { false }) ||
+        val lockToo = try { wm.getWallpaperInfo(WallpaperManager.FLAG_LOCK)?.packageName == context.packageName } catch (_: Exception) { false } ||
             wm.getWallpaperId(WallpaperManager.FLAG_LOCK) <= 0
         // a blurred Home's lock screen showed the sharp original: it keeps it
         val sharp = if (lockToo && WallpaperBlur.isBlurred(context))
@@ -234,40 +232,25 @@ class LiveWallpaperService : WallpaperService() {
                 WallpaperManager.getInstance(this@LiveWallpaperService).getWallpaperId(WallpaperManager.FLAG_LOCK) <= 0
             } catch (_: Exception) { false }
             lockBitmap = if (!lockShared || !WallpaperBlur.isBlurred(this@LiveWallpaperService)) null
-                else BitmapFactory.decodeFile(java.io.File(filesDir, WallpaperBlur.SHARP_FILE).path)?.let { it.hardwareCopy() }
+                else BitmapFactory.decodeFile(java.io.File(filesDir, WallpaperBlur.SHARP_FILE).path)?.let { it.copy(Bitmap.Config.HARDWARE, false) ?: it }
             val small = Bitmap.createScaledBitmap(src, max(1, src.width / 8), max(1, src.height / 8), true)
             colors = try { WallpaperColors.fromBitmap(small) } catch (_: Exception) { null }
-            if (small !== src) small.recycle()
             // a hardware bitmap stays on the GPU, so each zoom frame is a single textured draw
             val old = bitmap
-            bitmap = src.hardwareCopy()
-            var crossfading = false
+            bitmap = src.copy(Bitmap.Config.HARDWARE, false) ?: src
             if (!isPreview && LiveWallpaper.crossfadeNext) {
                 LiveWallpaper.crossfadeNext = false
                 if (old != null && visible) {
                     // the old picture stays on top (fadeAt 0) until Home has its frosted copy of the new one
                     fadeFrom = old
                     fadeAt = 0L
-                    crossfading = true
                     LiveWallpaper.holdCrossfade()
                     handler.postDelayed({ LiveWallpaper.startCrossfade() }, CROSSFADE_HOLD_MS)
                 }
             }
-            if (crossfading) {
-                // wait until the crossfade finishes so SystemUI's Monet RRO update doesn't churn mid-animation
-                pendingColorsNotify = true
-                handler.removeCallbacks(colorsNotifyFallback)
-                handler.postDelayed(colorsNotifyFallback, CROSSFADE_HOLD_MS + LiveWallpaper.CROSSFADE_MS + 200L)
-            } else {
-                pendingColorsNotify = false
-                handler.removeCallbacks(colorsNotifyFallback)
-                notifyColorsChanged()
-            }
+            notifyColorsChanged()
             draw()
         }
-
-        /** A GPU copy of this decoded picture (the decoded one is let go), or itself when the copy can't be made. */
-        private fun Bitmap.hardwareCopy(): Bitmap = copy(Bitmap.Config.HARDWARE, false)?.also { recycle() } ?: this
 
         override fun onComputeColors(): WallpaperColors? = colors
 
@@ -296,19 +279,13 @@ class LiveWallpaperService : WallpaperService() {
             this.visible = visible
             if (!isPreview) LiveWallpaper.visibilityChanged()
             if (visible) requestDraw()
-            else handler.post { flushColorsNotify() }
         }
 
         override fun onDestroy() {
             if (!isPreview) try { unregisterReceiver(unlocked) } catch (_: Exception) {}
             LiveWallpaper.detach(this)
             synchronized(lock) { surfaceReady = false }
-            handler.post {
-                pendingColorsNotify = false
-                handler.removeCallbacks(colorsNotifyFallback)
-                choreographer?.removeFrameCallback(effectFrame)
-                choreographer?.removeFrameCallback(fadeFrame)
-            }
+            handler.post { choreographer?.removeFrameCallback(effectFrame) }
             thread.quitSafely()
             super.onDestroy()
         }
@@ -325,7 +302,6 @@ class LiveWallpaperService : WallpaperService() {
             val locked = isLocked()
             val b = (if (locked) lockBitmap else null) ?: bitmap ?: return
             val effect = if (locked || isPreview) null else LiveWallpaper.effect
-            var fadeFinished = false
             synchronized(lock) {
                 if (!surfaceReady) return
                 val holder = surfaceHolder
@@ -353,53 +329,35 @@ class LiveWallpaperService : WallpaperService() {
                             fadeMatrix.postScale(z, z, w / 2f, h / 2f)
                             fadePaint.alpha = (255 * (1f - com.oneuiclone.home.motion.Easing.SINE_IN_OUT_33.getInterpolation(p))).toInt()
                             c.drawBitmap(from, fadeMatrix, fadePaint)
-                            // the next step: only while it's actually drawn (locked, an effect or no surface pause the
-                            // loop; whatever draws next picks it up again, on the same clock)
-                            if (fadeAt != 0L) nextFadeFrame()
-                        } else {
-                            fadeFrom = null
-                            fadeFinished = true
-                        }
+                        } else fadeFrom = null
                     } else if (effect == null) c.drawBitmap(b, matrix, paint) else painter.draw(c, b, matrix, effect, w, h, minZoom = 1f / (baseScale * drawZoom))
                 } finally {
                     holder.unlockCanvasAndPost(c)
                 }
             }
-            if (fadeFinished) flushColorsNotify()
         }
 
         // ---- Crossfade to a picked recent wallpaper (drawing thread) ----
         @Volatile private var fadeFrom: Bitmap? = null
         /** Uptime the crossfade started; 0 while it's held ([LiveWallpaper.startCrossfade]). */
         @Volatile private var fadeAt = 0L
-        /** Drawing thread: notify SystemUI of the new WallpaperColors once the crossfade ends. */
-        private var pendingColorsNotify = false
-        private val colorsNotifyFallback = Runnable { flushColorsNotify() }
-        private fun flushColorsNotify() {
-            if (!pendingColorsNotify) return
-            pendingColorsNotify = false
-            handler.removeCallbacks(colorsNotifyFallback)
-            notifyColorsChanged()
-        }
 
         /** Any thread: the held crossfade starts, timed from [at] (uptime). */
         fun beginFade(at: Long) {
             handler.post {
                 if (fadeFrom == null || fadeAt != 0L) return@post
                 fadeAt = at
-                nextFadeFrame()
+                val ch = choreographer ?: android.view.Choreographer.getInstance().also { choreographer = it }
+                ch.removeFrameCallback(fadeFrame)
+                ch.postFrameCallback(fadeFrame)
             }
-        }
-        /** Drawing thread: one [fadeFrame] on the next vsync (never two). */
-        private fun nextFadeFrame() {
-            val ch = choreographer ?: android.view.Choreographer.getInstance().also { choreographer = it }
-            ch.removeFrameCallback(fadeFrame)
-            ch.postFrameCallback(fadeFrame)
         }
         private val fadeMatrix = Matrix()
         private val fadePaint = Paint(Paint.FILTER_BITMAP_FLAG)
-        /** Draws the crossfade's next step; [draw] posts the one after while the crossfade is still on screen. */
-        private val fadeFrame: android.view.Choreographer.FrameCallback = android.view.Choreographer.FrameCallback { draw() }
+        private val fadeFrame: android.view.Choreographer.FrameCallback = android.view.Choreographer.FrameCallback {
+            draw()
+            if (fadeFrom != null) choreographer?.postFrameCallback(fadeFrame)
+        }
 
         // ---- Opening effects (drawing thread, except [effectDrawing]) ----
         private val painter = OpenEffectPainter(resources.displayMetrics.density)

@@ -42,8 +42,6 @@ class LargeFolderIconView(context: Context, dp: DeviceProfile) : FolderIconView(
 
     companion object {
         const val PER_PAGE = 4
-        /** Past the first or last page the pane follows the finger this much (rubber band). */
-        private const val OVERSCROLL_DAMPING = 0.18f
         /** Remembers the visible in-place page per folder across Home rebinds & app returns. */
         private val savedPages = HashMap<Long, Int>()
         fun savedPage(folderId: Long): Int = savedPages[folderId] ?: 0
@@ -205,8 +203,6 @@ class LargeFolderIconView(context: Context, dp: DeviceProfile) : FolderIconView(
     private var downY = 0f
     private var lastX = 0f
     private var downScroll = 0f
-    /** The swipe's scroll before the rubber band: only the part past either end is damped, once (not again each move). */
-    private var rawScroll = 0f
     private var trackingSwipe = false
     private var swipeDecided = false
     private var sendingCancel = false
@@ -214,15 +210,6 @@ class LargeFolderIconView(context: Context, dp: DeviceProfile) : FolderIconView(
     private fun paneContains(x: Float, y: Float): Boolean {
         val l = iconLeft().toFloat(); val t = iconTop().toFloat()
         return x >= l && x <= l + paneWidthF() && y >= t && y <= t + paneHeightF()
-    }
-
-    override fun performLongClick(): Boolean {
-        // Long-press arms quick options / folder drag: stop tracking in-place page swipes so sideways drags work.
-        trackingSwipe = false
-        swipeDecided = true
-        isSwiping = false
-        vt?.recycle(); vt = null
-        return super.performLongClick()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -257,13 +244,6 @@ class LargeFolderIconView(context: Context, dp: DeviceProfile) : FolderIconView(
                         if (horiz && canScrollDir) {
                             isSwiping = true
                             lastX = ev.x
-                            // (caught mid-spring past an end: undo the band so the scroll carries on from where it shows)
-                            val maxS = (pageCount - 1) * paneWidthF().coerceAtLeast(1f)
-                            rawScroll = when {
-                                scrollPx < 0f -> scrollPx / OVERSCROLL_DAMPING
-                                scrollPx > maxS -> maxS + (scrollPx - maxS) / OVERSCROLL_DAMPING
-                                else -> scrollPx
-                            }
                             // Cancel pending ripple / click / long-press cleanly.
                             sendingCancel = true
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
@@ -284,11 +264,10 @@ class LargeFolderIconView(context: Context, dp: DeviceProfile) : FolderIconView(
                     lastX = ev.x
                     val pw = paneWidthF().coerceAtLeast(1f)
                     val maxS = (pageCount - 1) * pw
-                    rawScroll += delta
-                    val next = rawScroll
+                    val next = scrollPx + delta
                     scrollPx = when {
-                        next < 0f -> next * OVERSCROLL_DAMPING
-                        next > maxS -> maxS + (next - maxS) * OVERSCROLL_DAMPING
+                        next < 0f -> next * 0.18f
+                        next > maxS -> maxS + (next - maxS) * 0.18f
                         else -> next
                     }
                     invalidate()

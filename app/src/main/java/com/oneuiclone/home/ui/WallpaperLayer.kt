@@ -40,8 +40,7 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
     private val sharpView = BitmapView(context)
 
     var available = false; private set
-    /** Written on the main thread, read by the widget-glass and backdrop threads ([drawSnapshot]). */
-    @Volatile private var full: Bitmap? = null
+    private var full: Bitmap? = null
     private var small: Bitmap? = null
     private var blurProgress = 0f
     private var zoom = 1f
@@ -169,23 +168,13 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
             f.takeIf { id > 0 && it.exists() && WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_LOCK) == id }
         } catch (_: Exception) { null }
 
-        /**
-         * Draws a display-sized wallpaper [b] as the system shows it on Home (centre-cropped into [w]×[h] and scaled
-         * by [systemScale] about the centre). Uses the [Matrix] overload so Android never applies implicit
-         * `canvas.density / bitmap.density` scaling about (0, 0) if the cached wallpaper bitmap and the target canvas
-         * have different densities.
-         */
-        fun drawFramed(c: Canvas, b: Bitmap, w: Int = b.width, h: Int = b.height) {
-            if (w <= 0 || h <= 0 || b.width <= 0 || b.height <= 0) return
-            val wf = w.toFloat(); val hf = h.toFloat()
-            val fit = max(wf / b.width, hf / b.height)
+        /** Draws a display-sized wallpaper [b] as the system shows it on Home (scaled by [systemScale] about the centre). */
+        fun drawFramed(c: Canvas, b: Bitmap) {
             val s = systemScale()
-            val m = Matrix().apply {
-                setScale(fit, fit)
-                postTranslate((wf - b.width * fit) / 2f, (hf - b.height * fit) / 2f)
-                postScale(s, s, wf / 2f, hf / 2f)
-            }
-            c.drawBitmap(b, m, Paint(Paint.FILTER_BITMAP_FLAG))
+            c.save()
+            c.scale(s, s, b.width / 2f, b.height / 2f)
+            c.drawBitmap(b, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+            c.restore()
         }
 
         /** ImageWallpaper's centre-crop of [src] to a [w]×[h] display. */
@@ -201,10 +190,6 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
         }
 
         /** Samsung curve as a colour matrix: saturation, then out = minY + (in − minX)·(maxY−minY)/(maxX−minX). */
-        /** [curveMatrix]'s values, worked out once (the blur's per-frame interpolation reads them). */
-        private val CURVE = curveMatrix().array
-        private val IDENTITY = ColorMatrix().array
-
         fun curveMatrix(): ColorMatrix {
             val m = ColorMatrix().apply { setSaturation(SATURATION) }
             val k = (MAX_Y - MIN_Y) / (MAX_X - MIN_X)
@@ -304,7 +289,7 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
             val src = ownWallpaper()
             android.util.Log.i("OneUiHome", "wallpaper copy: " + if (src == null) "none (system ${loaded.first}, copy ${loaded.second})" else "loaded (${loaded.first})")
             if (src == null) { main.post { if (!destroyed) { available = false; updateViews(); onLoaded?.invoke() } }; return@execute }
-            val f = if (src.width == w && src.height == h) src else centerCrop(src, w, h).also { src.recycle() }
+            val f = if (src.width == w && src.height == h) src else centerCrop(src, w, h)
             val s = Bitmap.createScaledBitmap(f, max(1, w / DOWNSCALE), max(1, h / DOWNSCALE), true)
             main.post {
                 if (destroyed) return@post
@@ -386,33 +371,18 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
         }
     }
 
-    /** Reused: ColorMatrixColorFilter copies the values it's given. */
-    private val curveNow = ColorMatrix()
-    private val curveValues = FloatArray(20)
-
     private fun interpolatedCurve(p: Float): ColorMatrix {
-        val target = CURVE
-        val id = IDENTITY
+        val target = curveMatrix().array
+        val id = ColorMatrix().array
         val t = p.coerceIn(0f, 1f)
-        for (i in 0 until 20) curveValues[i] = id[i] + (target[i] - id[i]) * t
-        curveNow.set(curveValues)
-        return curveNow
+        return ColorMatrix(FloatArray(20) { id[it] + (target[it] - id[it]) * t })
     }
 
-    /** Draw the (unblurred) wallpaper copy into [c] (window coords [w]×[h]) for backdrop snapshots. Returns false if unavailable. */
-    fun drawSnapshot(c: Canvas, w: Int = width, h: Int = height): Boolean {
-        val b = full ?: return false
-        drawFramed(c, b, if (w > 0) w else b.width, if (h > 0) h else b.height)
+    /** Draw the (unblurred) wallpaper copy into [c] for backdrop snapshots. Returns false if unavailable. */
+    fun drawSnapshot(c: Canvas): Boolean {
+        drawFramed(c, full ?: return false)
         return true
     }
-
-    /**
-     * Activity.onTrimMemory: nothing is dropped. Both copies are what the next close zooms ([full]) and the Apps screen
-     * blurs ([small]) the moment Home is back, and reading them again takes longer than that first frame, so letting
-     * either go would show (a close without its zoom, a frame with no blur).
-     */
-    @Suppress("UNUSED_PARAMETER")
-    fun onTrimMemory(level: Int) {}
 
     /** Stops loading; a wallpaper still being set finishes, so the next instance gets its copy. */
     fun destroy() {
