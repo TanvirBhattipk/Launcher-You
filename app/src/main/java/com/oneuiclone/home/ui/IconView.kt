@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.TextPaint
@@ -82,6 +83,15 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
             shadowAlpha = 0x59
             invalidate()
         }
+
+    /**
+     * App Search's "go" highlight (0..1): a light plate behind the icon only, never the label, cut to the current
+     * icon shape.
+     */
+    var highlight = 0f
+        set(v) { val c = v.coerceIn(0f, 1f); if (field != c) { field = c; invalidate() } }
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+    private val highlightPath = Path()
 
     protected open val iconSize get() = dp.iconSizePx
     protected open val iconHeight get() = iconSize
@@ -174,6 +184,11 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
     override fun onDraw(canvas: Canvas) {
         val top = iconTop()
         val left = iconLeft()
+        if (highlight > 0f) {
+            com.oneuiclone.home.icons.IconShape.path(highlightPath, left + iconSize / 2f, top + iconHeight / 2f, iconSize * HIGHLIGHT_GROW)
+            highlightPaint.alpha = (0x40 * highlight).toInt()
+            canvas.drawPath(highlightPath, highlightPaint)
+        }
         if (iconVisible && iconAlpha > 0f) {
             val faded = iconAlpha < 1f
             if (faded) canvas.saveLayerAlpha(null, (255 * iconAlpha).toInt())
@@ -401,6 +416,8 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
     }
 
     companion object {
+        /** The highlight plate is this much bigger than the icon, so it frames it. */
+        private const val HIGHLIGHT_GROW = 1.16f
         private const val BADGE_ORANGE_BG = 0xFFF54D13.toInt()
         /** Matched / Quiet badges: the mockup's cream (#FFF7F0). */
         private const val BADGE_CREAM = 0xFFFFF7F0.toInt()

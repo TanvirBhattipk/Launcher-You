@@ -127,12 +127,6 @@ class HomeSearchButton(
         const val NIGHT_GLASS_BG = 0xFF1C1C1E.toInt()
     }
 
-    /** The pill as the search bar's start / end state; [left]/[top] are root coordinates at rest. */
-    fun origin(left: Float, top: Float, fade: Boolean = false) = AppsSearch.Origin(
-        RectF(left, top, left + pillWidth, top + pillHeight), fill.color, border.color, 0f,
-        glyphLeft, glyphBox, textStart, text.textSize, glass, if (glass != null) text.color else null, fade,
-    )
-
     override fun onDraw(canvas: Canvas) {
         val inset = dp.dp(0.5f)
         rect.set(inset, inset, width - inset, height - inset)

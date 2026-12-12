@@ -215,11 +215,12 @@ class SearchSources(
     private fun suggestedContacts(max: Int): List<Contact> {
         val out = LinkedHashMap<Long, Contact>()
         fun add(list: List<Contact>) { for (c in list) if (out.size < max) out.putIfAbsent(c.id, c) }
+        // favourites (starred) first, then contacts opened from search before
+        add(read(ContactsContract.Contacts.CONTENT_URI, "${ContactsContract.Contacts.STARRED}=1",
+            "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED ASC", max))
         opened.all.entries.sortedByDescending { it.value as? Int ?: 0 }.forEach { (uri, _) ->
             if (out.size < max) add(read(Uri.parse(uri), null, null, 1))
         }
-        if (out.size < max) add(read(ContactsContract.Contacts.CONTENT_URI, "${ContactsContract.Contacts.STARRED}=1",
-            "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED ASC", max))
         for (name in conversationNames()) {
             if (out.size >= max) break
             add(read(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(name)), null, null, 3)
@@ -265,8 +266,8 @@ class SearchSources(
     }
 
     companion object {
-        /** Suggested contacts before anything is typed (three rows of two). */
-        const val MAX_SUGGESTED = 6
+        /** Suggested contacts before anything is typed (five favourites). */
+        const val MAX_SUGGESTED = 5
         /** Matching contacts while typing (two rows of two). */
         const val MAX_MATCHES = 4
         private const val REFRESH_MS = 6 * 60 * 60 * 1000L
