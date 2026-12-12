@@ -137,6 +137,21 @@ object QuickOpenWidget {
     fun setPairCentred(context: Context, appWidgetId: Int, centred: Boolean) =
         context.getSharedPreferences(PAIR_PREFS, Context.MODE_PRIVATE).edit().putBoolean("centred_$appWidgetId", centred).apply()
 
+    /** Whether the widget [appWidgetId] shows its name under it (default: no, the tile sits centred). */
+    fun named(context: Context, appWidgetId: Int) =
+        context.getSharedPreferences(PAIR_PREFS, Context.MODE_PRIVATE).getBoolean("named_$appWidgetId", false)
+
+    fun setNamed(context: Context, appWidgetId: Int, named: Boolean) =
+        context.getSharedPreferences(PAIR_PREFS, Context.MODE_PRIVATE).edit().putBoolean("named_$appWidgetId", named).apply()
+
+    /** Redraws whichever of the three widgets (or the 2×1 pair) [appWidgetId] is. */
+    fun updateAnyRemote(context: Context, appWidgetId: Int) {
+        val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(appWidgetId)?.provider ?: return
+        val kind = kindOf(context, provider)
+        if (kind != null) updateRemote(context, kind, appWidgetId)
+        else if (provider == pairProvider(context)) updatePairRemote(context, appWidgetId)
+    }
+
     private const val PAIR_PREFS = "quick_pair_widget"
 
     /**
