@@ -8,40 +8,51 @@ class Prefs(context: Context) {
     val sp: SharedPreferences = context.getSharedPreferences("home_settings", Context.MODE_PRIVATE)
 
     // whatever reads the settings first (Home, a widget, a settings page) sets the icon shape for this process
-    init {
-        migrate(sp)
-        com.oneuiclone.home.icons.IconShape.current = iconShape; com.oneuiclone.home.icons.IconFactory.comicBorder = comicBorder
+    init { com.oneuiclone.home.icons.IconShape.current = iconShape; com.oneuiclone.home.icons.IconFactory.comicBorder = comicBorder
         com.oneuiclone.home.icons.IconFactory.iconShine = iconShine
         com.oneuiclone.home.icons.IconFactory.themeColor = themeColor
-        com.oneuiclone.home.icons.IconFactory.themeGlyphDark = themeGlyphDark
         com.oneuiclone.home.ui.FolderIconView.style = folderIcons
         com.oneuiclone.home.ui.FolderIconView.popupFolders = popupFolders
         com.oneuiclone.home.icons.IconShape.keepSquircle = keepSquircle
-    }
-
+        com.oneuiclone.home.icons.IconFactory.contour45 = iconContour45 }
+ 
+        /** Layout › Strict grid: equal margins and gaps between Home icons. */
+    var iosGrid: Boolean get() = sp.getBoolean("ios_grid", false); set(v) = sp.edit().putBoolean("ios_grid", v).apply()
     var homeCols: Int get() = sp.getInt("home_cols", 4); set(v) = sp.edit().putInt("home_cols", v).apply()
     var homeRows: Int get() = sp.getInt("home_rows", 6); set(v) = sp.edit().putInt("home_rows", v).apply()
     var appsCols: Int get() = sp.getInt("apps_cols", 4); set(v) = sp.edit().putInt("apps_cols", v).apply()
     var appsRows: Int get() = sp.getInt("apps_rows", 6); set(v) = sp.edit().putInt("apps_rows", v).apply()
-    /** 85..115 % (Home Up range); stock small/medium/large = 90/100/110. */
-    var iconScale: Int get() = sp.getInt("icon_scale", 100); set(v) = sp.edit().putInt("icon_scale", v).apply()
+/** 85..115 % (Home Up range); stock small/medium/large = 90/100/110. */
+var iconScale: Int get() = sp.getInt("icon_scale", 100); set(v) = sp.edit().putInt("icon_scale", v).apply()
+/** 80..130 %: size of the app names under icons (Home, Apps screen, search). */
+var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().putInt("label_scale", v).apply()
     /** With Home labels off, names fade in while a finger is on the Home screen (0.263, design opinion 3: "While touching"). */
     var homeLabelsPeek: Boolean get() = sp.getBoolean("home_labels_peek", false); set(v) = sp.edit().putBoolean("home_labels_peek", v).apply()
     var homeLabels: Boolean get() = sp.getBoolean("home_labels", true); set(v) = sp.edit().putBoolean("home_labels", v).apply()
     /** The Apps screen's A–Z letter rail (0.262). */
     var appsLetterRail: Boolean get() = sp.getBoolean("apps_letter_rail", true); set(v) = sp.edit().putBoolean("apps_letter_rail", v).apply()
-    /** Home settles in when you unlock to it: [SETTLE_OFF], [SETTLE_RIPPLE] (0.262), or [SETTLE_BLOOM_RISE] (0.335). */
-    var unlockSettleStyle: String
-        get() = sp.getString("unlock_settle_style", null)?.takeIf { it in UNLOCK_SETTLE_STYLES }
-            ?: if (sp.getBoolean("unlock_settle", true)) SETTLE_RIPPLE else SETTLE_OFF
-        set(v) {
-            val style = if (v in UNLOCK_SETTLE_STYLES) v else SETTLE_RIPPLE
-            sp.edit().putString("unlock_settle_style", style).putBoolean("unlock_settle", style != SETTLE_OFF).apply()
-        }
-    /** Convenience flag: true when any unlock settle animation is enabled. */
-    var unlockSettle: Boolean
-        get() = unlockSettleStyle != SETTLE_OFF
-        set(v) { unlockSettleStyle = if (v) SETTLE_RIPPLE else SETTLE_OFF }
+    /** Home › Dock background: an iOS-style smooth-cornered frosted plate behind the dock icons. */
+    var dockPlate: Boolean get() = sp.getBoolean("dock_plate", false); set(v) = sp.edit().putBoolean("dock_plate", v).apply()
+    /** Pressing an icon makes its neighbours bounce away from the finger (also when the press turns into a page swipe). Off by default. */
+    var pressBounce: Boolean get() = sp.getBoolean("press_bounce", false); set(v) = sp.edit().putBoolean("press_bounce", v).apply()
+    /** Layout › extra space (dp) above / below the Home icon grid. */
+    var homePadTop: Int get() = sp.getInt("home_pad_top", 0); set(v) = sp.edit().putInt("home_pad_top", v).apply()
+    var homePadBottom: Int get() = sp.getInt("home_pad_bottom", 0); set(v) = sp.edit().putInt("home_pad_bottom", v).apply()
+    // Strict grid fine-tuning (dp, relative to the iOS reference: 0 = as measured)
+    var stSide: Int get() = sp.getInt("st_side", 0); set(v) = sp.edit().putInt("st_side", v).apply()
+    var stLabelPill: Int get() = sp.getInt("st_label_pill", 0); set(v) = sp.edit().putInt("st_label_pill", v).apply()
+    var stPillPlate: Int get() = sp.getInt("st_pill_plate", 0); set(v) = sp.edit().putInt("st_pill_plate", v).apply()
+    var stPlateH: Int get() = sp.getInt("st_plate_h", 0); set(v) = sp.edit().putInt("st_plate_h", v).apply()
+    var stPlateInset: Int get() = sp.getInt("st_plate_inset", 0); set(v) = sp.edit().putInt("st_plate_inset", v).apply()
+    var stDockSpacing: Int get() = sp.getInt("st_dock_spacing", 0); set(v) = sp.edit().putInt("st_dock_spacing", v).apply()
+    var stPlateBottom: Int get() = sp.getInt("st_plate_bottom", 0); set(v) = sp.edit().putInt("st_plate_bottom", v).apply()
+    /** Strength (0..100 %) of the dock plate's 45° light edge. */
+    var dockContour: Int get() = sp.getInt("dock_contour", 60); set(v) = sp.edit().putInt("dock_contour", v).apply()
+    /** Icons › 45° contour strength in % (0 = off: One UI's own contour). Setting it moves IconFactory.contour45 along with it. */
+    var iconContour45: Int get() = sp.getInt("icon_contour45", 0)
+        set(v) { sp.edit().putInt("icon_contour45", v).apply(); com.oneuiclone.home.icons.IconFactory.contour45 = v }
+    /** Home settles in when you unlock to it: wallpaper eases in, apps ripple in from the fingerprint sensor (0.262). */
+    var unlockSettle: Boolean get() = sp.getBoolean("unlock_settle", true); set(v) = sp.edit().putBoolean("unlock_settle", v).apply()
     var appsLabels: Boolean get() = sp.getBoolean("apps_labels", true); set(v) = sp.edit().putBoolean("apps_labels", v).apply()
     var swipeDownNotifications: Boolean get() = sp.getBoolean("swipe_down_notif", true); set(v) = sp.edit().putBoolean("swipe_down_notif", v).apply()
     /** Swiping up on Home opens search instead of the Apps screen. */
@@ -60,9 +71,6 @@ class Prefs(context: Context) {
     /** Icons › Icon colour: Themed and Frosted icons' colour (opaque ARGB), or 0 for the colour palette's. Moves IconFactory.themeColor along with it. */
     var themeColor: Int get() = sp.getInt("theme_color", 0)
         set(v) { sp.edit().putInt("theme_color", v).apply(); com.oneuiclone.home.icons.IconFactory.themeColor = v }
-    /** Icons › Symbol colour: Themed and Frosted centre glyph in dark charcoal instead of white. Moves IconFactory.themeGlyphDark along with it. */
-    var themeGlyphDark: Boolean get() = sp.getBoolean("theme_glyph_dark", false)
-        set(v) { sp.edit().putBoolean("theme_glyph_dark", v).apply(); com.oneuiclone.home.icons.IconFactory.themeGlyphDark = v }
     var themedIcons: Boolean get() = sp.getBoolean("themed_icons", false); set(v) = sp.edit().putBoolean("themed_icons", v).apply()
     /** Force a tonal theme icon on apps that don't ship a monochrome layer. */
     /** Theme all apps: always on since 0.219 (its toggle is gone). Apps without a monochrome layer get a recoloured icon too. */
@@ -79,26 +87,7 @@ class Prefs(context: Context) {
         // 0.203–0.204 had a Clear theme ("clear"), since removed: it becomes Glass
         get() = (sp.getString("icon_look", "") ?: "").let { if (it == "clear") com.oneuiclone.home.icons.IconFactory.LOOK_IOS else it }
         set(v) = sp.edit().putString("icon_look", v).apply()
-    /** Selected third-party icon pack package name (Icons › Icon theme), or empty when using a built-in theme. */
-    var iconPack: String
-        get() = sp.getString("icon_pack", "") ?: ""
-        set(v) = sp.edit().putString("icon_pack", v).apply()
-    /** Apply a third-party icon pack's fallback mask (iconback/iconmask/iconupon/scale) to unthemed icons. */
-    var iconPackMaskUnthemed: Boolean
-        get() = sp.getBoolean("icon_pack_mask_unthemed", false)
-        set(v) = sp.edit().putBoolean("icon_pack_mask_unthemed", v).apply()
-    /** When a third-party icon pack is active, complete unthemed apps with a Launchii first-party theme. */
-    var iconPackFallbackEnabled: Boolean
-        get() = sp.getBoolean("icon_pack_fallback_enabled", false)
-        set(v) = sp.edit().putBoolean("icon_pack_fallback_enabled", v).apply()
-    /** Built-in style index (IconThemeActivity.STYLES, 1..lastIndex) used for unthemed icons when [iconPackFallbackEnabled] is on. */
-    var iconPackFallbackStyle: Int
-        get() = sp.getInt("icon_pack_fallback_style", 1)
-        set(v) = sp.edit().putInt("icon_pack_fallback_style", v).apply()
-    /** Active fallback style index (1..lastIndex), or 0 when disabled or no third-party icon pack is selected. */
-    val activePackFallbackStyle: Int
-        get() = if (iconPack.isNotEmpty() && iconPackFallbackEnabled && iconPackFallbackStyle > 0) iconPackFallbackStyle else 0
-    /** Icons › Light or dark for the looks with both (Dot, Prism, the playful ones, Glass) and third-party icon packs: IconFactory.MODE_AUTO (follow dark mode), MODE_LIGHT or MODE_DARK. */
+    /** Icons › Light or dark for the looks with both (Dot, Prism, the playful ones, Glass): IconFactory.MODE_AUTO (follow dark mode), MODE_LIGHT or MODE_DARK. */
     var iconMode: String get() = sp.getString("icon_mode", com.oneuiclone.home.icons.IconFactory.MODE_AUTO) ?: com.oneuiclone.home.icons.IconFactory.MODE_AUTO
         set(v) = sp.edit().putString("icon_mode", v).apply()
     /** Icons › Icon shape (IconShape.SQUIRCLE, CIRCLE, …). Setting it moves IconShape.current along with it. */
@@ -157,41 +146,33 @@ class Prefs(context: Context) {
     /** Blur the wallpaper behind the Home screen; [homeBlurAmount] is % of the Apps screen blur. */
     var homeBlur: Boolean get() = sp.getBoolean("home_blur", false); set(v) = sp.edit().putBoolean("home_blur", v).apply()
     var homeBlurAmount: Int get() = sp.getInt("home_blur_amount", 40); set(v) = sp.edit().putInt("home_blur_amount", v).apply()
+    /** Blur behind the Apps screen and search, 0..100 % of the full blur. */
+    var appsBlurAmount: Int get() = sp.getInt("apps_blur_amount", 60); set(v) = sp.edit().putInt("apps_blur_amount", v).apply()
+    var searchBlurAmount: Int get() = sp.getInt("search_blur_amount", 60); set(v) = sp.edit().putInt("search_blur_amount", v).apply()
+    var homePillBlur: Int get() = sp.getInt("home_pill_blur", 60); set(v) = sp.edit().putInt("home_pill_blur", v).apply()
+    var appsIconPad: Int get() = sp.getInt("apps_icon_pad", 0); set(v) = sp.edit().putInt("apps_icon_pad", v).apply()
+    var appsTransparency: Int get() = sp.getInt("apps_transparency", 38); set(v) = sp.edit().putInt("apps_transparency", v).apply()
+    var appsBarTransparency: Int get() = sp.getInt("apps_bar_transparency", -1); set(v) = sp.edit().putInt("apps_bar_transparency", v).apply()
+    var appsBarBlur: Int get() = sp.getInt("apps_bar_blur", 60); set(v) = sp.edit().putInt("apps_bar_blur", v).apply()
+    var searchTransparency: Int get() = sp.getInt("search_transparency", 38); set(v) = sp.edit().putInt("search_transparency", v).apply()
+    var searchBarTransparency: Int get() = sp.getInt("search_bar_transparency", -1); set(v) = sp.edit().putInt("search_bar_transparency", v).apply()
+    var searchBarBlur: Int get() = sp.getInt("search_bar_blur", 60); set(v) = sp.edit().putInt("search_bar_blur", v).apply()
+    var pillLift: Int get() = sp.getInt("pill_lift", 0); set(v) = sp.edit().putInt("pill_lift", v).apply()
+    var dockIconLift: Int get() = sp.getInt("dock_icon_lift", 0); set(v) = sp.edit().putInt("dock_icon_lift", v).apply()
+    var dockTransparency: Int get() = sp.getInt("dock_transparency", -1); set(v) = sp.edit().putInt("dock_transparency", v).apply()
+    var dockBlur: Int get() = sp.getInt("dock_blur", 60); set(v) = sp.edit().putInt("dock_blur", v).apply()
+    var homePillTransparency: Int get() = sp.getInt("home_pill_transparency", com.oneuiclone.home.widgets.WidgetStyles.FOLDER_DEFAULT_TRANSPARENCY); set(v) = sp.edit().putInt("home_pill_transparency", v).apply()
     /** 0..1 of the full blur, 0 when off. */
     val homeBlurLevel: Float get() = if (homeBlur) homeBlurAmount / 100f else 0f
 
     /**
-     * App opening animation: [OPEN_GLASS_UNFOLD] (tactile 3D tilting glass card with specular sheen; the default),
-     * [OPEN_ZOOM_IN] (the icon grows into a card, iOS-style), [OPEN_MAGNETIC_SHELF] (bottom-up sheet + icon whip arc),
-     * [OPEN_POLAROID_FRAME] (two-stage editorial gallery card with corner ticks), [OPEN_MERCURY_TETHER] (surface-tension
-     * metaball tether & snap-off), [OPEN_FLOATING_SHEET] (weightless VisionOS levitation over optical bokeh),
-     * [OPEN_SNOWGLOBE_BLOOM] (3D mahogany-and-brass snowglobe shake + crystal glass melt), [OPEN_BAUBLE_BLOOM]
-     * (hanging Venetian ruby glass bauble + shatter burst), [OPEN_SMOOTH] (Home shrinks), or one drawn by Launchii's live wallpaper ([openEffect]:
-     * Silk Bloom, Aura, Shutter, Orbit, Anticipate, Scan, Mist; Zoom In without it).
+     * App opening animation: [OPEN_ZOOM_IN] (the icon grows into a card, iOS-style; the default), [OPEN_SMOOTH] (Home
+     * shrinks), or one drawn by Launchii's live wallpaper ([openEffect]: Aura, Shutter, Orbit, Anticipate, Scan, Mist;
+     * Zoom In without it).
      */
-    var openAnimation: String get() = sp.getString("open_animation", OPEN_GLASS_UNFOLD) ?: OPEN_GLASS_UNFOLD; set(v) = sp.edit().putString("open_animation", v).apply()
+    var openAnimation: String get() = sp.getString("open_animation", OPEN_ZOOM_IN) ?: OPEN_ZOOM_IN; set(v) = sp.edit().putString("open_animation", v).apply()
     val zoomInOpen: Boolean get() = openAnimation == OPEN_ZOOM_IN
-    val glassUnfoldOpen: Boolean get() = openAnimation == OPEN_GLASS_UNFOLD
-    val magneticShelfOpen: Boolean get() = openAnimation == OPEN_MAGNETIC_SHELF
-    val polaroidFrameOpen: Boolean get() = openAnimation == OPEN_POLAROID_FRAME
-    val mercuryTetherOpen: Boolean get() = openAnimation == OPEN_MERCURY_TETHER
-    val floatingSheetOpen: Boolean get() = openAnimation == OPEN_FLOATING_SHEET
-    val snowglobeBloomOpen: Boolean get() = openAnimation == OPEN_SNOWGLOBE_BLOOM
-    val baubleBloomOpen: Boolean get() = openAnimation == OPEN_BAUBLE_BLOOM
-    val cardOpen: Boolean get() = zoomInOpen || glassUnfoldOpen || magneticShelfOpen || polaroidFrameOpen ||
-        mercuryTetherOpen || floatingSheetOpen || snowglobeBloomOpen || baubleBloomOpen
-    val launchCardStyle: com.oneuiclone.home.ui.LaunchCard.Style get() = when (openAnimation) {
-        OPEN_GLASS_UNFOLD -> com.oneuiclone.home.ui.LaunchCard.Style.GLASS_UNFOLD
-        OPEN_MAGNETIC_SHELF -> com.oneuiclone.home.ui.LaunchCard.Style.MAGNETIC_SHELF
-        OPEN_POLAROID_FRAME -> com.oneuiclone.home.ui.LaunchCard.Style.POLAROID_FRAME
-        OPEN_MERCURY_TETHER -> com.oneuiclone.home.ui.LaunchCard.Style.MERCURY_TETHER
-        OPEN_FLOATING_SHEET -> com.oneuiclone.home.ui.LaunchCard.Style.FLOATING_SHEET
-        OPEN_SNOWGLOBE_BLOOM -> com.oneuiclone.home.ui.LaunchCard.Style.SNOWGLOBE_BLOOM
-        OPEN_BAUBLE_BLOOM -> com.oneuiclone.home.ui.LaunchCard.Style.BAUBLE_BLOOM
-        else -> com.oneuiclone.home.ui.LaunchCard.Style.ZOOM_IN
-    }
     val openEffect: com.oneuiclone.home.ui.LiveWallpaper.Kind? get() = when (openAnimation) {
-        OPEN_SILK_BLOOM -> com.oneuiclone.home.ui.LiveWallpaper.Kind.SILK_BLOOM
         OPEN_AURA -> com.oneuiclone.home.ui.LiveWallpaper.Kind.AURA
         OPEN_SHUTTER -> com.oneuiclone.home.ui.LiveWallpaper.Kind.SHUTTER
         OPEN_ORBIT -> com.oneuiclone.home.ui.LiveWallpaper.Kind.ORBIT
@@ -201,37 +182,13 @@ class Prefs(context: Context) {
         else -> null
     }
     val wallpaperOpen: Boolean get() = openEffect != null
-    /** Vibrate with long-press intensity when tapping an app icon or widget (on by default). */
-    var openAppHaptics: Boolean get() = sp.getBoolean("open_app_haptics", true); set(v) = sp.edit().putBoolean("open_app_haptics", v).apply()
-    /** Swiping right past page 0: [LEFT_OFF], [LEFT_DISCOVER] (Google Discover) or [LEFT_SKIPII] (Skipii Home feed). */
-    var leftPage: String
-        get() = sp.getString("left_page", LEFT_OFF)?.takeIf { it in LEFT_PAGES } ?: LEFT_OFF
-        set(v) = sp.edit().putString("left_page", if (v in LEFT_PAGES) v else LEFT_OFF).apply()
-    /** Keep the app's logo centered on the opening splash card; off fades the logo out before the card reaches full screen. */
-    var splashLogo: Boolean get() = sp.getBoolean("splash_logo", false); set(v) = sp.edit().putBoolean("splash_logo", v).apply()
 
     companion object {
         const val BADGE_ORANGE = "orange"
-        const val LEFT_OFF = "off"
-        const val LEFT_DISCOVER = "discover"
-        const val LEFT_SKIPII = "skipii"
-        val LEFT_PAGES = setOf(LEFT_OFF, LEFT_DISCOVER, LEFT_SKIPII)
         const val BADGE_MATCHED = "matched"
         const val BADGE_QUIET = "quiet"
-        const val SETTLE_OFF = "off"
-        const val SETTLE_RIPPLE = "ripple"
-        const val SETTLE_BLOOM_RISE = "bloom_rise"
-        val UNLOCK_SETTLE_STYLES = setOf(SETTLE_OFF, SETTLE_RIPPLE, SETTLE_BLOOM_RISE)
         const val OPEN_SMOOTH = "smooth"
         const val OPEN_ZOOM_IN = "zoom_in"
-        const val OPEN_GLASS_UNFOLD = "glass_unfold"
-        const val OPEN_MAGNETIC_SHELF = "magnetic_shelf"
-        const val OPEN_POLAROID_FRAME = "polaroid_frame"
-        const val OPEN_MERCURY_TETHER = "mercury_tether"
-        const val OPEN_FLOATING_SHEET = "floating_sheet"
-        const val OPEN_SNOWGLOBE_BLOOM = "snowglobe_bloom"
-        const val OPEN_BAUBLE_BLOOM = "bauble_bloom"
-        const val OPEN_SILK_BLOOM = "silk_bloom"
         const val OPEN_AURA = "aura"
         const val OPEN_SHUTTER = "shutter"
         const val OPEN_ORBIT = "orbit"
@@ -239,32 +196,7 @@ class Prefs(context: Context) {
         const val OPEN_SCAN = "scan"
         const val OPEN_MIST = "mist"
 
-        /** Highest migration versionCode already applied to this SharedPreferences file. */
-        internal const val KEY_PREFS_VERSION = "prefs_version"
-        /** Version that introduced the new Motion defaults (Glass Unfold, no splash logo, tap haptics on, unlock settle on). */
-        internal const val MOTION_DEFAULTS_VERSION = 319
-
-        /**
-         * One-time upgrade migration: anyone coming from a version older than [MOTION_DEFAULTS_VERSION] is moved to the
-         * new Motion defaults once; after [KEY_PREFS_VERSION] is recorded, future changes by the user are left alone.
-         */
-        internal fun migrate(sp: SharedPreferences) {
-            if (sp.getInt(KEY_PREFS_VERSION, 0) >= MOTION_DEFAULTS_VERSION) return
-            synchronized(this) {
-                if (sp.getInt(KEY_PREFS_VERSION, 0) >= MOTION_DEFAULTS_VERSION) return
-                sp.edit()
-                    .putString("open_animation", OPEN_GLASS_UNFOLD)
-                    .putBoolean("splash_logo", false)
-                    .putBoolean("open_app_haptics", true)
-                    .putBoolean("unlock_settle", true)
-                    .putInt(KEY_PREFS_VERSION, MOTION_DEFAULTS_VERSION)
-                    .apply()
-            }
-        }
-
         /** Keys applied live by the launcher (no view rebuild when only these change). */
-        fun isLive(key: String) = key.startsWith("home_blur") || key == "open_animation" || key == "open_app_haptics" ||
-            key == "splash_logo" || key == "unlock_settle" || key == "unlock_settle_style" || key == "left_page" ||
-            key == KEY_PREFS_VERSION
+        fun isLive(key: String) = key.startsWith("home_blur") || key == "apps_blur_amount" || key == "search_blur_amount" || key == "search_transparency" || key == "open_animation"
     }
 }
