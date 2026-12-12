@@ -18,6 +18,10 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
     /** Top corner radius. */
     var radiusPx = dp.sheetRadius
 
+    /** Opacity multiplier of the sheet (1 = as drawn), set by BackgroundController from the transparency sliders. */
+    var fade = 1f
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x14FFFFFF }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -46,8 +50,12 @@ class SheetPanel(context: Context, private val dp: DeviceProfile) : View(context
         for (i in 0..3) radii[i] = radiusPx
         path.reset()
         path.addRoundRect(rect, radii, Path.Direction.CW)
+        val a = fade.coerceIn(0f, 1f)
+        val fa = fill.alpha; val ea = edge.alpha
+        fill.alpha = (fa * a).toInt(); edge.alpha = (ea * a).toInt()
         canvas.drawPath(path, fill)
         canvas.drawPath(path, edge)
+        fill.alpha = fa; edge.alpha = ea
         val k = handleStretch
         val hw = dp.sheetHandleWidth; val hh = dp.sheetHandleHeight * (1f + k)
         val cy = dp.sheetHandleCenterY + k * (this.top + dp.sheetHandleCenterY)   // the same map as the bar and the icons

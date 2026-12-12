@@ -55,11 +55,24 @@ class BackgroundController(
     var appsBlur = 0.6f
         set(v) { if (field != v) { field = v; apply() } }
 
+    /** Transparency (0..1) of the Apps screen and of search; [searchShare] 0 = Apps screen, 1 = search. */
+    var appsFade = 0f
+        set(v) { if (field != v) { field = v; apply() } }
+    var searchFade = 0f
+        set(v) { if (field != v) { field = v; apply() } }
+    var searchShare = 0f
+        set(v) { if (field != v) { field = v; apply() } }
+    /** Told the sheet's opacity (0..1) whenever it changes. */
+    var onFade: ((Float) -> Unit)? = null
+        set(v) { field = v; v?.invoke(opacity()) }
+
+    private fun opacity() = 1f - (appsFade * (1f - searchShare) + searchFade * searchShare).coerceIn(0f, 1f)
+
     private fun glass(k: Kind) = pixelDrawer && k == Kind.APPS
     private fun blurOf(k: Kind) = if (glass(k)) appsBlur else k.blurFactor
     private fun dimOf(k: Kind) = if (glass(k)) 0f else k.dim
     private fun curveOf(k: Kind) = if (glass(k)) 0f else k.blurFactor.coerceAtMost(1f)
-    private fun tintOf(k: Kind) = if (glass(k)) GLASS_TINT else 0f
+    private fun tintOf(k: Kind) = if (glass(k)) GLASS_TINT * opacity() else 0f
 
     /** The system's darkest neutral (Material You), so the glass takes the wallpaper's palette. */
     private val glassColor: Int = (try { activity.getColor(android.R.color.system_neutral1_900) } catch (_: Exception) { 0x121316 }) and 0xFFFFFF
@@ -92,6 +105,7 @@ class BackgroundController(
     val currentProgress get() = progress
 
     private fun apply() {
+        onFade?.invoke(opacity())
         val p = progress
         val q = 1f - p
         val blur = p * blurOf(kind) + q * blurOf(from)

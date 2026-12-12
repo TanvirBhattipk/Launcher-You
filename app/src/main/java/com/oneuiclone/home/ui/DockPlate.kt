@@ -40,6 +40,9 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     /** Strength (0..100) of the 45° light edge. */
     var contour = 60
         set(v) { field = v; buildRim(); invalidate() }
+    /** Plate transparency, 0..100 %. */
+    var transparency = 0
+        set(v) { if (field != v) { field = v; invalidate() } }
     private val moveWatch = ViewTreeObserver.OnPreDrawListener {
         now.reset(); transformMatrixToGlobal(now)
         if (now != at) invalidate()
@@ -89,14 +92,16 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
 
     override fun onDraw(canvas: Canvas) {
         val c = SearchColors.of(context)
-        fill.color = if (glass?.bitmap != null) c.frost else c.frostBare
+        val k = 1f - transparency / 100f
+        val base = if (glass?.bitmap != null) c.frost else c.frostBare
+        fill.color = (base and 0xFFFFFF) or ((android.graphics.Color.alpha(base) * k).toInt() shl 24)
         at.reset(); transformMatrixToGlobal(at)
         val g = glass
         if (g != null && glassPaint.aim(g, at)) {
-            glassPaint.paint.alpha = 255
+            glassPaint.paint.alpha = (255 * k).toInt()
             canvas.drawPath(body, glassPaint.paint)
             if (DOCK_DIM > 0f) {
-                dimPaint.alpha = (DOCK_DIM * 255).toInt()
+                dimPaint.alpha = (DOCK_DIM * 255 * k).toInt()
                 canvas.drawPath(body, dimPaint)
             }
         }
