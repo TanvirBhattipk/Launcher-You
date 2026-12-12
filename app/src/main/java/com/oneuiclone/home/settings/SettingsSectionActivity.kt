@@ -230,11 +230,11 @@ class SettingsSectionActivity : OneUiPage() {
         }
         groupHeader("Apps screen")
         card {
-            valueSlider("Icon padding inside Apps screen", prefs.appsRowPad, 0, 40, " dp") { prefs.appsRowPad = it }
-            valueSlider("Apps screen transparency", prefs.drawerTransparency, 0, 100, " %") { prefs.drawerTransparency = it }
+            valueSlider("Icon padding inside Apps screen", prefs.appsIconPad, 0, 40, " dp") { prefs.appsIconPad = it }
+            valueSlider("Apps screen transparency", prefs.appsTransparency, 0, 100, " %") { prefs.appsTransparency = it }
             valueSlider("Blur value", prefs.appsBlurAmount, 0, 100, " %") { prefs.appsBlurAmount = it }
-            valueSlider("Apps search bar transparency", prefs.drawerBarTransparency, 0, 100, " %") { prefs.drawerBarTransparency = it }
-            valueSlider("Apps search bar blur", prefs.drawerBarBlur, 0, 100, " %") { prefs.drawerBarBlur = it }
+            valueSlider("Apps search bar transparency", prefs.appsBarTransparency, 0, 100, " %") { prefs.appsBarTransparency = it }
+            valueSlider("Apps search bar blur", prefs.appsBarBlur, 0, 100, " %") { prefs.appsBarBlur = it }
         }
         groupHeader("App search")
         card {
@@ -247,17 +247,17 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Top padding", prefs.homePadTop, 0, 56, " dp") { prefs.homePadTop = it }
             valueSlider("Bottom padding", prefs.homePadBottom, 0, 56, " dp") { prefs.homePadBottom = it }
             valueSlider("Icon side margin (Strict grid)", prefs.stSide, -24, 40, " dp") { prefs.stSide = it }
-            valueSlider("Search pill padding (up +, down −)", prefs.pillOffset, -24, 40, " dp") { prefs.pillOffset = it }
-            valueSlider("Search pill transparency", prefs.pillTransparency, 0, 100, " %") { prefs.pillTransparency = it }
+            valueSlider("Search pill padding (up +, down −)", prefs.pillLift, -24, 40, " dp") { prefs.pillLift = it }
+            valueSlider("Search pill transparency", prefs.homePillTransparency, 0, 100, " %") { prefs.homePillTransparency = it }
             valueSlider("Icons contour", prefs.iconContour45, 0, 100, " %") { prefs.iconContour45 = it }
         }
         groupHeader("Dock card")
         card {
-            valueSlider("Dock icons padding (up +, down −)", prefs.dockIconPad, -24, 40, " dp") { prefs.dockIconPad = it }
+            valueSlider("Dock icons padding (up +, down −)", prefs.dockIconLift, -24, 40, " dp") { prefs.dockIconLift = it }
             valueSlider("Dock plate height", prefs.stPlateH, -24, 40, " dp") { prefs.stPlateH = it }
             valueSlider("Dock plate width (higher = narrower)", prefs.stPlateInset, -24, 40, " dp") { prefs.stPlateInset = it }
-            valueSlider("Dock plate transparency", prefs.dockPlateTransparency, 0, 100, " %") { prefs.dockPlateTransparency = it }
-            valueSlider("Dock plate blur", prefs.dockPlateBlur, 0, 100, " %") { prefs.dockPlateBlur = it }
+            valueSlider("Dock plate transparency", prefs.dockTransparency, 0, 100, " %") { prefs.dockTransparency = it }
+            valueSlider("Dock plate blur", prefs.dockBlur, 0, 100, " %") { prefs.dockBlur = it }
             valueSlider("Dock plate contour", prefs.dockContour, 0, 100, " %") { prefs.dockContour = it }
         }
     }
