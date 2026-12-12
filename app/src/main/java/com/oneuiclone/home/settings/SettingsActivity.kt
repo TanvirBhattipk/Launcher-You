@@ -55,6 +55,21 @@ class SettingsActivity : OneUiPage() {
     private var wallViews: List<ImageView> = emptyList()
     private var iconsView: ImageView? = null
     private var homeView: PreviewCard? = null
+    // ---- Customization page ----
+    var appsRowPad: Int get() = sp.getInt("apps_row_pad", 0); set(v) = sp.edit().putInt("apps_row_pad", v).apply()
+    var drawerTransparency: Int get() = sp.getInt("drawer_transparency", 0); set(v) = sp.edit().putInt("drawer_transparency", v).apply()
+    var drawerBarTransparency: Int get() = sp.getInt("drawer_bar_transparency", 0); set(v) = sp.edit().putInt("drawer_bar_transparency", v).apply()
+    var drawerBarBlur: Int get() = sp.getInt("drawer_bar_blur", 100); set(v) = sp.edit().putInt("drawer_bar_blur", v).apply()
+    var searchTransparency: Int get() = sp.getInt("search_transparency", 0); set(v) = sp.edit().putInt("search_transparency", v).apply()
+    var searchBarTransparency: Int get() = sp.getInt("search_bar_transparency", 0); set(v) = sp.edit().putInt("search_bar_transparency", v).apply()
+    var searchBarBlur: Int get() = sp.getInt("search_bar_blur", 100); set(v) = sp.edit().putInt("search_bar_blur", v).apply()
+    var pillOffset: Int get() = sp.getInt("pill_offset", 0); set(v) = sp.edit().putInt("pill_offset", v).apply()
+    var pillTransparency: Int
+        get() = sp.getInt("pill_transparency", com.oneuiclone.home.widgets.WidgetStyles.FOLDER_DEFAULT_TRANSPARENCY)
+        set(v) = sp.edit().putInt("pill_transparency", v).apply()
+    var dockIconPad: Int get() = sp.getInt("dock_icon_pad", 0); set(v) = sp.edit().putInt("dock_icon_pad", v).apply()
+    var dockPlateTransparency: Int get() = sp.getInt("dock_plate_transparency", 0); set(v) = sp.edit().putInt("dock_plate_transparency", v).apply()
+    var dockPlateBlur: Int get() = sp.getInt("dock_plate_blur", 100); set(v) = sp.edit().putInt("dock_plate_blur", v).apply()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -205,6 +220,7 @@ class SettingsActivity : OneUiPage() {
 
         val app = getString(com.oneuiclone.home.R.string.app_name)
         card {
+            withIcon(linkRow("Customization", "Dock, Apps screen, search and Home sliders") { openSection(SettingsSectionActivity.CUSTOMIZATION) }, Glyphs.WAND)
             withIcon(linkRow("Folders & widgets", "Pop-up folders ${if (prefs.popupFolders) "on" else "off"}") { openSection(SettingsSectionActivity.FOLDERS) }, Glyphs.FOLDER)
             val granted = BadgeService.isEnabled(this)
             val badges = when {

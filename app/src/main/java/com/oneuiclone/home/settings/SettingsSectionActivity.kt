@@ -50,6 +50,8 @@ class SettingsSectionActivity : OneUiPage() {
         const val BACKUP = "backup"
         const val ABOUT = "about"
         private const val REQUEST_PHOTO = 61
+        const val CUSTOMIZATION = "customization"
+        
 
         fun intent(context: Context, section: String): Intent =
             Intent(context, SettingsSectionActivity::class.java).putExtra(EXTRA_SECTION, section)
@@ -63,6 +65,7 @@ class SettingsSectionActivity : OneUiPage() {
             PERMISSIONS -> "Permissions & setup"
             BACKUP -> "Backup & advanced"
             else -> "About"
+            CUSTOMIZATION -> "Customization"
         }
 
         /** The six setup steps' state, in setup's order (Home app, wallpaper, bubbles, notification access, usage, contacts). */
@@ -107,6 +110,7 @@ class SettingsSectionActivity : OneUiPage() {
             PERMISSIONS -> permissionsPage()
             BACKUP -> backupPage()
             else -> aboutPage()
+            CUSTOMIZATION -> customizationPage().
         }
         setPage()
     }
@@ -174,32 +178,22 @@ class SettingsSectionActivity : OneUiPage() {
         val next = { set(steps[(steps.indexOf(value).let { if (it < 0) 0 else it } + 1) % steps.size]); build() }
         row(title, summary, sub, pill(label(value), ghost = true) { next() }, { next() })
     }
-
     private fun layoutPage() {
         gridTiles("Home screen grid", prefs.homeCols, prefs.homeRows) { (c, r) -> prefs.homeCols = c; prefs.homeRows = r }
         gridTiles("Apps screen grid", prefs.appsCols, prefs.appsRows) { (c, r) -> prefs.appsCols = c; prefs.appsRows = r }
         groupHeader("Home screen")
         card {
             toggle("Hide search bar and page indicators", "Remove the Search button and page dots from the Home screen.", prefs.hideSearchRow) { prefs.hideSearchRow = it }
-            toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
             toggle("Icon press animation", "Icons next to the one you touch bounce away from your finger, including when you start swiping pages.", prefs.pressBounce) { prefs.pressBounce = it }
-            toggle("Strict grid", "Equal margins and gaps between Home icons, like iOS.", prefs.iosGrid) { prefs.iosGrid = it }
-            padRow("Top padding", "Space above the icon grid", prefs.homePadTop) { prefs.homePadTop = it }
-            padRow("Bottom padding", "Space below the icon grid", prefs.homePadBottom) { prefs.homePadBottom = it }
             toggle("Add new apps to Home screen", null, prefs.addNewApps) { prefs.addNewApps = it }
             toggle("Lock Home screen layout", "Prevent items on the Home screen from being removed or repositioned.", prefs.lockLayout) { prefs.lockLayout = it }
         }
         groupHeader("Strict grid")
         card {
-            stepRow("Icon side margin", "Space from the screen edge to the first icon", offSteps, prefs.stSide, offLabel) { prefs.stSide = it }
             stepRow("Last label to search pill", "Gap under the last row of icons", offSteps, prefs.stLabelPill, offLabel) { prefs.stLabelPill = it }
             stepRow("Search pill to dock plate", "Gap between the pill and the dock", offSteps, prefs.stPillPlate, offLabel) { prefs.stPillPlate = it }
-            stepRow("Dock plate height", "Taller or shorter plate", offSteps, prefs.stPlateH, offLabel) { prefs.stPlateH = it }
-            stepRow("Dock plate width", "Bigger numbers make the plate narrower", offSteps, prefs.stPlateInset, offLabel) { prefs.stPlateInset = it }
             stepRow("Dock icon spacing", "Bigger numbers bring the dock icons closer", offSteps, prefs.stDockSpacing, offLabel) { prefs.stDockSpacing = it }
             stepRow("Dock plate from bottom", "Bigger numbers lift the dock", offSteps, prefs.stPlateBottom, offLabel) { prefs.stPlateBottom = it }
-            stepRow("Dock plate contour", "Strength of the 45° light edge", listOf(0, 20, 40, 60, 80, 100), prefs.dockContour, { "$it %" }) { prefs.dockContour = it }
-            stepRow("Icon contour (45°)", "iOS-style lit edge on icons; Off keeps One UI's contour", listOf(0, 20, 40, 60, 80, 100), prefs.iconContour45, { if (it == 0) "Off" else "$it %" }) { prefs.iconContour45 = it }
         }
         groupHeader("Apps screen")
         card {
@@ -207,7 +201,66 @@ class SettingsSectionActivity : OneUiPage() {
         }
         card { withIcon(linkRow("Restore an earlier layout", "In Backup & advanced") { open(BACKUP, "Restore Home screen layout") }, Glyphs.RESTORE) }
     }
+        // ---------------------------------------------------------------- Customization
 
+    /** A slider row showing "value unit"; saves when let go (the launcher picks it up when you return Home). */
+    private fun valueSlider(title: String, value: Int, min: Int, max: Int, unit: String, set: (Int) -> Unit) {
+        val label = row(title, "$value$unit", primary, null, null)
+        val sb = android.widget.SeekBar(this).apply {
+            this.min = min; this.max = max; progress = value.coerceIn(min, max)
+            progressTintList = android.content.res.ColorStateList.valueOf(primary)
+            thumbTintList = android.content.res.ColorStateList.valueOf(primary)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                    ((label.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text = "$p$unit"
+                }
+                override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(s: android.widget.SeekBar?) { set(s?.progress ?: value) }
+            })
+            setPadding(dp(24f), 0, dp(24f), dp(12f))
+        }
+        current?.addView(sb)
+    }
+
+    private fun customizationPage() {
+        groupHeader("Buttons")
+        card {
+            toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
+            toggle("Strict grid", "Equal margins and gaps between Home icons, like iOS.", prefs.iosGrid) { prefs.iosGrid = it }
+        }
+        groupHeader("Apps screen")
+        card {
+            valueSlider("Icon padding inside Apps screen", prefs.appsRowPad, 0, 40, " dp") { prefs.appsRowPad = it }
+            valueSlider("Apps screen transparency", prefs.drawerTransparency, 0, 100, " %") { prefs.drawerTransparency = it }
+            valueSlider("Blur value", prefs.appsBlurAmount, 0, 100, " %") { prefs.appsBlurAmount = it }
+            valueSlider("Apps search bar transparency", prefs.drawerBarTransparency, 0, 100, " %") { prefs.drawerBarTransparency = it }
+            valueSlider("Apps search bar blur", prefs.drawerBarBlur, 0, 100, " %") { prefs.drawerBarBlur = it }
+        }
+        groupHeader("App search")
+        card {
+            valueSlider("Search transparency", prefs.searchTransparency, 0, 100, " %") { prefs.searchTransparency = it }
+            valueSlider("Search bar transparency", prefs.searchBarTransparency, 0, 100, " %") { prefs.searchBarTransparency = it }
+            valueSlider("Search bar blur", prefs.searchBarBlur, 0, 100, " %") { prefs.searchBarBlur = it }
+        }
+        groupHeader("Home screen")
+        card {
+            valueSlider("Top padding", prefs.homePadTop, 0, 56, " dp") { prefs.homePadTop = it }
+            valueSlider("Bottom padding", prefs.homePadBottom, 0, 56, " dp") { prefs.homePadBottom = it }
+            valueSlider("Icon side margin (Strict grid)", prefs.stSide, -24, 40, " dp") { prefs.stSide = it }
+            valueSlider("Search pill padding (up +, down −)", prefs.pillOffset, -24, 40, " dp") { prefs.pillOffset = it }
+            valueSlider("Search pill transparency", prefs.pillTransparency, 0, 100, " %") { prefs.pillTransparency = it }
+            valueSlider("Icons contour", prefs.iconContour45, 0, 100, " %") { prefs.iconContour45 = it }
+        }
+        groupHeader("Dock card")
+        card {
+            valueSlider("Dock icons padding (up +, down −)", prefs.dockIconPad, -24, 40, " dp") { prefs.dockIconPad = it }
+            valueSlider("Dock plate height", prefs.stPlateH, -24, 40, " dp") { prefs.stPlateH = it }
+            valueSlider("Dock plate width (higher = narrower)", prefs.stPlateInset, -24, 40, " dp") { prefs.stPlateInset = it }
+            valueSlider("Dock plate transparency", prefs.dockPlateTransparency, 0, 100, " %") { prefs.dockPlateTransparency = it }
+            valueSlider("Dock plate blur", prefs.dockPlateBlur, 0, 100, " %") { prefs.dockPlateBlur = it }
+            valueSlider("Dock plate contour", prefs.dockContour, 0, 100, " %") { prefs.dockContour = it }
+        }
+    }
     // ---------------------------------------------------------------- Gestures
 
     /**

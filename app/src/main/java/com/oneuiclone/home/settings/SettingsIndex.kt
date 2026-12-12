@@ -79,6 +79,7 @@ object SettingsIndex {
         sec(S.LAYOUT, Glyphs.APPS, "Hide search bar and page indicators", "Layout › Home screen", "Remove the Search button and page dots from the Home screen", "dots pill")
         sec(S.LAYOUT, Glyphs.APPS, "Add new apps to Home screen", "Layout › Home screen", "New apps get an icon on Home", "install")
         sec(S.LAYOUT, Glyphs.APPS, "Lock Home screen layout", "Layout › Home screen", "Prevent items on the Home screen from being removed or repositioned", "move")
+        sec(S.LAYOUT, Glyphs.APPS, "Background blur (Apps screen and search)", "Layout › Apps screen", "How strongly the background is blurred, 0 to 100 %", "drawer strength slider")
         sec(S.LAYOUT, Glyphs.APPS, "Letter rail", "Layout › Apps screen", "Slide along the letters to jump to apps", "alphabet scroll a-z index drawer")
 
         // Gestures

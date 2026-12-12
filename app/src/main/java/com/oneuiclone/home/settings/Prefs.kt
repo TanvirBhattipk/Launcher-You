@@ -146,6 +146,8 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     /** Blur the wallpaper behind the Home screen; [homeBlurAmount] is % of the Apps screen blur. */
     var homeBlur: Boolean get() = sp.getBoolean("home_blur", false); set(v) = sp.edit().putBoolean("home_blur", v).apply()
     var homeBlurAmount: Int get() = sp.getInt("home_blur_amount", 40); set(v) = sp.edit().putInt("home_blur_amount", v).apply()
+    /** Blur behind the Apps screen and search, 0..100 % of the full blur. */
+    var appsBlurAmount: Int get() = sp.getInt("apps_blur_amount", 60); set(v) = sp.edit().putInt("apps_blur_amount", v).apply()
     /** 0..1 of the full blur, 0 when off. */
     val homeBlurLevel: Float get() = if (homeBlur) homeBlurAmount / 100f else 0f
 
@@ -181,6 +183,6 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
         const val OPEN_MIST = "mist"
 
         /** Keys applied live by the launcher (no view rebuild when only these change). */
-        fun isLive(key: String) = key.startsWith("home_blur") || key == "open_animation"
+        fun isLive(key: String) = key.startsWith("home_blur") || key == "apps_blur_amount" || key == "open_animation"
     }
 }
