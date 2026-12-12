@@ -27,6 +27,8 @@ class DeviceProfile(
     val stSideDp: Float = 0f, val stLabelPillDp: Float = 0f, val stPillPlateDp: Float = 0f,
     val stPlateHDp: Float = 0f, val stPlateInsetDp: Float = 0f, val stDockSpacingDp: Float = 0f,
     val stPlateBottomDp: Float = 0f,
+    val appsIconPadDp: Float = 0f,
+    val dockIconLiftDp: Float = 0f,
 ) {
     fun dp(v: Float) = v * density
     fun dpi(v: Float) = (v * density).roundToInt()
@@ -47,7 +49,7 @@ class DeviceProfile(
      */
     val pageBottomPadding = (heightPx * 0.002f).roundToInt() + insets.bottom
     val pageSidePadding: Int = if (strictGrid) (((strictCell - refIcon) / 2f) + dp(stSideDp)).roundToInt().coerceAtLeast(0)
-        else (widthPx * 0.018f).roundToInt()                       // page_left/right_padding_width_ratio
+        else (widthPx * 0.018f + dp(stSideDp)).roundToInt().coerceAtLeast(0) // page_left/right_padding_width_ratio
 
     // strict grid, measured from an iOS home screen (fractions of the icon size) plus the preferences' offsets
     private val strictPlateH = (refIcon * 1.706f + dp(stPlateHDp)).roundToInt().coerceAtLeast(dpi(40f))
@@ -80,9 +82,9 @@ class DeviceProfile(
         else (widthPx * 0.036f).roundToInt()                         // hotseat_page_side_padding_width_ratio
     val hotseatRect = Rect(
         hotseatSide,
-        indicatorRect.bottom,
+        indicatorRect.bottom - dpi(dockIconLiftDp),
         widthPx - hotseatSide,
-        indicatorRect.bottom + hotseatHeight,
+        indicatorRect.bottom + hotseatHeight - dpi(dockIconLiftDp),
     )
 
     /** 66 % of the cell width (= 15.25 % of the screen at 4 columns, matching One UI screenshots). */
@@ -95,7 +97,7 @@ class DeviceProfile(
     val indicatorDotPx = dp(6f)
 
     // ---- apps screen ----
-    val appsSidePadding = (widthPx * 0.024f).roundToInt()          // apps_page_side_padding_width_ratio
+    val appsSidePadding = (widthPx * 0.024f + dp(appsIconPadDp)).roundToInt().coerceAtLeast(0)          // apps_page_side_padding_width_ratio
     val searchBarWidth = dpi(244f)                                  // search_bar_width_entry_point_0_to_599
     val searchBarHeight = dpi(52f)                                  // search_bar_wrapper_height
     val searchBarRadius = dp(32f)                                   // search_bar_bg_radius
