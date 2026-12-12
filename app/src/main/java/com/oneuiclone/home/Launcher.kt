@@ -166,7 +166,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         private const val UNLOCK_PRESENT_GRACE_MS = 2000L
         private const val LIFT_FLICK = 0.0012f
         private const val LIFT_BACK_FLICK = 0.0015f
-        private const val LIFT_STIFFNESS = 420f
+        private const val LIFT_STIFFNESS = 350f
         /**
          * Fastest Lift-Off may advance while a finger drags it (progress/s), and fastest the release spring may start
          * (progress/s): regular drags stay 1:1 with the finger, while a fast flick can't teleport most of the lift in
@@ -198,7 +198,13 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     val scrim = ScrimView(activity)
     val wallpaper = com.oneuiclone.home.ui.WallpaperLayer(activity).apply { drivesLive = true }
     /** Blurred wallpaper behind widgets set to Style › Blur. */
-    private val widgetGlass = com.oneuiclone.home.ui.WidgetGlass().also { g -> wallpaper.onLoaded = { g.rebuild(wallpaper); syncBlurredWallpaper() } }
+    private val widgetGlass = com.oneuiclone.home.ui.WidgetGlass()
+    private val drawerBarGlass = com.oneuiclone.home.ui.WidgetGlass()
+    private val searchBarGlass = com.oneuiclone.home.ui.WidgetGlass()
+    private val dockGlass = com.oneuiclone.home.ui.WidgetGlass()
+    private val homeGlass = com.oneuiclone.home.ui.WidgetGlass()
+    private val glasses = listOf(widgetGlass, homeGlass, drawerBarGlass, searchBarGlass, dockGlass)
+        .also { all -> wallpaper.onLoaded = { all.forEach { it.rebuild(wallpaper) }; syncBlurredWallpaper() } }
     val background = BackgroundController(activity, scrim, wallpaper)
     val homeLayer = FrameLayout(activity)
     val appsLayer = FrameLayout(activity)
@@ -212,6 +218,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private lateinit var appsGrid: CellLayout
     private lateinit var recentGrid: CellLayout
     private val recentRow = com.oneuiclone.home.ui.RecentRow(activity)
+    /** App Search's own Top Hits: separate from the Apps screen's Recent row. */
+    private val searchRecents = com.oneuiclone.home.ui.SearchRecents(activity)
     /** The Apps screen's A–Z rail (null when turned off in Settings). */
     private var letterRail: com.oneuiclone.home.ui.LetterRail? = null
     private var railHooked = false
@@ -548,7 +556,20 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     // profile + binding
     // ---------------------------------------------------------------------------------------------
 
+    /** Customization values that live outside the views. */
+    private fun applyLooks() {
+        background.appsBlur = prefs.appsBlurAmount / 100f
+        background.appsTint = 1f - prefs.appsTransparency / 100f
+        background.searchTint = 1f - prefs.searchTransparency / 100f
+        background.searchBlur = prefs.searchBlurAmount / 100f
+        for ((glass, percent) in listOf(homeGlass to prefs.homePillBlur, drawerBarGlass to prefs.appsBarBlur, searchBarGlass to prefs.searchBarBlur, dockGlass to prefs.dockBlur)) {
+            val level = percent / 100f
+            if (glass.level != level) { glass.level = level; glass.rebuild(wallpaper) }
+        }
+    }
+
     private fun setupProfile(w: Int, h: Int) {
+        applyLooks()
         prefsSnapshot = snapshot()
         val newDp = DeviceProfile(w, h, activity.resources.displayMetrics.density, insets,
             homeCols = prefs.homeCols, homeRows = prefs.homeRows, appsCols = prefs.appsCols, appsRows = prefs.appsRows,
@@ -558,7 +579,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             stSideDp = prefs.stSide.toFloat(), stLabelPillDp = prefs.stLabelPill.toFloat(),
             stPillPlateDp = prefs.stPillPlate.toFloat(), stPlateHDp = prefs.stPlateH.toFloat(),
             stPlateInsetDp = prefs.stPlateInset.toFloat(), stDockSpacingDp = prefs.stDockSpacing.toFloat(),
-            stPlateBottomDp = prefs.stPlateBottom.toFloat())
+            stPlateBottomDp = prefs.stPlateBottom.toFloat(),
+            appsIconPadDp = prefs.appsIconPad.toFloat(), dockIconLiftDp = prefs.dockIconLift.toFloat())
         ripple = com.oneuiclone.home.ui.TouchRipple(newDp.samsungPxScale)
         val iconChanged = !::dp.isInitialized || dp.iconSizePx != newDp.iconSizePx
         dp = newDp
@@ -614,6 +636,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         return dp.pillTopOffset - noLabels - (dp.indicatorRect.height() - pillH) / 2
     }
     private fun buildViews() {
+        if (::homeSearch.isInitialized) unpinHomePill()
         homeLayer.removeAllViews()
         appsLayer.removeAllViews()
 
@@ -627,8 +650,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         homeSearch = HomeSearchButton(activity, dp, activity.getString(R.string.search_hint))
         homeSearch.setOnClickListener { openSearch(fromHome = true) }
         // the folders' glass at the folders' default transparency
-        homeSearch.glassTransparency = com.oneuiclone.home.widgets.WidgetStyles.FOLDER_DEFAULT_TRANSPARENCY / 100f
-        homeSearch.glass = widgetGlass
+        homeSearch.glassTransparency = prefs.homePillTransparency / 100f
+        homeSearch.glass = homeGlass
         homeLayer.addView(homeSearch, FrameLayout.LayoutParams(homeSearch.pillWidth, homeSearch.pillHeight).apply {
             topMargin = dp.indicatorRect.top + (dp.indicatorRect.height() - homeSearch.pillHeight) / 2
         })
@@ -645,7 +668,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         })
         indicator.leadingGapPx = dp.dp(6f)
         indicator.leadingPx = homeSearch.pillWidth.toFloat()
-                val shift = rowShift(homeSearch.pillHeight)
+                val shift = rowShift(homeSearch.pillHeight) - dp.dpi(prefs.pillLift.toFloat())
         if (shift != 0) {
             for (v in listOf<View>(indicator, homeSearch, updatePill)) {
                 (v.layoutParams as FrameLayout.LayoutParams).topMargin += shift
@@ -658,15 +681,19 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         if (searchRowHidden) { indicator.visibility = View.INVISIBLE; homeSearch.visibility = View.INVISIBLE }
         AppUpdate.onChanged = { syncUpdatePill() }
         syncUpdatePill()
-          dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, widgetGlass).also { plate ->
+          dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, dockGlass).also { plate ->
             val r = dp.hotseatRect
             val strict = prefs.iosGrid
-            val l = if (strict) dp.plateSide else maxOf(dp.dpi(8f), r.left - dp.dpi(8f))
-            val rt = if (strict) dp.widthPx - dp.plateSide else minOf(dp.widthPx - dp.dpi(8f), r.right + dp.dpi(8f))
-            val t = if (strict) r.top else r.top - dp.dpi(4f)
-            val b = if (strict) r.bottom else r.bottom + dp.dpi(4f)
+            val inset = dp.dpi(prefs.stPlateInset.toFloat())      // strict: already in plateSide and the plate height
+            val grow = dp.dpi(prefs.stPlateH.toFloat()) / 2
+            val lift = dp.dpi(prefs.dockIconLift.toFloat())        // the icons move, the plate stays
+            val l = if (strict) dp.plateSide else maxOf(0, r.left - dp.dpi(8f) + inset)
+            val rt = if (strict) dp.widthPx - dp.plateSide else minOf(dp.widthPx, r.right + dp.dpi(8f) - inset)
+            val t = lift + if (strict) r.top else r.top - dp.dpi(4f) - grow
+            val b = lift + if (strict) r.bottom else r.bottom + dp.dpi(4f) + grow
             if (strict) plate.cornerPx = dp.iconSizePx * 0.53f
             plate.contour = prefs.dockContour
+            plate.transparency = prefs.dockTransparency
             homeLayer.addView(plate, FrameLayout.LayoutParams(rt - l, b - t).apply { leftMargin = l; topMargin = t })
         }
         // the plate follows the dock wherever the dock goes (edit mode, transitions, drag); hooked once, as views rebuild
@@ -750,6 +777,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val listStart = dp.appsListTop
         // the sheet itself: rounded top just under the status bar, behind the bar and the list
         val sheetPanel = com.oneuiclone.home.ui.SheetPanel(activity, dp)
+        sheetPanelView = sheetPanel
         appsLayer.addView(sheetPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
             topMargin = dp.sheetTop
         })
@@ -764,7 +792,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 gravity = android.view.Gravity.END; topMargin = top.toInt()
             })
         }
-        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = widgetGlass)
+        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = drawerBarGlass,
+            transparency = prefs.appsBarTransparency)
         searchPill.setOnClickListener { openSearch() }
         // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
         appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.appsBarWidth, dp.searchBarHeight).apply {
@@ -2450,7 +2479,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         v?.iconVisible = false
         cardIcon = v
         val loadAt = android.os.SystemClock.uptimeMillis()
-        if (v != null) splashLook.loadIcon(app.activityInfo) { d ->
+        if (v != null) splashLook.loadSplashIcon(app.activityInfo, card.color) { s ->
+            val d = splashDrawable(s)
             AnimLog.log("zoom in: full icon after ${android.os.SystemClock.uptimeMillis() - loadAt}ms" + if (launchCard === card) "" else " (card gone)")
             if (launchCard === card) card.splashIcon = d
         }
@@ -2586,7 +2616,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             v?.iconVisible = false
             effectIcon = v
             val loadAt = android.os.SystemClock.uptimeMillis()
-            splashLook.loadIcon(app.activityInfo) { d ->
+            splashLook.loadSplashIcon(app.activityInfo, splash) { s ->
+                val d = splashDrawable(s)
                 AnimLog.log("open effect: full icon after ${android.os.SystemClock.uptimeMillis() - loadAt}ms")
                 if (com.oneuiclone.home.ui.LiveWallpaper.effect === e) {
                     e.splashIcon = splashCircle(d)
@@ -2604,6 +2635,24 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      * [d] at the splash's 160 dp, in a circle: an adaptive icon's layers without the system mask (they reach a
      * quarter of the size past each side, as in [com.oneuiclone.home.ui.LaunchCard]).
      */
+    /** A splash icon as one drawable: a theme's icon gets its backing disc and padding scale drawn into the 160 dp circle. */
+    private fun splashDrawable(s: com.oneuiclone.home.icons.SplashLook.SplashIcon): android.graphics.drawable.Drawable {
+        if (!s.fromTheme && s.iconBackground == null) return s.drawable
+        val px = (160f * activity.resources.displayMetrics.density).toInt()
+        val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        s.iconBackground?.let {
+            c.drawCircle(px / 2f, px / 2f, px / 2f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = it })
+        }
+        val d = s.drawable
+        val adaptive = d is android.graphics.drawable.AdaptiveIconDrawable
+        val side = (px * if (adaptive) 1f else s.scale).toInt()
+        val inset = (px - side) / 2
+        d.setBounds(inset, inset, inset + side, inset + side)
+        d.draw(c)
+        return android.graphics.drawable.BitmapDrawable(activity.resources, bmp)
+    }
+
     private fun splashCircle(d: android.graphics.drawable.Drawable): android.graphics.Bitmap {
         val px = (160f * activity.resources.displayMetrics.density).toInt()
         val full = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
@@ -2885,6 +2934,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             edit.reset()
             setupProfile(root.width, root.height)
         }
+        applyLooks()
         wallpaper.reloadIfChanged()
         syncBlurredWallpaper()
         // Home is showing with no close to play (a new instance after a recreate, or a return already under way):
@@ -3382,7 +3432,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 if (tracking || consumed) return true
                 // a swipe while search is springing back to Home, or against it as it springs in: take hold of it
                 // where it is (a second swipe its own way goes on to Apps: search handles that one)
-                if (search?.isLifting == true && liftSpring != null && !liftClosing && ev.pointerCount == 1) {
+                if (search?.isLifting == true && liftSpring != null && !liftClosing && !liftOverApps && ev.pointerCount == 1) {
                     val dy = ev.y - downY
                     val towardSearch = if (liftFromAbove) dy > 0 else dy < 0
                     if (abs(dy) > slop && abs(dy) > abs(ev.x - downX) * 1.2f && (liftTarget < 1f || !towardSearch)) {
@@ -3480,7 +3530,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 onSettings = { onSettingsButton() },
                 onPick = { e ->
                     // icons' and widgets' frosted glass fades with the wallpaper instead of switching first
-                    widgetGlass.armFade()
+                    glasses.forEach { it.armFade() }
                     com.oneuiclone.home.ui.WallpaperHistory.pick(activity, e, prefs.homeBlurLevel) { ok ->
                         if (!ok) Toast.makeText(activity, "Couldn't set that wallpaper", Toast.LENGTH_SHORT).show()
                     }
@@ -3676,9 +3726,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private var searchRowHidden = false
 
     /** Origins in root coordinates from layout positions, so they're right even mid-transition. */
-    private fun drawerSearchOrigin() = searchPill.origin(searchPill.left.toFloat(), searchPill.top.toFloat())
     /** With the button hidden ([searchRowHidden]) the bar doesn't grow out of it: it fades in and out in place. */
-    private fun homeSearchOrigin() = homeSearch.origin(homeSearch.left + homeSearch.translationX, homeSearch.top.toFloat(), fade = searchRowHidden)
 
     /**
      * The bar grows out of the pill that was tapped. From Home, the screen crossfades to the Apps screen's
@@ -3688,19 +3736,23 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      * From Home it is Lift-Off: Home grows toward the viewer, blurs and fades while search rises out of the bar
      * underneath. [follow]: a finger drives it ([dragLift]); otherwise (the Search button) a spring plays it.
      */
+    /** The Apps screen's sheet (rounded top, rim, handle): search shows none of it. */
+    private var sheetPanelView: View? = null
+
     private fun openSearch(fromHome: Boolean = false, fromAbove: Boolean = false, follow: Boolean = false) {
         if (search != null) return
         if (fromHome && (state.state != StateController.State.HOME || state.isTransitioning || edit.isActive ||
                 folders.isOpen || drag.isDragging || popup != null)) return
-        val origin = if (fromHome) homeSearchOrigin() else drawerSearchOrigin()
         lateinit var s: com.oneuiclone.home.ui.AppsSearch
         s = com.oneuiclone.home.ui.AppsSearch(activity, dp, { repo?.apps ?: emptyList() },
             onLaunch = { v, a -> closeSearch(toHome = false); launch(v, a) },
             configureIcon = { v, a -> setAppsIcon(v, a); v.appInfo = a; attachItem(v, null, a, true) { folderSiblings(v) } },
             sources = searchSources,
             firstPage = { model?.firstPageApps() ?: emptySet() },
-            recent = recentRow,
-            glass = widgetGlass,
+            recents = searchRecents,
+            shortcuts = shortcutLoader,
+            glass = searchBarGlass,
+            barTransparency = prefs.searchBarTransparency,
             onOpenIntent = { v, intent ->
                 closeSearch(toHome = false)
                 launchFrom(v) { _, opts -> activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), opts) }
@@ -3714,38 +3766,78 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             onSwipeUp = { if (prefs.swipeDownSearch) closeSearch(lift = true) else searchToApps() },
             onDismiss = { closeSearch() },
         ) {
-            // the bar has landed exactly on its pill: swap them in the same frame
+            // App Search is gone: the Apps screen's own bar and Home's pill were never part of it
             searchPill.visibility = View.VISIBLE
-            if (!searchRowHidden) homeSearch.visibility = View.VISIBLE
             removeSearch(s)
-            if (search === s) search = null
+            if (search === s) { search = null; liftOverApps = false
+                if (searchAppsLift) { state.clearLiftLook(appsScroll); state.clearLiftLook(searchPill) }
+                searchAppsLift = false }
+            sheetPanelView?.animate()?.cancel(); sheetPanelView?.alpha = 1f
             if (state.state == StateController.State.HOME && !state.isTransitioning) restoreAppsChrome()
         }
         // above both screens, so the bar isn't faded or scaled by the Home ⇄ Apps transition
         root.addView(s, root.indexOfChild(overlay), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         search = s
         searchFromHome = fromHome
-        searchPill.visibility = View.INVISIBLE
+        if (fromHome) searchPill.visibility = View.INVISIBLE
+        sheetPanelView?.animate()?.cancel()
+        if (fromHome) sheetPanelView?.alpha = 0f else sheetPanelView?.animate()?.alpha(0f)?.setDuration(150)?.start()
         if (fromHome) {
-            homeSearch.visibility = View.INVISIBLE
             appsScroll.animate().cancel(); appsScroll.alpha = 0f; appsScroll.translationY = 0f
             s.requestApplyInsets()
             liftSpring?.cancel(); liftSpring = null
             searchLift = true; liftClosing = false
             state.liftHome = true
             state.begin(true)
-            s.beginLift(origin, fromAbove)
+            s.beginLift(fromAbove)
             applyLift(0f)
             if (!follow) springLift(1f)
             return
         } else {
-            appsScroll.animate().alpha(0f).setDuration(200).start()
+            appsScroll.animate().cancel()      // the lift below fades, shrinks and blurs the grid as it does Home
         }
         s.requestApplyInsets()
-        s.open(origin, fromAbove)
+        // the Apps pill opens on the same spring, results grow-and-sharpen and keyboard hold as Home's pill and the swipe
+        liftSpring?.cancel(); liftSpring = null
+        liftOverApps = true; searchAppsLift = true; liftClosing = false
+        s.beginLift(fromAbove)
+        applyLift(0f)
+        springLift(1f)
     }
 
     fun onContactsPermission(granted: Boolean) { search?.onContactsPermission(granted) }
+
+    private var pinnedPillIndex = 0
+    private var pillHost: FrameLayout? = null
+
+    /**
+     * Home's Search pill stays exactly where it is while search is open: it is taken out of Home (which fades,
+     * shrinks and blurs) and held in the root just under the search, then handed back when search closes.
+     */
+    private fun pinHomePill() {
+        val s = search ?: return
+        if (searchRowHidden || homeSearch.parent !== homeLayer) return
+        pinnedPillIndex = homeLayer.indexOfChild(homeSearch)
+        homeLayer.removeView(homeSearch)
+        // the host takes Home's shrink and blur (not its fade) during the lift, so the pill goes back with Home's content
+        val host = pillHost ?: FrameLayout(activity).also { it.clipChildren = false; it.clipToPadding = false; pillHost = it }
+        (host.parent as? ViewGroup)?.removeView(host)
+        host.addView(homeSearch)
+        root.addView(host, root.indexOfChild(s).coerceAtLeast(0), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        state.liftCompanion = host
+    }
+
+    private fun unpinHomePill() {
+        val host = pillHost
+        if (host != null && homeSearch.parent === host) {
+            host.removeView(homeSearch)
+            root.removeView(host)
+            homeLayer.addView(homeSearch, pinnedPillIndex.coerceIn(0, homeLayer.childCount))
+        }
+        if (host != null) { host.setRenderEffect(null); host.scaleX = 1f; host.scaleY = 1f }
+        state.liftCompanion = null
+        if (!searchRowHidden) homeSearch.visibility = View.VISIBLE
+    }
 
     /** Apps screen as it is without search (after the bar went back Home over a hidden Apps screen). */
     private fun restoreAppsChrome() {
@@ -3776,13 +3868,21 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     /** The open search came in by Lift-Off, so it goes back to Home the same way; [liftClosing] while it does. */
     private var searchLift = false
     private var liftClosing = false
+    /** Opened from the Apps screen's pill: same spring and look as Home's lift, but no Home ⇄ Apps transition to drive. */
+    private var liftOverApps = false
+    /** This search was opened by the lift from the Apps screen's pill, so it closes by the same lift, backwards. */
+    private var searchAppsLift = false
 
     /** Finger travel for the whole lift: the bar rises at 0.9× the finger (at least 180 dp). */
     private fun liftDistance() = maxOf(dp.dp(180f), (search?.liftTravel ?: 0f) / 0.9f)
 
     private fun applyLift(p: Float) {
         lift = p
-        state.drag(if (liftClosing) 1f - p else p)
+        if (liftOverApps) {
+            state.liftLook(searchPill, p.coerceIn(0f, 1f), goneBy = 0.35f)       // the drawer's own bar goes with the grid
+            state.liftLook(appsScroll, p.coerceIn(0f, 1f), goneBy = 0.27f)     // the grid is gone before the results start to fade in
+            background.blend(com.oneuiclone.home.ui.BackgroundController.Kind.APPS, com.oneuiclone.home.ui.BackgroundController.Kind.SEARCH, p.coerceIn(0f, 1f))     // the drawer's background gives way to search's own
+        } else state.drag(if (liftClosing) 1f - p else p)
         search?.setLift(p)
     }
 
@@ -3790,6 +3890,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         openSearch(fromHome = true, fromAbove = fromAbove, follow = true)
         if (search?.isLifting != true) return
         liftTracking = true
+        search?.holdContent(true)
         liftDownY = startY
         liftFromAbove = fromAbove
         liftRaw = 0f
@@ -3800,6 +3901,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private fun catchLift(y: Float) {
         liftSpring?.cancel(); liftSpring = null
         search?.bounceBar(0f)
+        search?.holdContent(true)
         liftTracking = true
         liftRaw = lift
         liftDragAt = SystemClock.uptimeMillis()
@@ -3837,7 +3939,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private fun springLift(target: Float, velocity: Float = 0f, bounce: Float = 0f) {
         liftSpring?.cancel()
         liftTarget = target
-        search?.bounceBar(if (target >= 1f) dp.dp(LIFT_BOUNCE_DP) * bounce else 0f)
+        search?.setLiftTarget(target)
+        search?.bounceBar(0f)               // no little bounce as the bar lands: it stops where the keyboard stops
         // Cap flick speed and keep it within the critically damped no-overshoot bound ω·|target − lift| so a hard
         // flick never slams through 1.0 (or 0.0) into the visual clamp and skips the animation.
         val w = sqrt(LIFT_STIFFNESS)
@@ -3877,8 +3980,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private fun liftDone(opened: Boolean) {
         val s = search
         when {
-            liftClosing -> { liftClosing = false; searchLift = false; s?.endLift(false); state.settle(true) }
-            opened -> { state.settle(true); s?.endLift(true) }
+            liftClosing -> { liftClosing = false; searchLift = false; if (!liftOverApps) state.settle(true) else background.set(com.oneuiclone.home.ui.BackgroundController.Kind.APPS, 1f); liftOverApps = false; s?.endLift(false) }
+            opened -> { if (!liftOverApps) state.settle(true); liftOverApps = false; s?.endLift(true) }
             else -> { searchLift = false; s?.endLift(false); state.settle(false) }
         }
     }
@@ -3893,7 +3996,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         if (s.isLifting) {
             if (liftClosing) return
             // still lifting in: a result was tapped (it lands open first), or it goes back Home the way it came
-            if (toHome) { liftTracking = false; springLift(0f); return }
+            if (toHome && !liftOverApps) { liftTracking = false; springLift(0f); return }
             landLift()
         }
         if (!s.isOpen) return
@@ -3901,18 +4004,30 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             liftClosing = true
             state.liftHome = true
             state.begin(false)
-            s.beginLiftClose(homeSearchOrigin(), away = lift)
+            s.beginLiftClose(away = lift)
+            applyLift(1f)
+            springLift(0f)
+            return
+        }
+        if (!toHome && searchAppsLift) {
+            // opened by the lift over the Apps screen: the same lift runs backwards (keyboard, results, bar all on one progress)
+            appsScroll.animate().cancel()
+            sheetPanelView?.animate()?.alpha(1f)?.setDuration(250)?.start()
+            liftClosing = true; liftOverApps = true
+            s.beginLiftClose(away = lift)
             applyLift(1f)
             springLift(0f)
             return
         }
         if (toHome) {
-            s.close(homeSearchOrigin(), lift)
+            s.close(lift)
             if (state.state == StateController.State.APPS || state.isTransitioning)
                 state.goTo(StateController.State.HOME, com.oneuiclone.home.ui.AppsSearch.MORPH_MS)
         } else {
             appsScroll.animate().alpha(1f).setDuration(200).start()
-            s.close(drawerSearchOrigin(), lift)
+            sheetPanelView?.animate()?.alpha(1f)?.setDuration(250)?.start()
+            background.settle(com.oneuiclone.home.ui.BackgroundController.Kind.APPS)
+            s.close(lift)
         }
     }
 
@@ -3927,6 +4042,10 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         if (!s.isOpen) return
         searchFromHome = false
         searchLift = false
+        if (searchAppsLift) { state.clearLiftLook(appsScroll); state.clearLiftLook(searchPill) }
+        searchAppsLift = false
+        background.settle(com.oneuiclone.home.ui.BackgroundController.Kind.APPS)
+        sheetPanelView?.animate()?.alpha(1f)?.setDuration(250)?.start()
         if (state.state != StateController.State.APPS) state.goTo(StateController.State.APPS, com.oneuiclone.home.ui.AppsSearch.MORPH_MS)
         for (v in listOf<View>(appsScroll)) {
             v.animate().cancel()
@@ -3935,7 +4054,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             v.animate().alpha(1f).translationY(0f).setDuration(com.oneuiclone.home.ui.AppsSearch.OPEN_MS)
                 .setInterpolator(Easing.IME).start()
         }
-        s.close(drawerSearchOrigin())
+        s.close()
     }
 
     /** Icons: icon style, size and labels. Opened like an app, as Settings is. */
@@ -4165,7 +4284,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         shortcutLoader.destroy()
         backdropThread.quitSafely()
         wallpaper.destroy()
-        widgetGlass.destroy()
+        glasses.forEach { it.destroy() }
         repo?.destroy()
     }
 
