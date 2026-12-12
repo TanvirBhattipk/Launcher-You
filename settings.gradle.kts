@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "OneUiHome"
-include(":app", ":companion")
+include(":app")
