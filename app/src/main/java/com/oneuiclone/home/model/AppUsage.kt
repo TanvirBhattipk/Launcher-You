@@ -89,28 +89,23 @@ class AppUsage(private val context: Context) {
             val e = UsageEvents.Event()
             val resumed = HashSet<String>()                // package/class
             val visible = HashSet<String>()                // resumed or paused, not yet stopped
-            // Runs on the main thread in the close handshake: the sets are reused, not rebuilt per event.
-            val front = HashSet<String>()
-            val stillVisible = HashSet<String>()
+            var front = emptySet<String>()
             while (events.hasNextEvent()) {
                 events.getNextEvent(e)
-                val type = e.eventType
-                if (type != UsageEvents.Event.ACTIVITY_RESUMED && type != UsageEvents.Event.ACTIVITY_PAUSED &&
-                    type != UsageEvents.Event.ACTIVITY_STOPPED) continue
                 if (e.packageName in ignored) continue
                 val k = e.packageName + "/" + e.className
-                when (type) {
+                when (e.eventType) {
                     UsageEvents.Event.ACTIVITY_RESUMED -> {
                         resumed += k; visible += k
-                        front.clear(); resumed.mapTo(front) { it.substringBefore('/') }
+                        front = resumed.mapTo(HashSet()) { it.substringBefore('/') }
                     }
                     UsageEvents.Event.ACTIVITY_PAUSED -> resumed -= k
                     // An activity pauses before it stops, so a stop while its class is resumed is another instance
                     // of it (Settings' trampoline): ignore it.
                     UsageEvents.Event.ACTIVITY_STOPPED -> if (k !in resumed) {
                         visible -= k
-                        stillVisible.clear(); visible.mapTo(stillVisible) { it.substringBefore('/') }
-                        front.retainAll(stillVisible)
+                        val stillVisible = visible.mapTo(HashSet()) { it.substringBefore('/') }
+                        front = front.filterTo(HashSet()) { it in stillVisible }
                     }
                 }
             }
@@ -192,9 +187,6 @@ class AppUsage(private val context: Context) {
         val id = res.getIdentifier("config_recentsComponentName", "string", "android")
         return if (id != 0) android.content.ComponentName.unflattenFromString(res.getString(id))?.packageName else null
     }
-
-    /** Resolves [systemShells] ahead of the close handshake (its package query is a Binder call), off the main thread. */
-    fun prewarm() { if (systemAllowed) systemShells }
 
     /** Packages whose activities aren't apps in front: us, every home app, the recents provider and System UI. */
     private val systemShells: Set<String> by lazy {

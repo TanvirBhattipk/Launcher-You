@@ -73,12 +73,6 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
     fun appsInFolder(folderId: Long): List<HomeItem.App> =
         items.filterIsInstance<HomeItem.App>().filter { it.container == Container.FOLDER && it.folderId == folderId }.sortedBy { it.rank }
 
-    /** One UI: a folder left with a single app is replaced by that app; an empty folder disappears. Returns true if dissolved. */
-    fun dissolveFolderIfNeeded(folderId: Long): Boolean = dissolveFolderIfNeeded(items, folderId)
-
-    /** Removes a folder and only the apps still inside it (never apps already moved out to Home or the dock). */
-    fun removeFolder(folderId: Long) = removeFolder(items, folderId)
-
     /** Apps you can see or reach from Home page 1: its icons, the dock, and the folders on either. */
     fun firstPageApps(): Set<AppKey> {
         fun onFirst(it: HomeItem) = it.container == Container.HOTSEAT || (it.container == Container.WORKSPACE && it.screen == 0)
@@ -113,15 +107,14 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
 
     /** Snapshots of earlier layouts (newest first), see [save] and [restore]. */
     private val snapDir = File(context.filesDir, "layouts")
-    /** Item count of the file on disk, to notice a save that drops most of the layout. Written by [writer]. */
-    @Volatile private var savedCount = -1
+    /** Item count of the file on disk, to notice a save that drops most of the layout. */
+    private var savedCount = -1
 
     /**
      * Reads the layout. A file that won't parse is kept aside (never overwritten by a default) and the newest snapshot
      * is used instead; so is a snapshot when the file is missing but snapshots exist.
      */
     fun load(): Boolean {
-        flush()                                     // an older instance's save still on its way to disk
         if (file.exists()) {
             if (parse(file)) { ready = true; savedCount = items.size; return true }
             val bad = File(context.filesDir, "workspace-broken-${System.currentTimeMillis()}.json")
@@ -148,9 +141,8 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
             val c = Container.valueOf(o.getString("c"))
             when (o.getString("t")) {
                 "app" -> AppKey.parse(o.getString("k"))?.let {
-                    val fId = if (c == Container.FOLDER) o.optLong("f", -1) else -1L
-                    val r = if (c == Container.FOLDER) o.optInt("r", 0) else 0
-                    list += HomeItem.App(o.getLong("id"), it, c, o.getInt("s"), o.getInt("x"), o.getInt("y"), fId, r)
+                    list += HomeItem.App(o.getLong("id"), it, c, o.getInt("s"), o.getInt("x"), o.getInt("y"),
+                        o.optLong("f", -1), o.optInt("r", 0))
                 }
                 "widget" -> android.content.ComponentName.unflattenFromString(o.getString("p"))?.let {
                     list += HomeItem.Widget(o.getLong("id"), o.getInt("wid"), it, c, o.getInt("s"), o.getInt("x"), o.getInt("y"),
@@ -187,23 +179,15 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
             arr.put(o)
         }
         val root = JSONObject().put("pages", pageCount).put("nextId", nextId).put("items", arr)
-        // The JSON is made here (a consistent copy of items); the disk work (fsync, rename, hourly snapshot) used to
-        // stall the frame a drop's animation starts on, so it goes to one writer thread, in order.
-        val bytes = root.toString().toByteArray()
-        val count = items.size
-        writer.execute { write(bytes, count) }
-    }
-
-    private fun write(bytes: ByteArray, count: Int) {
-        snapshotBefore(count)
+        snapshotBefore(items.size)
         val tmp = File(file.path + ".tmp")
         try {
             java.io.FileOutputStream(tmp).use { out ->
-                out.write(bytes)
+                out.write(root.toString().toByteArray())
                 out.fd.sync()                           // a rename that lands before the data would leave an empty file
             }
             if (!tmp.renameTo(file)) android.util.Log.w("OneUiHome", "layout: rename failed")
-            savedCount = count
+            savedCount = items.size
         } catch (e: Exception) {
             android.util.Log.w("OneUiHome", "layout: save failed: $e")
         }
@@ -237,7 +221,7 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
     /** A saved earlier layout, for Settings › Restore Home screen layout. */
     class Snapshot(val file: File, val time: Long, val apps: Int, val folders: Int, val widgets: Int)
 
-    fun snapshots(): List<Snapshot> = flush().let { snapshotFiles() }.mapNotNull { f ->
+    fun snapshots(): List<Snapshot> = snapshotFiles().mapNotNull { f ->
         try {
             val arr = JSONObject(f.readText()).getJSONArray("items")
             var apps = 0; var folders = 0; var widgets = 0
@@ -250,7 +234,6 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
 
     /** Replaces the layout with [snap]'s (the current one is snapshotted first, so a restore can be undone). */
     fun restore(snap: Snapshot): Boolean {
-        flush()
         val keep = ArrayList(items); val keepPages = pageCount; val keepNext = nextId
         if (!parse(snap.file)) { items.clear(); items.addAll(keep); pageCount = keepPages; nextId = keepNext; return false }
         ready = true
@@ -265,44 +248,6 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
 
     companion object {
         const val MAX_SNAPSHOTS = 10
-
-        /** One for the process, so an old instance's write and a new instance's read (activity recreate) stay in order. */
-        private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "layout-writer") }
-
-        /** Waits for saves already handed to the writer (bounded: a stuck disk mustn't hang Home). */
-        fun flush() {
-            try { writer.submit {}.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
-        }
-
-        /** One UI: a folder left with a single app is replaced by that app; an empty folder disappears. Returns true if dissolved. */
-        fun dissolveFolderIfNeeded(items: MutableList<HomeItem>, folderId: Long): Boolean {
-            val folder = items.firstOrNull { it is HomeItem.Folder && it.id == folderId } as? HomeItem.Folder ?: return false
-            val rest = items.filterIsInstance<HomeItem.App>()
-                .filter { it.container == Container.FOLDER && it.folderId == folderId }
-                .sortedBy { it.rank }
-            if (rest.size > 1) {
-                rest.forEachIndexed { i, a -> a.rank = i }
-                return false
-            }
-            items.remove(folder)
-            rest.firstOrNull()?.let { a ->
-                a.container = folder.container
-                a.screen = folder.screen
-                a.x = folder.x
-                a.y = folder.y
-                a.folderId = -1
-                a.rank = 0
-            }
-            return true
-        }
-
-        /** Removes a folder and only the apps still inside it. */
-        fun removeFolder(items: MutableList<HomeItem>, folderId: Long) {
-            items.removeAll {
-                (it is HomeItem.Folder && it.id == folderId) ||
-                    (it is HomeItem.App && it.container == Container.FOLDER && it.folderId == folderId)
-            }
-        }
     }
 
     /**
@@ -328,9 +273,10 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
         android.util.Log.i("OneUiHome", "prune: ${missing.size} missing, ${dead.size} gone, moved=$moved")
         if (dead.isEmpty()) { if (moved) save(); return }
         items.removeAll(dead.toSet())
-        // dissolve folders that became empty or down to a single app, and compact remaining ranks
+        // dissolve folders that became too small
         for (f in items.filterIsInstance<HomeItem.Folder>().toList()) {
-            dissolveFolderIfNeeded(f.id)
+            val content = appsInFolder(f.id)
+            if (content.isEmpty()) items.remove(f)
         }
         save()
     }
