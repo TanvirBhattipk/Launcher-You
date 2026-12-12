@@ -40,10 +40,13 @@ class StateController(
     val isTransitioning get() = anim?.isRunning == true || dragging
     private var dragging = false
 
+    /** The drawer is nearly open (not for search crossfades): the list plays its landing lift, kicked by the swipe's speed (px/s). */
+    var onDrawerLanded: ((releaseVelPxPerSec: Float) -> Unit)? = null
+    private var landArmed = false
+    private var landVel = 0f
+
     /** The next transition is Lift-Off (set before [begin]; cleared when it settles). */
     var liftHome = false
-    /** The Lift-Off blur radius on [home] now (0 = none, −1 = not known: set on the next frame whatever it is). */
-    private var liftRadius = -1f
     /** No blur on low-RAM (Go) phones: Home only grows and fades there. */
     private val liftBlur = if (home.context.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice) 0f
         else home.resources.displayMetrics.density * LIFT_BLUR_DP
@@ -57,7 +60,6 @@ class StateController(
         // composite cached layers while scaling/fading (no per-frame redraw of every icon)
         home.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         apps.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        liftRadius = -1f
         onTransitionStart?.invoke(towardApps)
     }
 
@@ -77,10 +79,12 @@ class StateController(
         val remaining = if (commit) 1f - f else f
         val duration = max(100L, ((1200f / max(2f, abs(velocity) * 0.5f)) * max(0.2f, remaining)).toLong())
         val interp = if (abs(velocity) > 10f) Easing.QUINT_OUT else Easing.CUBIC_OUT
+        landArmed = commit && toApps && !liftHome
+        landVel = if (landArmed) maxOf(velocity, 0f) * 1000f else 0f     // the finger's real speed, for the landing lift
         animateTo(if (commit) 1f else 0f, duration, interp)
     }
 
-    fun goTo(target: State, duration: Long = if (target == State.APPS) 200L else 450L) {
+    fun goTo(target: State, duration: Long = if (target == State.APPS) APPS_OPEN_MS else 380L) {
         if (target == state && anim?.isRunning != true && !dragging) return
         if (anim?.isRunning == true && (target == State.APPS) == toApps) return
         if (anim?.isRunning == true) {
@@ -91,6 +95,8 @@ class StateController(
         begin(target == State.APPS)
         dragging = false
         f = 0f
+        landArmed = target == State.APPS && duration == APPS_OPEN_MS && !liftHome   // a button / tap open, not a search crossfade
+        landVel = 0f
         animateTo(1f, duration, Easing.CUBIC_OUT)
     }
 
@@ -115,7 +121,11 @@ class StateController(
         anim = ValueAnimator.ofFloat(start, end).apply {
             this.duration = duration
             interpolator = interp
-            addUpdateListener { apply(it.animatedValue as Float) }
+            addUpdateListener {
+                val v = it.animatedValue as Float
+                apply(v)
+                if (landArmed && end >= 1f && v >= LAND_TRIGGER) { landArmed = false; onDrawerLanded?.invoke(landVel) }
+            }
             addListener(object : AnimatorListenerAdapter() {
                 var cancelled = false
                 override fun onAnimationCancel(animation: Animator) { cancelled = true }
@@ -130,7 +140,7 @@ class StateController(
         val showApps = newState == State.APPS
         home.setLayerType(View.LAYER_TYPE_NONE, null)
         apps.setLayerType(View.LAYER_TYPE_NONE, null)
-        home.setRenderEffect(null); liftRadius = 0f
+        home.setRenderEffect(null)
         liftHome = false
         // settle exactly
         setScreen(apps, showApps)
@@ -152,22 +162,20 @@ class StateController(
     private fun apply(progress: Float) {
         f = progress
         if (liftHome) { applyLift(if (toApps) f else 1f - f); return }
-        val ty = transitionY()
-        val showing = if (toApps) apps else home
-        val hiding = if (toApps) home else apps
-        // showing screen (direction-aware, HomescreenViewModel / AppscreenViewModel)
-        val enter = Easing.ENTER.getInterpolation(f)
-        val sIn = 0.94f + 0.06f * enter
-        showing.scaleX = sIn; showing.scaleY = sIn
-        showing.alpha = enter
-        showing.translationY = if (toApps) ty * (1f - f) else -ty * (1f - f)
-        // hiding screen
-        val exit = Easing.EXIT.getInterpolation(f)
-        val sOut = 1f - 0.06f * exit
-        hiding.scaleX = sOut; hiding.scaleY = sOut
-        hiding.alpha = 1f - exit
-        hiding.translationY = if (toApps) -ty * f else ty * f
-        background.set(BackgroundController.Kind.APPS, if (toApps) f else 1f - f)
+        // Pixel Launcher (Android 17): the Apps screen is a sheet that rides up from the bottom edge with all of its
+        // content, no fade and no scaling, while Home blurs and sinks behind it. [g]: 0 = Home, 1 = sheet fully open.
+        val g = if (toApps) f else 1f - f
+        apps.scaleX = 1f; apps.scaleY = 1f; apps.alpha = 1f
+        apps.translationY = apps.height * (1f - g)
+        // Home: blur comes in over the first 60 % of the way up, then it fades out once the sheet has mostly covered it
+        val blurE = (g / BLUR_DONE_AT).coerceAtMost(1f)
+        val sink = 1f - SINK_SCALE * g
+        home.scaleX = sink; home.scaleY = sink
+        home.translationY = 0f
+        home.alpha = 1f - ((g - FADE_FROM) / (FADE_TO - FADE_FROM)).coerceIn(0f, 1f)
+        val r = liftBlur * SHEET_BLUR_X * blurE
+        home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        background.set(BackgroundController.Kind.APPS, g)
     }
 
     /** Lift-Off at [g] (0 = Home, 1 = gone): most of the growth and blur early, the fade over 12–75%. */
@@ -177,12 +185,7 @@ class StateController(
         home.translationY = 0f
         home.alpha = 1f - ((g - 0.12f) / 0.63f).coerceIn(0f, 1f)
         val r = liftBlur * e
-        val want = if (r < 0.5f) 0f else r
-        // a faded-out Home isn't drawn: its blur waits, and is brought up to date on the first frame it shows again
-        if (home.alpha > 0f && want != liftRadius) {
-            liftRadius = want
-            home.setRenderEffect(if (want == 0f) null else RenderEffect.createBlurEffect(want, want, Shader.TileMode.CLAMP))
-        }
+        home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
         // the Apps screen only lends its background here (its grid stays hidden under the search)
         apps.scaleX = 1f; apps.scaleY = 1f; apps.translationY = 0f
         apps.alpha = g
@@ -190,6 +193,16 @@ class StateController(
     }
 
     companion object {
+        const val APPS_OPEN_MS = 320L
+        /** The landing lift starts when the sheet is this far open (0..1). */
+        const val LAND_TRIGGER = 0.97f
+        /** Home behind the Apps sheet: blur reaches full by this share of the way, fades out between the next two. */
+        const val BLUR_DONE_AT = 0.6f
+        const val FADE_FROM = 0.45f
+        const val FADE_TO = 0.85f
+        /** The sheet's blur on Home, in multiples of the Lift-Off blur, and how far Home sinks (share of its size). */
+        const val SHEET_BLUR_X = 1.6f
+        const val SINK_SCALE = 0.04f
         const val LIFT_SCALE = 0.1f
         const val LIFT_BLUR_DP = 15f
     }

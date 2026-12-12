@@ -42,6 +42,33 @@ class LetterRail(context: Context, private val dp: DeviceProfile) : View(context
     private fun step(): Float = if (letters.isEmpty()) 0f else minOf(dp.dp(18f), (height - dp.dp(8f)) / letters.size)
     /** The rail's letters sit this far in from the right edge (the view is wider, for the bubble and the lean). */
     private val railInset = dp.dp(16f)
+    
+    init { alpha = 0f }          // hidden until the scrollbar is dragged
+
+/** Driven by the scrollbar drag: shows the rail with section [section] (an index into [letters]) selected. */
+fun follow(section: Int) {
+    if (letters.isEmpty() || section < 0) return
+    if (!touching) {
+        touching = true
+        current = -1
+        touchAnim.setFloatValues(touch, 1f); touchAnim.start()
+        animate().alpha(1f).setDuration(120).start()
+    }
+    if (section != current) {
+        current = section
+        performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK)
+    }
+    fingerY = top() + (section + 0.5f) * step()
+    invalidate()
+}
+
+/** The scrollbar was let go. */
+fun release() {
+    if (!touching) return
+    touching = false
+    touchAnim.setFloatValues(touch, 0f); touchAnim.start()
+    animate().alpha(0f).setDuration(220).start()
+}
 
     private var touching = false
     private var fingerY = 0f
@@ -71,34 +98,15 @@ class LetterRail(context: Context, private val dp: DeviceProfile) : View(context
      * The rail is on the edge the back gesture starts from: its lower part (the system honours 200 dp per edge) is kept
      * for the rail, so a scrub that drifts sideways doesn't go back.
      */
-    private fun excludeBackGesture() {
-        if (letters.isEmpty() || height == 0) { systemGestureExclusionRects = emptyList(); return }
-        val t = maxOf(top() - dp.dp(12f), height - dp.dp(200f))
-        systemGestureExclusionRects = listOf(android.graphics.Rect((width - railInset * 2.2f).toInt(), t.toInt(), width, height))
-    }
+private fun excludeBackGesture() {
+    systemGestureExclusionRects = emptyList()
+}
 
     /** Only the strip with the letters takes touches; the rest of the view is for drawing the bubble. */
     private fun onRail(x: Float, y: Float) = x >= width - railInset * 2.2f && y >= top() - dp.dp(12f) && y <= height
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (letters.isEmpty() || !enabledNow() || !onRail(e.x, e.y)) return false
-                parent?.requestDisallowInterceptTouchEvent(true)
-                touching = true
-                current = -1
-                touchAnim.setFloatValues(touch, 1f); touchAnim.start()
-                scrub(e.y)
-            }
-            MotionEvent.ACTION_MOVE -> if (touching) scrub(e.y)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (touching) {
-                touching = false
-                touchAnim.setFloatValues(touch, 0f); touchAnim.start()
-            }
-        }
-        return touching
-    }
+override fun onTouchEvent(e: MotionEvent): Boolean = false
 
     private fun scrub(y: Float) {
         fingerY = y

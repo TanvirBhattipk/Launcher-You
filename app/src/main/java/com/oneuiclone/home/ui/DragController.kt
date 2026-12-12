@@ -406,8 +406,8 @@ class DragController(
         val a = app ?: source?.appInfo ?: return
         // from the Apps screen: the Home item it'll become (added to the model when it's placed)
         val dragged = item as? HomeItem.App ?: if (item == null) HomeItem.App(m.newId(), a.key, Container.WORKSPACE, 0, 0, 0) else return
-        val fd = openFolderForDrop(v, folder, a, dragged) ?: return
         bgAnim?.cancel()                                               // (the folder's open takes the background over)
+        val fd = openFolderForDrop(v, folder, a, dragged) ?: return
         item = dragged
         folderDrag = fd
         hideGuides()
@@ -450,34 +450,6 @@ class DragController(
         val dp = dpProvider()
         val cols = dp.homeCols; val rows = dp.homeRows
         if (x < 0 || y < 0 || x + sx > cols || y + sy > rows) return null
-        // every move of the finger asks again: the same spot over the same page (nothing on it moved) has the same plan
-        var print = 17
-        val all = m.items
-        for (i in all.indices) {
-            val it = all[i]
-            if (it === dragged || it.container != Container.WORKSPACE || it.screen != page) continue
-            print = 31 * print + System.identityHashCode(it)
-            print = 31 * print + it.x; print = 31 * print + it.y
-            print = 31 * print + it.spanX; print = 31 * print + it.spanY
-        }
-        if (planValid && planModel === m && planPage == page && planX == x && planY == y && planSx == sx && planSy == sy &&
-            planDragged === dragged && planCols == cols && planRows == rows && planPrint == print) return planResult
-        val plan = makeRoom(m, page, x, y, sx, sy, dragged, cols, rows)
-        planValid = true; planModel = m; planPage = page; planX = x; planY = y; planSx = sx; planSy = sy
-        planDragged = dragged; planCols = cols; planRows = rows; planPrint = print; planResult = plan
-        return plan
-    }
-
-    // [planReorder]'s last answer and what it was for
-    private var planValid = false
-    private var planModel: WorkspaceModel? = null
-    private var planPage = 0; private var planX = 0; private var planY = 0; private var planSx = 0; private var planSy = 0
-    private var planDragged: HomeItem? = null
-    private var planCols = 0; private var planRows = 0
-    private var planPrint = 0
-    private var planResult: Map<HomeItem, Pair<Int, Int>>? = null
-
-    private fun makeRoom(m: WorkspaceModel, page: Int, x: Int, y: Int, sx: Int, sy: Int, dragged: HomeItem?, cols: Int, rows: Int): Map<HomeItem, Pair<Int, Int>>? {
         val others = m.items.filter { it !== dragged && it.container == Container.WORKSPACE && it.screen == page }
         fun overlaps(i: HomeItem) = x < i.x + i.spanX && x + sx > i.x && y < i.y + i.spanY && y + sy > i.y
         val blocking = others.filter { overlaps(it) }
@@ -564,8 +536,8 @@ class DragController(
         val dx = abs(hitRect.exactCenterX() - x)
         val dy = if (dockBand) 0f else abs(hitRect.exactCenterY() - y)
         if (target is HomeItem.Folder) {
-            val pad = dpProvider().iconSizePx * 0.1f
-            return dx < hitRect.width() / 2f + pad && dy < hitRect.height() / 2f + pad
+            val reach = hitRect.width() / 2f + dpProvider().iconSizePx * 0.1f
+            return dx < reach && dy < reach
         }
         return hypot(dx, dy) < dpProvider().iconSizePx * 0.55f
     }
@@ -575,12 +547,12 @@ class DragController(
         val m = model() ?: return null
         val x = touchX; val y = touchY
         if (y >= dp.hotseatRect.top - dp.dp(8f)) {
-            val over = if (draggingApp()) m.items.firstOrNull { it.container == Container.HOTSEAT && it !== item &&
-                (it is HomeItem.App || it is HomeItem.Folder) && mergesWith(it, x, y, dockBand = true) } else null
             val count = m.items.count { it.container == Container.HOTSEAT && it !== item }
-            if (over == null && count >= 7) return null
+            if (count >= 7) return null
             val rel = ((x - dp.hotseatRect.left) / dp.hotseatRect.width()).coerceIn(0f, 0.999f)
             val idx = (rel * (count + 1)).toInt()
+            val over = if (draggingApp()) m.items.firstOrNull { it.container == Container.HOTSEAT && it !== item &&
+                (it is HomeItem.App || it is HomeItem.Folder) && mergesWith(it, x, y, dockBand = true) } else null
             return Target(Container.HOTSEAT, 0, idx, 0, over)
         }
         val ws = workspace()
@@ -641,8 +613,9 @@ class DragController(
         val fromFolder = (item as? HomeItem.App)?.takeIf { it.container == Container.FOLDER }?.folderId ?: -1L
         if (removing) {
             endReorder(revert = true)
-            if (item is HomeItem.Folder) m.removeFolder(item!!.id) else m.items.remove(item)
-            if (fromFolder >= 0) m.dissolveFolderIfNeeded(fromFolder)
+            m.items.remove(item)
+            if (item is HomeItem.Folder) m.items.removeAll { it is HomeItem.App && it.folderId == item!!.id }
+            if (fromFolder >= 0) dissolveIfNeeded(m, fromFolder)
             m.save()
             if (fromFolder < 0) onRemoved?.invoke(item!!)
             absorb(dv)
@@ -657,7 +630,7 @@ class DragController(
         val placed: HomeItem? = if (t == null) item else place(m, t)
         val dropped = lastPlaced
         lastPlaced = null
-        if (fromFolder >= 0) m.dissolveFolderIfNeeded(fromFolder)
+        if (fromFolder >= 0) dissolveIfNeeded(m, fromFolder)
         m.save()
         rebind()
         if (t?.mergeWith != null && placed is HomeItem.Folder) {
@@ -732,7 +705,7 @@ class DragController(
         apps.add(rank.coerceIn(0, apps.size), dragged)
         dragged.container = Container.FOLDER; dragged.folderId = folder.id
         apps.forEachIndexed { i, a -> a.rank = i }
-        if (fromFolder >= 0 && fromFolder != folder.id) m.dissolveFolderIfNeeded(fromFolder)
+        if (fromFolder >= 0 && fromFolder != folder.id) dissolveIfNeeded(m, fromFolder)
         m.save()
         rebind()
     }
@@ -818,6 +791,17 @@ class DragController(
         }
     }
 
+    /** One UI: a folder left with a single app is replaced by that app; an empty folder disappears. */
+    private fun dissolveIfNeeded(m: WorkspaceModel, folderId: Long) {
+        val folder = m.items.firstOrNull { it is HomeItem.Folder && it.id == folderId } as? HomeItem.Folder ?: return
+        val rest = m.appsInFolder(folderId)
+        if (rest.size > 1) { rest.forEachIndexed { i, a -> a.rank = i }; return }
+        m.items.remove(folder)
+        rest.firstOrNull()?.let { a ->
+            a.container = folder.container; a.screen = folder.screen; a.x = folder.x; a.y = folder.y; a.folderId = -1
+        }
+    }
+
     /** What the last [place] put down (an app from the Apps screen is a new item). */
     private var lastPlaced: HomeItem? = null
 
@@ -845,14 +829,12 @@ class DragController(
             val dock = m.items.filter { it.container == Container.HOTSEAT && it !== dragged }.sortedBy { it.x }.toMutableList()
             dock.add(t.x.coerceIn(0, dock.size), dragged)
             dragged.container = Container.HOTSEAT
-            if (dragged is HomeItem.App) { dragged.folderId = -1; dragged.rank = 0 }
-            if (dragged is HomeItem.Folder && dragged.large) dragged.large = false
             dock.forEachIndexed { i, it -> it.x = i; it.y = 0 }
             return dragged
         }
         dragged.container = Container.WORKSPACE
         dragged.screen = t.screen; dragged.x = t.x; dragged.y = t.y
-        if (dragged is HomeItem.App) { dragged.folderId = -1; dragged.rank = 0 }
+        if (dragged is HomeItem.App) dragged.folderId = -1
         for ((it, p) in t.pushes) { it.x = p.first; it.y = p.second }
         return dragged
     }
@@ -1007,7 +989,6 @@ class DragController(
     private fun cleanup() {
         source?.let { it.iconVisible = true; it.labelAlpha = 1f }
         source = null; item = null; app = null
-        planValid = false; planModel = null; planDragged = null; planResult = null
     }
 
     /** Draws either an icon bitmap or, for widgets, the live source view (no software snapshot). */
@@ -1042,7 +1023,6 @@ class DragController(
             }
         }
         private val dangerP = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP) }
-        private val box = Rect()
         override fun onDraw(canvas: Canvas) {
             val tinted = danger > 0f
             if (tinted) canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
@@ -1050,7 +1030,7 @@ class DragController(
             val ds = 1f - 0.14f * danger
             canvas.scale(hover * ds, hover * ds, width / 2f, height / 2f)
             if (live != null) live.draw(canvas)
-            else bmp?.let { box.set(0, 0, width, height); if (shaped != null) shaped.draw(canvas, it, box, p) else canvas.drawBitmap(it, null, box, p) }
+            else bmp?.let { if (shaped != null) shaped.draw(canvas, it, Rect(0, 0, width, height), p) else canvas.drawBitmap(it, null, Rect(0, 0, width, height), p) }
             canvas.restore()
             if (tinted) {
                 dangerP.color = ((0x6B * danger).toInt() shl 24) or 0xE00E1A
@@ -1157,60 +1137,26 @@ class DragController(
 
         private fun argb(a: Float, r: Int, g: Int, b: Int) = ((a.coerceIn(0f, 1f) * 255).toInt() shl 24) or (r shl 16) or (g shl 8) or b
 
-        /**
-         * One of the gradients drawn each frame, kept while its colours and size stay the same (all but the pulsing glow
-         * once the fade has settled), so a held item doesn't make six new gradients a frame.
-         */
-        private class Grad(colors: IntArray, val stops: FloatArray) {
-            val base = colors
-            val cs = IntArray(colors.size)
-            val made = IntArray(colors.size)
-            var g0 = Float.NaN; var g1 = Float.NaN; var g2 = Float.NaN
-            var shader: android.graphics.Shader? = null
-            /** [cs] = [base] at [alpha]; true when the shader was made from exactly these and ([a], [b], [c]). */
-            fun same(alpha: Float, a: Float, b: Float, c: Float): Boolean {
-                for (i in base.indices) {
-                    val k = base[i]
-                    cs[i] = (((((k ushr 24) / 255f) * alpha).coerceIn(0f, 1f) * 255).toInt() shl 24) or (k and 0xFFFFFF)
-                }
-                return shader != null && a == g0 && b == g1 && c == g2 && cs.contentEquals(made)
+        private fun vertical(depth: Float, alpha: Float, colors: IntArray, stops: FloatArray) {
+            val cs = IntArray(colors.size) { i ->
+                val c = colors[i]
+                argb(((c ushr 24) / 255f) * alpha, (c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
             }
-            fun keep(s: android.graphics.Shader, a: Float, b: Float, c: Float) {
-                shader = s; g0 = a; g1 = b; g2 = c; cs.copyInto(made)
-            }
-        }
-
-        private fun vertical(slot: Grad, depth: Float, alpha: Float) {
-            if (!slot.same(alpha, depth, 0f, 0f)) {
-                slot.keep(android.graphics.LinearGradient(0f, 0f, 0f, depth, slot.cs, slot.stops, android.graphics.Shader.TileMode.CLAMP), depth, 0f, 0f)
-            }
-            fill.shader = slot.shader
+            fill.shader = android.graphics.LinearGradient(0f, 0f, 0f, depth, cs, stops, android.graphics.Shader.TileMode.CLAMP)
         }
 
         /** An ellipse [rx]×[ry] from ([cx], 0), as a radial gradient squashed vertically. */
-        private fun ellipse(canvas: Canvas, slot: Grad, cx: Float, rx: Float, ry: Float, alpha: Float) {
+        private fun ellipse(canvas: Canvas, cx: Float, rx: Float, ry: Float, alpha: Float, colors: IntArray, stops: FloatArray) {
             if (alpha <= 0f || rx <= 0f || ry <= 0f) return
-            if (!slot.same(alpha, cx, rx, ry)) {
-                val g = android.graphics.RadialGradient(cx, 0f, rx, slot.cs, slot.stops, android.graphics.Shader.TileMode.CLAMP)
-                m.setScale(1f, ry / rx, cx, 0f); g.setLocalMatrix(m)
-                slot.keep(g, cx, rx, ry)
+            val cs = IntArray(colors.size) { i ->
+                val c = colors[i]
+                argb(((c ushr 24) / 255f) * alpha, (c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
             }
-            fill.shader = slot.shader
+            val g = android.graphics.RadialGradient(cx, 0f, rx, cs, stops, android.graphics.Shader.TileMode.CLAMP)
+            m.setScale(1f, ry / rx, cx, 0f); g.setLocalMatrix(m)
+            fill.shader = g
             canvas.drawRect(0f, 0f, width.toFloat(), ry, fill)
         }
-
-        // at rest: a soft coral-red fade (it fades to 15 % as the crimson takes over)
-        private val restFade = Grad(intArrayOf(argb(.48f, 255, 62, 56), argb(.29f, 255, 70, 64), argb(.12f, 255, 76, 70), argb(.03f, 255, 76, 70), 0),
-            floatArrayOf(0f, .24f, .52f, .78f, 1f))
-        private val restGlow = Grad(intArrayOf(argb(.24f, 255, 74, 68), argb(.10f, 255, 68, 64), 0), floatArrayOf(0f, .44f, .84f))
-        // armed: a deep crimson tide, a darker rim at the very edge, and a softly pulsing glow above the finger
-        private val tide = Grad(intArrayOf(argb(.97f, 178, 4, 18), argb(.90f, 210, 10, 24), argb(.62f, 206, 14, 26),
-            argb(.29f, 182, 12, 24), argb(.08f, 158, 8, 20), 0), floatArrayOf(0f, .20f, .44f, .68f, .86f, 1f))
-        private val fingerGlow = Grad(intArrayOf(argb(.68f, 242, 16, 28), argb(.42f, 222, 12, 24), argb(.15f, 195, 8, 20), 0),
-            floatArrayOf(0f, .38f, .68f, .94f))
-        private val rim = Grad(intArrayOf(argb(.42f, 140, 0, 12), argb(.16f, 195, 8, 22), 0), floatArrayOf(0f, .14f, .30f))
-        /** The frost's fade-out mask, for the frost's depth it was made for. */
-        private var frostShaderAt = Float.NaN
 
         override fun onDraw(canvas: Canvas) {
             val d = drop.coerceIn(0f, 1f)
@@ -1226,12 +1172,9 @@ class DragController(
                 if (glassPaint.aim(glass, drawnAt)) {
                     val save = canvas.saveLayer(0f, 0f, w, frost, null)
                     canvas.drawRect(0f, 0f, w, frost, glassPaint.paint)
-                    if (frost != frostShaderAt || frostMask.shader == null) {
-                        frostShaderAt = frost
-                        frostMask.shader = android.graphics.LinearGradient(0f, 0f, 0f, frost,
-                            intArrayOf(0xFF000000.toInt(), 0x9E000000.toInt(), 0x29000000, 0), floatArrayOf(0f, .52f, .81f, .96f),
-                            android.graphics.Shader.TileMode.CLAMP)
-                    }
+                    frostMask.shader = android.graphics.LinearGradient(0f, 0f, 0f, frost,
+                        intArrayOf(0xFF000000.toInt(), 0x9E000000.toInt(), 0x29000000, 0), floatArrayOf(0f, .52f, .81f, .96f),
+                        android.graphics.Shader.TileMode.CLAMP)
                     canvas.drawRect(0f, 0f, w, frost, frostMask)
                     canvas.restoreToCount(save)
                 }
@@ -1239,16 +1182,20 @@ class DragController(
             if (depth < 1f) return
             // at rest: a soft coral-red fade (it fades to 15 % as the crimson takes over)
             val rest = 1f - .85f * ka
-            vertical(restFade, depth, rest)
+            vertical(depth, rest, intArrayOf(argb(.48f, 255, 62, 56), argb(.29f, 255, 70, 64), argb(.12f, 255, 76, 70), argb(.03f, 255, 76, 70), 0),
+                floatArrayOf(0f, .24f, .52f, .78f, 1f))
             canvas.drawRect(0f, 0f, w, depth, fill)
-            ellipse(canvas, restGlow, w / 2f, w * .92f, depth * .78f, rest)
+            ellipse(canvas, w / 2f, w * .92f, depth * .78f, rest, intArrayOf(argb(.24f, 255, 74, 68), argb(.10f, 255, 68, 64), 0),
+                floatArrayOf(0f, .44f, .84f))
             if (ka <= 0f) return
             // armed: a deep crimson tide, a darker rim at the very edge, and a softly pulsing glow above the finger
-            vertical(tide, depth, ka)
+            vertical(depth, ka, intArrayOf(argb(.97f, 178, 4, 18), argb(.90f, 210, 10, 24), argb(.62f, 206, 14, 26),
+                argb(.29f, 182, 12, 24), argb(.08f, 158, 8, 20), 0), floatArrayOf(0f, .20f, .44f, .68f, .86f, 1f))
             canvas.drawRect(0f, 0f, w, depth, fill)
             val ps = 1f + .03f * pulse
-            ellipse(canvas, fingerGlow, focusX, w * .78f * ps, depth * .92f * ps, ka * (1f - .12f * pulse))
-            vertical(rim, depth, ka)
+            ellipse(canvas, focusX, w * .78f * ps, depth * .92f * ps, ka * (1f - .12f * pulse),
+                intArrayOf(argb(.68f, 242, 16, 28), argb(.42f, 222, 12, 24), argb(.15f, 195, 8, 20), 0), floatArrayOf(0f, .38f, .68f, .94f))
+            vertical(depth, ka, intArrayOf(argb(.42f, 140, 0, 12), argb(.16f, 195, 8, 22), 0), floatArrayOf(0f, .14f, .30f))
             canvas.drawRect(0f, 0f, w, depth * .3f, fill)
         }
     }
