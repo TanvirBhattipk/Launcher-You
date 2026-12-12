@@ -64,8 +64,8 @@ class SettingsSectionActivity : OneUiPage() {
             BADGES -> "Badges & bubbles"
             PERMISSIONS -> "Permissions & setup"
             BACKUP -> "Backup & advanced"
-            else -> "About"
             CUSTOMIZATION -> "Customization"
+            else -> "About"
         }
 
         /** The six setup steps' state, in setup's order (Home app, wallpaper, bubbles, notification access, usage, contacts). */
@@ -109,8 +109,8 @@ class SettingsSectionActivity : OneUiPage() {
             BADGES -> badgesPage()
             PERMISSIONS -> permissionsPage()
             BACKUP -> backupPage()
+            CUSTOMIZATION -> customizationPage()
             else -> aboutPage()
-            CUSTOMIZATION -> customizationPage().
         }
         setPage()
     }

@@ -148,6 +148,21 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var homeBlurAmount: Int get() = sp.getInt("home_blur_amount", 40); set(v) = sp.edit().putInt("home_blur_amount", v).apply()
     /** Blur behind the Apps screen and search, 0..100 % of the full blur. */
     var appsBlurAmount: Int get() = sp.getInt("apps_blur_amount", 60); set(v) = sp.edit().putInt("apps_blur_amount", v).apply()
+    // ---- Customization page ----
+    var appsRowPad: Int get() = sp.getInt("apps_row_pad", 0); set(v) = sp.edit().putInt("apps_row_pad", v).apply()
+    var drawerTransparency: Int get() = sp.getInt("drawer_transparency", 0); set(v) = sp.edit().putInt("drawer_transparency", v).apply()
+    var drawerBarTransparency: Int get() = sp.getInt("drawer_bar_transparency", 0); set(v) = sp.edit().putInt("drawer_bar_transparency", v).apply()
+    var drawerBarBlur: Int get() = sp.getInt("drawer_bar_blur", 100); set(v) = sp.edit().putInt("drawer_bar_blur", v).apply()
+    var searchTransparency: Int get() = sp.getInt("search_transparency", 0); set(v) = sp.edit().putInt("search_transparency", v).apply()
+    var searchBarTransparency: Int get() = sp.getInt("search_bar_transparency", 0); set(v) = sp.edit().putInt("search_bar_transparency", v).apply()
+    var searchBarBlur: Int get() = sp.getInt("search_bar_blur", 100); set(v) = sp.edit().putInt("search_bar_blur", v).apply()
+    var pillOffset: Int get() = sp.getInt("pill_offset", 0); set(v) = sp.edit().putInt("pill_offset", v).apply()
+    var pillTransparency: Int
+        get() = sp.getInt("pill_transparency", com.oneuiclone.home.widgets.WidgetStyles.FOLDER_DEFAULT_TRANSPARENCY)
+        set(v) = sp.edit().putInt("pill_transparency", v).apply()
+    var dockIconPad: Int get() = sp.getInt("dock_icon_pad", 0); set(v) = sp.edit().putInt("dock_icon_pad", v).apply()
+    var dockPlateTransparency: Int get() = sp.getInt("dock_plate_transparency", 0); set(v) = sp.edit().putInt("dock_plate_transparency", v).apply()
+    var dockPlateBlur: Int get() = sp.getInt("dock_plate_blur", 100); set(v) = sp.edit().putInt("dock_plate_blur", v).apply()
     /** 0..1 of the full blur, 0 when off. */
     val homeBlurLevel: Float get() = if (homeBlur) homeBlurAmount / 100f else 0f
 
