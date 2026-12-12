@@ -220,7 +220,7 @@ object BubblesWidget {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val views = HostLook.responsive(HostLook.sizes(context, appWidgetId, options = options)) { size ->
             val look = HostLook.of(context, size)
-            val icons = apps.take(MAX).map { look.icon(com.oneuiclone.home.icons.DynamicCalendarIcon.loadOrDefault(context, it, dpi)) }
+            val icons = apps.take(MAX).map { look.icon(it.getIcon(dpi)) }
             RemoteViews(context.packageName, R.layout.bubbles_widget).apply {
                 setImageViewBitmap(R.id.bubbles_tile, tile(icons, look.iconPx, look))
                 look.applyIcon(this, R.id.bubbles_tile, R.id.bubbles_label)

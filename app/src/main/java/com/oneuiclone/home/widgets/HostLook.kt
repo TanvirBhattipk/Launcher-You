@@ -40,8 +40,6 @@ class HostLook private constructor(
     val labelPx: Float,
     val gapPx: Int,
     val cellPx: Float,
-    /** The space between two cells (a 2×1 widget spans it). */
-    val cellGapPx: Float,
     private val unitMask: Path,
 ) {
     val shapePx get() = iconPx * shapeScale
@@ -115,7 +113,7 @@ class HostLook private constructor(
                 gap = (icon * L3_GAP).roundToInt()
                 icon = minOf(icon, (cellH - gap - labelPx * 1.4f).roundToInt())
             }
-            return HostLook(icon.coerceAtLeast(1), if (samsung) 1f else normalizedScale(mask), labelPx, gap, cellW, cellGap, mask)
+            return HostLook(icon.coerceAtLeast(1), if (samsung) 1f else normalizedScale(mask), labelPx, gap, cellW, mask)
         }
 
         /**

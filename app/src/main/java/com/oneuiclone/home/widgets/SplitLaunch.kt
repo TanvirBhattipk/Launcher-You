@@ -82,9 +82,6 @@ object SplitLaunch {
         openAdjacent(p.home, p.bottom)
     }
 
-    /** [home] is gone (recreated): its waiting bottom app can't start from it, and mustn't keep it alive. */
-    fun homeDestroyed(home: Activity) { if (pending?.home === home) cancel() }
-
     private fun cancel() {
         pending = null
         main.removeCallbacks(timeout)
