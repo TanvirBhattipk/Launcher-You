@@ -648,13 +648,12 @@ class WallpaperActivity : Activity() {
             c.scale(preview, preview, width / 2f, height / 2f)
             c.translate(tx, ty)
             c.scale(scale, scale)
-            c.drawBitmap(b, null, android.graphics.Rect(0, 0, b.width, b.height), paint)
+            c.drawBitmap(b, 0f, 0f, paint)
             c.restore()
         }
 
         /** The visible part of the photo at [w]×[h]. */
         fun render(w: Int, h: Int): Bitmap {
-            val b = bitmap!!
             val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             Canvas(out).apply {
                 scale(w / width.toFloat(), h / height.toFloat())
@@ -662,7 +661,7 @@ class WallpaperActivity : Activity() {
                 // without the view's own open-animation scale, which may still be running
                 translate(tx, ty)
                 scale(scale, scale)
-                drawBitmap(b, null, android.graphics.Rect(0, 0, b.width, b.height), paint)
+                drawBitmap(bitmap!!, 0f, 0f, paint)
             }
             return out
         }

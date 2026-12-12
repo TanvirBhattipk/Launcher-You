@@ -33,30 +33,11 @@ class BadgeService : NotificationListenerService() {
 
     private val recents by lazy { QuickOpenRecents(this) }
 
-    // The callbacks arrive on Home's main thread; re-reading every notification (with extras) over Binder there on
-    // each media/download progress tick stole frames, so the counting runs on its own thread and bursts coalesce.
-    private val worker by lazy { Handler(android.os.HandlerThread("badges").apply { start() }.looper) }
-    private val refreshNow = Runnable { refresh() }
-
-    private fun requestRefresh() {
-        worker.removeCallbacks(refreshNow)
-        worker.post(refreshNow)
-    }
-
-    override fun onListenerConnected() = requestRefresh()
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = requestRefresh()
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) = requestRefresh()
-    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = requestRefresh()   // dots switched on/off in Settings
-    override fun onListenerDisconnected() {
-        worker.removeCallbacks(refreshNow)
-        worker.post { counts = emptyMap(); notifyListeners() }
-    }
-
-    override fun onDestroy() {
-        worker.removeCallbacksAndMessages(null)
-        worker.looper.quitSafely()
-        super.onDestroy()
-    }
+    override fun onListenerConnected() = refresh()
+    override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = refresh()
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = refresh()   // dots switched on/off in Settings
+    override fun onListenerDisconnected() { counts = emptyMap(); notifyListeners() }
 
     private fun refresh() {
         val active = try { activeNotifications } catch (_: Exception) { null } ?: return

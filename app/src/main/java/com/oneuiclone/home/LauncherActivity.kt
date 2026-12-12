@@ -12,17 +12,13 @@ class LauncherActivity : Activity() {
 
     companion object {
         const val REQUEST_CONTACTS = 4202
-        private const val STATE_PAGE = "workspace_page"
     }
 
     lateinit var launcher: Launcher
         private set
     private var resumedOnce = false
-    /** Between onResume and onPause (resumedOnce stays true for good; Home-press detection relies on that). */
-    private var resumedNow = false
     private var setupChecked = false
     private var lastUiMode = 0
-    private var lastDynamicPalette = IntArray(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,18 +32,11 @@ class LauncherActivity : Activity() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         lastUiMode = resources.configuration.uiMode
-        lastDynamicPalette = readDynamicPalette()
-        val savedPage = savedInstanceState?.getInt(STATE_PAGE, 0) ?: 0
-        launcher = Launcher(this, savedPage)
+        launcher = Launcher(this)
         setContentView(launcher.root)
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
             launcher.onBack()
         }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        if (::launcher.isInitialized) outState.putInt(STATE_PAGE, launcher.currentPage())
     }
 
     override fun onStart() {
@@ -62,14 +51,12 @@ class LauncherActivity : Activity() {
         super.onResume()
         AnimLog.log("onResume")
         resumedOnce = true
-        resumedNow = true
         launcher.onResume()
         window.decorView.post { showSetupIfDue() }
     }
 
     override fun onPause() {
         super.onPause()
-        resumedNow = false
         AnimLog.log("onPause")
         launcher.onPause()
     }
@@ -111,7 +98,7 @@ class LauncherActivity : Activity() {
      * front after it made us Home. Waits for Home's own first-run widget dialog, which would otherwise cover it.
      */
     fun showSetupIfDue() {
-        if (isFinishing || !resumedNow || !window.decorView.isAttachedToWindow || !launcher.readyForSetup) return
+        if (isFinishing || !isResumedCompat() || !launcher.readyForSetup) return
         com.oneuiclone.home.settings.SetupActivity.resumeAfterHome(this)
         if (!setupChecked) {
             setupChecked = true
@@ -123,29 +110,11 @@ class LauncherActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val nightChanged = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != (lastUiMode and Configuration.UI_MODE_NIGHT_MASK)
-        lastUiMode = newConfig.uiMode
-        val palette = readDynamicPalette()
-        val paletteChanged = !palette.contentEquals(lastDynamicPalette)
-        lastDynamicPalette = palette
-        if (nightChanged) {
+        if ((newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != (lastUiMode and Configuration.UI_MODE_NIGHT_MASK)) {
             launcher.onUiModeChanged()
-        } else if (paletteChanged) {
-            launcher.onDynamicColorsChanged()
         }
-        launcher.onConfigurationChanged()
+        lastUiMode = newConfig.uiMode
     }
-
-    private fun readDynamicPalette(): IntArray = try {
-        intArrayOf(
-            getColor(android.R.color.system_accent1_400),
-            getColor(android.R.color.system_accent1_100),
-            getColor(android.R.color.system_accent1_700),
-            getColor(android.R.color.system_neutral1_800),
-            getColor(android.R.color.system_neutral1_50),
-            getColor(android.R.color.system_neutral1_10),
-        )
-    } catch (_: Exception) { IntArray(0) }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -162,11 +131,6 @@ class LauncherActivity : Activity() {
         if (requestCode == AppBubbles.REQUEST_NOTIFICATIONS) {
             AppBubbles.onPermissionResult(this, grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
         }
-    }
-
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        if (::launcher.isInitialized) launcher.onTrimMemory(level)
     }
 
     override fun onDestroy() {
