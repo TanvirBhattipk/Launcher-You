@@ -3,11 +3,9 @@ package com.oneuiclone.home.model
 import android.content.Context
 
 /**
- * The apps last used in a bubble and in split screen, for the Bubble and Split panels' grid, which shows them newest
- * first ahead of the most used. Every app bubble is Launchii's own (AppBubbles posts it), so each one shown is recorded
- * ([bubbled]); so are splits opened from the widgets ([split]). With usage access, splits made anywhere else (Recents,
- * One UI's edge panel) are found in the system's activity events ([scan], AppUsage.splitPairs). By package: that's all
- * the system's events give.
+ * The apps last used in split screen, for the Split panel's grid, which shows them newest first ahead of the most used.
+ * Splits opened from the widget are recorded ([split]); with usage access, splits made anywhere else are found in the
+ * system's activity events ([scan]).
  */
 class QuickOpenRecents(private val context: Context) {
 
@@ -28,13 +26,7 @@ class QuickOpenRecents(private val context: Context) {
         companion object { val EMPTY = Snapshot(emptyMap()) }
     }
 
-    fun bubbled(app: AppInfo) = put(BUBBLE, app.key.component.packageName)
 
-    /** Packages that bubble their own conversations (Messages, chat apps), seen by the badge listener. */
-    fun bubblesItself(pkg: String) {
-        if (pkg == context.packageName || prefs.contains(SELF + pkg)) return
-        prefs.edit().putLong(SELF + pkg, System.currentTimeMillis()).apply()
-    }
 
     fun split(top: AppInfo, bottom: AppInfo) {
         val a = top.key.component.packageName; val b = bottom.key.component.packageName
@@ -43,7 +35,6 @@ class QuickOpenRecents(private val context: Context) {
         trim()
     }
 
-    fun bubbles() = Snapshot(read(BUBBLE))
 
     fun splits() = Snapshot(read(SPLIT), read(PAIR))
 
@@ -56,8 +47,7 @@ class QuickOpenRecents(private val context: Context) {
         val now = System.currentTimeMillis()
         val last = prefs.getLong(SCANNED, 0L)
         if (now - last < SCAN_MS) return
-        val bubbly = read(BUBBLE).keys + read(SELF).keys
-        val found = usage.splitPairs(since = maxOf(last, now - KEEP_MS), ignore = bubbly) ?: return
+        val found = usage.splitPairs(since = maxOf(last, now - KEEP_MS), ignore = emptySet()) ?: return
         val e = prefs.edit().putLong(SCANNED, now)
         val apps = read(SPLIT); val pairs = read(PAIR)
         for ((pair, t) in found) {
@@ -85,17 +75,15 @@ class QuickOpenRecents(private val context: Context) {
     /** Forgets uses older than [KEEP_MS]. */
     private fun trim() {
         val old = System.currentTimeMillis() - KEEP_MS
-        val gone = prefs.all.filter { (k, v) -> k != SCANNED && !k.startsWith(SELF) && v is Long && v < old }.keys
+        val gone = prefs.all.filter { (k, v) -> k != SCANNED && v is Long && v < old }.keys
         if (gone.isNotEmpty()) prefs.edit().apply { gone.forEach { remove(it) } }.apply()
     }
 
     private fun pairKey(a: String, b: String) = if (a < b) "$a|$b" else "$b|$a"
 
     private companion object {
-        const val BUBBLE = "b:"
         const val SPLIT = "s:"
         const val PAIR = "p:"
-        const val SELF = "self:"
         const val SCANNED = "scanned"
         const val KEEP_MS = 30 * 86_400_000L
         const val SCAN_MS = 30_000L

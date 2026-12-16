@@ -32,17 +32,11 @@ class AppInfo(
     val key: AppKey,
     val user: UserHandle,
     val label: String,
-    /** Home screen / folder icon (themed when theme icons are on). */
+    /** Home screen / folder icon (dark when Dark icons is on). */
     var icon: Bitmap,
     val activityInfo: LauncherActivityInfo,
-    /** Apps screen icon: always the app's own colours, even with theme icons on. */
+    /** The app's own icon, in its own colours. */
     val drawerIcon: Bitmap = icon,
-    /**
-     * In a closed folder's preview: [icon], but for the see-through themes (Frosted, Clear Colour) the symbol alone
-     * (Minimal, Minimal Colour), so the folder's own glass is the only plate there (user, 0.238), with the icons'
-     * faint contour along each app's edge when Icon contour is on (user, 0.250).
-     */
-    val previewIcon: Bitmap = icon,
 )
 
 /**
@@ -51,28 +45,10 @@ class AppInfo(
  */
 class AppRepository(private val context: Context, private val iconFactory: IconFactory, var iconSizePx: Int) {
 
-    /** One UI "theme icons" (colour palette icons). */
-    @Volatile var themedIcons = false
-    /** Also theme apps without a monochrome layer (tonal recolour, see IconFactory.createTonal). */
-    @Volatile var themeAllApps = true
     /** Dark icons for every app (IconFactory.createDark). */
     @Volatile var darkIcons = false
-    /** Minimal icons: the themed glyph alone (IconFactory.homeIcon). */
-    @Volatile var minimalIcons = false
-    /** Dot, Prism or Stencil icons (IconFactory.homeIcon's look), or empty. */
-    @Volatile var iconLook = ""
-    /** Light or dark for Dot and Prism (IconFactory.MODE_*). */
-    @Volatile var iconMode = com.oneuiclone.home.icons.IconFactory.MODE_AUTO
     /** The icon shape the icons were last cut to (IconFactory reads IconShape.current as it draws). */
     @Volatile var iconShape = com.oneuiclone.home.icons.IconShape.SQUIRCLE
-    /** Whether Comic icons were last drawn with their ink border (IconFactory reads IconFactory.comicBorder as it draws). */
-    @Volatile var comicBorder = true
-    /** Whether the app's own icons were last drawn with their shine (IconFactory reads IconFactory.iconShine as it draws). */
-    @Volatile var iconShine = true
-    /** The Themed / Frosted colour the icons were last drawn in (IconFactory reads IconFactory.themeColor as it draws; 0 = palette). */
-    @Volatile var themeColor = 0
-    /** Glass icons: how opaque a themed icon's plate is (1 = solid). */
-    @Volatile var plateAlpha = 1f
 
     interface Listener { fun onAppsChanged(apps: List<AppInfo>) }
 
@@ -144,23 +120,12 @@ class AppRepository(private val context: Context, private val iconFactory: IconF
                     val prev = old[key]
                     val pkg = info.componentName.packageName
                     val kept = prev != null && prev.icon.width == size && prev.label == info.label.toString() && !force
-                    var preview: Bitmap? = null
-                    val (icon, plain) = if (kept) {
-                        preview = prev!!.previewIcon
-                        prev.icon to prev.drawerIcon
-                    } else {
+                    val (icon, plain) = if (kept) prev!!.icon to prev.drawerIcon else {
                         val raw = info.getIcon(context.resources.displayMetrics.densityDpi)
                         val d = if (user == Process.myUserHandle()) raw else context.packageManager.getUserBadgedIcon(raw, user)
-                        // the see-through themes' folder previews: the symbol alone (see AppInfo.previewIcon)
-                        preview = when {
-                            !themedIcons || darkIcons || minimalIcons -> null
-                            iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_CLEAR_COLOUR -> iconFactory.clearPreview(d, size, night, themeAllApps, pkg, iconMode)
-                            iconLook.isEmpty() && plateAlpha < 1f -> iconFactory.homeIcon(d, size, night, true, themeAllApps, 1f, false, pkg, true, "", iconMode).first
-                            else -> null
-                        }?.let { iconFactory.withContour(it) }      // a faint edge round each app in the folder, no plate
-                        iconFactory.homeIcon(d, size, night, themedIcons, themeAllApps, plateAlpha, darkIcons, pkg, minimalIcons, iconLook, iconMode)
+                        iconFactory.homeIcon(d, size, night, darkIcons, pkg)
                     }
-                    result += AppInfo(key, user, info.label.toString(), icon, info, plain, preview ?: icon)
+                    result += AppInfo(key, user, info.label.toString(), icon, info, plain)
                 }
             }
             result.sortWith { a, b -> collator.compare(a.label, b.label) }

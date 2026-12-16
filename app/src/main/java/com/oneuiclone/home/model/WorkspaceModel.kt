@@ -82,8 +82,6 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
             .map { it.key }.toSet()
     }
 
-    fun itemsOn(container: Container, screen: Int): List<HomeItem> =
-        items.filter { it.container == container && (container == Container.HOTSEAT || it.screen == screen) }
 
     /** First free [sx]×[sy] area on [screen], scanning rows top-down. */
     fun findSpace(screen: Int, sx: Int, sy: Int, cols: Int, rows: Int): Pair<Int, Int>? {
@@ -301,8 +299,8 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
         private set
 
     /**
-     * The layout the app's maker uses (4×6, page 1): widgets on top, folders and apps below. Each spot holds its app
-     * only if it's installed (else it stays empty); the dock closes up. Rows count from the bottom on a shorter grid,
+     * The default layout (4×6, page 1): widgets on top, folders and apps below, and Phone, Messages, Chrome and Camera in
+     * the dock. Each spot holds its app only if it's installed (else it stays empty); the dock closes up. Rows count from the bottom on a shorter grid,
      * and anything that no longer fits is left out.
      */
     fun createDefault(cols: Int, rows: Int) {
@@ -321,8 +319,9 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
         val dock = listOfNotNull(
             app("com.google.android.dialer") ?: resolve(Intent(Intent.ACTION_DIAL)),
             app("com.google.android.apps.messaging") ?: Telephony.Sms.getDefaultSmsPackage(context)?.let { app(it) },
-            app("com.google.android.youtube"),
-            app("com.derek.arrudaledger"),
+            app("com.android.chrome", "com.chrome.beta") ?: resolve(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com")).addCategory(Intent.CATEGORY_BROWSABLE)),
+            app("com.google.android.GoogleCamera", "com.android.camera", "com.android.camera2", "com.sec.android.app.camera")
+                ?: resolve(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
         ).distinctBy { it.key }
         dock.forEachIndexed { i, a -> items += HomeItem.App(newId(), a.key, Container.HOTSEAT, 0, i, 0); used += a.key }
 
@@ -358,7 +357,6 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
         place(app("com.t3tools.t3code", label = "T3 Code"), 2, 4)
         place(app("com.instagram.android"), 3, 4)
         place(app("com.waze"), 0, 5)
-        place(app("com.android.chrome"), 1, 5)
         place(app("com.google.android.apps.photos"), 2, 5)
         place(app("com.google.android.apps.youtube.music"), 3, 5)
 
@@ -366,7 +364,6 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
             DefaultWidget(0, 0, 4, 3, listOf("com.google.android.apps.weather", "com.google.android.googlequicksearchbox"), "weather"),
             DefaultWidget(0, 3, 2, 1, listOf("com.google.android.settings.intelligence"), "battery"),
             DefaultWidget(2, 3, 1, 1, listOf(context.packageName), "SplitWidget"),
-            DefaultWidget(3, 3, 1, 1, listOf(context.packageName), "MultiBubbleWidget"),
         ).filter { fits(it.x, it.y, it.sx, it.sy) }.map { DefaultWidget(it.x, it.y + top, it.sx, it.sy, it.packages, it.classHint) }
 
         // Page 2: a few more apps so paging can be exercised.
