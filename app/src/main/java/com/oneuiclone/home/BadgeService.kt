@@ -11,7 +11,6 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.NotificationListenerService.Ranking
 import android.service.notification.NotificationListenerService.RankingMap
 import android.service.notification.StatusBarNotification
-import com.oneuiclone.home.model.QuickOpenRecents
 
 /** Counts notifications per package/user for One UI-style app icon badges. */
 class BadgeService : NotificationListenerService() {
@@ -31,7 +30,6 @@ class BadgeService : NotificationListenerService() {
                 .isNotificationListenerAccessGranted(ComponentName(context, BadgeService::class.java))
     }
 
-    private val recents by lazy { QuickOpenRecents(this) }
 
     override fun onListenerConnected() = refresh()
     override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()
@@ -46,8 +44,6 @@ class BadgeService : NotificationListenerService() {
         val m = HashMap<Pair<String, UserHandle>, Int>()
         for (sbn in active) {
             val n = sbn.notification
-            // an app bubbling its own chats: the split history mustn't take its bubble over an app for split screen
-            if ((n.flags and Notification.FLAG_BUBBLE) != 0) recents.bubblesItself(sbn.packageName)
             if ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0) continue
             if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
             // Like Launcher3: the app's / channel's "notification dot" setting decides. Not badgeIconType, which is

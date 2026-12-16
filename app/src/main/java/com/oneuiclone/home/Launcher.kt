@@ -31,7 +31,6 @@ import com.oneuiclone.home.ui.FolderIconView
 import com.oneuiclone.home.ui.HomeSearchButton
 import com.oneuiclone.home.ui.IconView
 import com.oneuiclone.home.ui.LargeFolderIconView
-import com.oneuiclone.home.ui.PageIndicator
 import com.oneuiclone.home.ui.PagedView
 import com.oneuiclone.home.ui.ScrimView
 import com.oneuiclone.home.ui.SearchPill
@@ -117,19 +116,6 @@ private const val ZOOM_IN_SCALE = 1.15f
  */
 private const val ZOOM_IN_CARD_SCALE = 1.2f
 /**
- * Opens drawn by the live wallpaper (Aura 0.177; Shutter, Orbit, Anticipate, Scan, Mist 0.178), from the 2026-11-06
- * mockups: Home moves and fades out over them as [effectHome] says. Aura's wallpaper zooms to the open zoom over its
- * glow's 420 ms.
- */
-private const val AURA_MS = 420L
-/** Anticipate: Home bulges to 1.04 over the wind-up, then flies back to 0.8. */
-private val ANTICIPATE_HOME = android.view.animation.Interpolator { t ->
-    val m = t * 410f
-    val wind = 1f - (1f - (m / 110f).coerceIn(0f, 1f)).let { it * it * it }
-    val go = Easing.STANDARD.getInterpolation(((m - 110f) / 300f).coerceIn(0f, 1f))
-    (1f - (1f + 0.04f * wind + (0.8f - 1.04f) * go)) / 0.2f
-}
-/**
  * The card goes when the app covers Home (onStop). Translucent apps never do and get Smooth instead; this only
  * catches anything else that leaves Home showing. Slow starts can stop Home seconds after the start.
  */
@@ -155,15 +141,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         private const val GLIDE_SETTLE_MS = 250L
         /** Settings › Folders & widgets › Add a widget: Home opens its widget list. */
         const val EXTRA_OPEN_WIDGETS = "app.launchii.OPEN_WIDGETS"
-        /** The wallpaper starts this far in; icons ripple out from here (the under-display fingerprint sensor). */
-        private const val UNLOCK_ZOOM = 1.06f
-        private const val UNLOCK_SENSOR_Y = 0.84f
-        /** 0.264: all three 1.2× the 0.262 lengths (user: "a tad slower"); 0.276: 1.15× again (900, 312, 504 before). */
-        private const val UNLOCK_WALLPAPER_MS = 1035L
-        private const val UNLOCK_RIPPLE_MS = 359f
-        private const val UNLOCK_ICON_MS = 580L
-        /** A keyguard gone this long before Home shows was an unlock into something else (an app), not to Home. */
-        private const val UNLOCK_PRESENT_GRACE_MS = 2000L
         private const val LIFT_FLICK = 0.0012f
         private const val LIFT_BACK_FLICK = 0.0015f
         private const val LIFT_STIFFNESS = 420f
@@ -196,7 +173,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     val root = RootLayout()
     val scrim = ScrimView(activity)
-    val wallpaper = com.oneuiclone.home.ui.WallpaperLayer(activity).apply { drivesLive = true }
+    val wallpaper = com.oneuiclone.home.ui.WallpaperLayer(activity)
     /** Blurred wallpaper behind widgets set to Style › Blur. */
     /** Extra glass for the Customization blur sliders, one per strength in use (100 % shares [widgetGlass]). */
     private val blurGlasses = HashMap<Int, com.oneuiclone.home.ui.WidgetGlass>()
@@ -210,19 +187,18 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     /** Drops the glasses no slider asks for any more. */
     private fun pruneGlasses() {
-        val used = setOf(prefs.drawerBarBlur, prefs.searchBarBlur, prefs.dockPlateBlur)
+        val used = setOf(prefs.appsBarBlur, prefs.searchBarBlur, prefs.dockBlur)
         blurGlasses.entries.removeAll { e -> (e.key !in used).also { if (it) e.value.destroy() } }
     }
 
     private fun applyBackgroundPrefs() {
         background.appsBlur = prefs.appsBlurAmount / 100f
-        background.appsFade = prefs.drawerTransparency / 100f
-        background.searchFade = prefs.searchTransparency / 100f
+        background.searchBlur = prefs.searchBlurAmount / 100f
     }
 
     private var searchShareAnim: android.animation.ValueAnimator? = null
 
-    /** Moves the background between the Apps screen's transparency (0) and search's (1). */
+    /** Moves the background between the Apps screen's blur (0) and search's (1). */
     private fun shareSearchBackground(to: Float, animate: Boolean = true) {
         searchShareAnim?.cancel()
         if (!animate) { background.searchShare = to; return }
@@ -238,27 +214,19 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     val overlay = FrameLayout(activity)
 
     lateinit var workspace: PagedView; private set
-    lateinit var indicator: PageIndicator; private set
     lateinit var hotseat: CellLayout; private set
     /** Apps screen: one alphabetical grid that scrolls vertically. */
     lateinit var appsScroll: com.oneuiclone.home.ui.DrawerScrollView; private set
     private lateinit var appsGrid: CellLayout
     private lateinit var recentGrid: CellLayout
     private val recentRow = com.oneuiclone.home.ui.RecentRow(activity)
-    /** The Apps screen's A–Z rail (null when turned off in Settings). */
+    /** The Apps screen's A–Z rail. */
     private var letterRail: com.oneuiclone.home.ui.LetterRail? = null
-    private var railHooked = false
     private var dockPlate: com.oneuiclone.home.ui.DockPlate? = null
     private var dockHooked = false
-    private var lastContour45 = -1
     lateinit var searchPill: SearchPill; private set
-    /** One UI 9 Finder-style Search button left of the page dots. */
+    /** One UI 9 Finder-style Search button in its row above the dock. */
     lateinit var homeSearch: HomeSearchButton; private set
-    /** "Update" left of [homeSearch] while GitHub has a newer release ([AppUpdate]); gone otherwise. */
-    private lateinit var updatePill: HomeSearchButton
-    /** It pops in only the first time it shows in this process. */
-    private var updateAnnounced = false
-
     val state = StateController(homeLayer, appsLayer, background) { dp.swipeTransitionY }
     val folders = com.oneuiclone.home.ui.FolderController(
         activity, overlay, { dp }, background,
@@ -266,7 +234,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         { v, app -> launch(v, app) },
         { folder, title -> folder.title = title; model?.save(); bindWorkspace() },
         { v, item, app ->
-            attachItem(v, item, app, false) { folderSiblings(v) }
+            attachItem(v, item, app, false)
             applyBadge(v, listOf(app.key.component.packageName to app.user))   // folder contents are built on open
         },
         { folder -> addAppsToFolder(folder) },
@@ -282,7 +250,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             }
         },
         onOpenness = { h ->
-            // all of Home shrinks behind a pop-up, dock and page dots too (unless an app opening or closing has it:
+            // all of Home shrinks behind a pop-up, the dock too (unless an app opening or closing has it:
             // one tapped while a folder closes)
             val v = if (state.state == StateController.State.APPS) appsLayer else homeLayer
             if (contentAnim?.isRunning != true) {
@@ -318,12 +286,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             .show()
     }
 
-    private fun folderSiblings(v: View): List<View> {
-        val g = v.parent as? ViewGroup ?: return emptyList()
-        return (0 until g.childCount).map { g.getChildAt(it) }
-    }
 
-    private var ripple = com.oneuiclone.home.ui.TouchRipple(1f)
     val drag = com.oneuiclone.home.ui.DragController(
         activity, overlay, { dp }, { model }, { workspace }, { hotseat }, background,
         { bindWorkspace() }, { findView(it) }, { widgets.delete(it.appWidgetId) }, { findItemView(it) },
@@ -380,36 +343,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         AnimLog.log("undo: put back ${item.id}")
     }
 
-    // ---- names while touching (0.263, design opinion 3) ----
-    private var peek = 0f
-    private var peekAnim: ValueAnimator? = null
-
-    /**
-     * Home labels › While touching: with labels off, the Home pages' app names fade in while a finger is down (after a
-     * beat, so a quick tap doesn't flash them) and out a moment after it lifts. The dock stays without names.
-     */
-    private fun peekLabels(down: Boolean) {
-        if (!::dp.isInitialized || prefs.homeLabels || !prefs.homeLabelsPeek) { if (peek > 0f) { peek = 0f; applyPeek() }; return }
-        val show = down && state.state == StateController.State.HOME && !edit.isActive && search == null && !folders.isOpen
-        val to = if (show) 1f else 0f
-        if (peek == to && peekAnim?.isRunning != true) return
-        peekAnim?.cancel()
-        peekAnim = ValueAnimator.ofFloat(peek, to).apply {
-            startDelay = if (show) 120 else 450
-            duration = if (show) 180 else 320
-            interpolator = Easing.STANDARD
-            addUpdateListener { peek = it.animatedValue as Float; applyPeek() }
-            start()
-        }
-    }
-
-    private fun applyPeek() {
-        for (i in 0 until workspace.pageCount) {
-            val g = workspace.pageAt(i) as? ViewGroup ?: continue
-            for (j in 0 until g.childCount) (g.getChildAt(j) as? IconView)?.peekLabel = peek
-        }
-    }
-
     /** Hold an empty spot: recent wallpapers and shortcuts (0.263). */
     private var homeMenu: com.oneuiclone.home.ui.HomeMenu? = null
     private val shortcutLoader = com.oneuiclone.home.ui.ShortcutLoader(activity, (52 * activity.resources.displayMetrics.density).toInt())
@@ -423,7 +356,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     /** Home is loaded and no system dialog of its own (widget bind or configure) is coming or up: setup may show. */
     val readyForSetup get() = bound && !seeding && widgets.pending == null
     val edit = com.oneuiclone.home.ui.EditModeController(
-        activity, { dp }, { workspace }, { hotseat }, { indicator }, homeLayer, background,
+        activity, { dp }, { workspace }, { hotseat }, homeLayer, background,
         { model?.let { it.pageCount++; it.save() }; bindWorkspace() },
         listOf(
             "Wallpaper and style" to { onStyleButton() },
@@ -434,7 +367,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         { deletePage(it) },
         {
             if (!::homeSearch.isInitialized) emptyList()
-            else listOfNotNull(homeSearch.takeIf { !searchRowHidden }, updatePill.takeIf { AppUpdate.available != null })
+            else listOfNotNull(homeSearch.takeIf { !searchRowHidden })
         },
     )
 
@@ -471,6 +404,13 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private var glideOk: Boolean? = null
     private var armX = 0f
     private var armY = 0f
+    /** The screen saver is running (it stops Home without an app covering it). */
+    private var dreaming = false
+    private val dreamReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            dreaming = intent.action == Intent.ACTION_DREAMING_STARTED
+        }
+    }
     private var lastLaunchedApp: AppInfo? = null
     /** The widget the last app was opened from, and the packages its window may report (Launcher3's launch cookie). */
     private class WidgetLaunch(val appWidgetId: Int, val packages: Set<String>)
@@ -484,53 +424,16 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      * activity, and a stale listener would reload this instance's shut-down wallpaper copy.
      */
     private val wallpaperColorsListener = android.app.WallpaperManager.OnColorsChangedListener { _, _ ->
-        wallpaper.reload(); if (::indicator.isInitialized) updateWallpaperColors(); syncBlurredWallpaper()
-    }
-
-    /** A Bubbles widget's apps changed (its configuration saves every pick): redraw it. */
-    private val bubblesListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> if (bound) bindWorkspace() }
-
-    // ---- unlock settle (0.262), declared before init, which registers the receiver ----
-    /**
-     * Set when the screen goes off or a screen saver starts (or Home is made while off or locked); the next time Home
-     * is in front after that, it settles in (once).
-     */
-    private var unlockArmed = false
-    /**
-     * A screen saver (dream) is up. It starts with the screen still on (a timeout while charging: in the car, on a
-     * dock), so there's no SCREEN_OFF, and Home stops looking as if an app covered it. DREAMING_STARTED comes first.
-     */
-    private var dreaming = false
-    /** When the keyguard last went (USER_PRESENT, uptime); 0 since the screen went off. */
-    private var presentAt = 0L
-    private val unlockReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: android.content.Context, i: Intent) {
-            when (i.action) {
-                Intent.ACTION_SCREEN_OFF -> { unlockArmed = true; presentAt = 0L }
-                Intent.ACTION_DREAMING_STARTED -> { dreaming = true; unlockArmed = true; presentAt = 0L }
-                Intent.ACTION_DREAMING_STOPPED -> dreaming = false
-                // the keyguard has gone: ~1 s after Home came up for it, or before Home shows (a trusted device, an
-                // instant dismiss), or for an app
-                Intent.ACTION_USER_PRESENT -> {
-                    presentAt = android.os.SystemClock.uptimeMillis()
-                    if (homeResumed) settleOnUnlock("user present")
-                }
-            }
-        }
+        wallpaper.reload(); if (::workspace.isInitialized) updateWallpaperColors(); syncBlurredWallpaper()
     }
 
     init {
         live = java.lang.ref.WeakReference(this)
         drag.onRemoved = { offerUndo(it, dragFolderApps) }
-        // Exported: USER_PRESENT comes from SystemUI, which isn't the system uid, so a not-exported receiver never
-        // got it (0.262–0.272). All are protected broadcasts: only the system can send them.
-        activity.registerReceiver(unlockReceiver, android.content.IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+        // A screen saver ends with an activity stop but no close to play: no zoom back into an icon
+        activity.registerReceiver(dreamReceiver, android.content.IntentFilter().apply {
             addAction(Intent.ACTION_DREAMING_STARTED); addAction(Intent.ACTION_DREAMING_STOPPED)
-        }, android.content.Context.RECEIVER_EXPORTED)
-        // made while the screen is off or locked (recreated overnight): the unlock still settles in
-        if (!awake()) unlockArmed = true
-        com.oneuiclone.home.widgets.BubblesWidget.prefs(activity).registerOnSharedPreferenceChangeListener(bubblesListener)
+        }, android.content.Context.RECEIVER_NOT_EXPORTED)
         root.clipChildren = false
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = centerWallpaper()
@@ -588,64 +491,43 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             iconScale = prefs.iconScale / 100f, labelScale = prefs.labelScale / 100f,
             homePadTopDp = prefs.homePadTop.toFloat(), homePadBottomDp = prefs.homePadBottom.toFloat(),
             strictGrid = prefs.iosGrid,
-            appsIconPadDp = prefs.appsRowPad.toFloat(), dockIconLiftDp = prefs.dockIconPad.toFloat(),
+            appsIconPadDp = prefs.appsIconPad.toFloat(), dockIconLiftDp = prefs.dockIconLift.toFloat(),
+            appsSpacingDp = prefs.appsIconSpacing.toFloat(),
             stSideDp = prefs.stSide.toFloat(), stLabelPillDp = prefs.stLabelPill.toFloat(),
             stPillPlateDp = prefs.stPillPlate.toFloat(), stPlateHDp = prefs.stPlateH.toFloat(),
             stPlateInsetDp = prefs.stPlateInset.toFloat(), stDockSpacingDp = prefs.stDockSpacing.toFloat(),
             stPlateBottomDp = prefs.stPlateBottom.toFloat())
-        ripple = com.oneuiclone.home.ui.TouchRipple(newDp.samsungPxScale)
+        com.oneuiclone.home.ui.LiquidGlass.configure(activity.resources.displayMetrics.density,
+            prefs.glassRefraction / 100f, prefs.glassReflection / 100f, prefs.glassRim / 100f, prefs.glassShadow / 100f)
         val iconChanged = !::dp.isInitialized || dp.iconSizePx != newDp.iconSizePx
         dp = newDp
         buildViews()
         val r = repo
         if (r == null) {
             val nr = AppRepository(activity, iconFactory, dp.iconSizePx).also {
-                it.themedIcons = prefs.themedIcons; it.themeAllApps = prefs.themeAllApps; it.plateAlpha = prefs.iconPlateAlpha
-                it.darkIcons = prefs.darkIcons; it.minimalIcons = prefs.minimalIcons; it.iconLook = prefs.iconLook; it.iconMode = prefs.iconMode
-                it.iconShape = prefs.iconShape; it.comicBorder = prefs.comicBorder; it.iconShine = prefs.iconShine
-                it.themeColor = prefs.themeColor
+                it.darkIcons = prefs.darkIcons; it.iconShape = prefs.iconShape
             }
             repo = nr
-            lastContour45 = prefs.iconContour45
             // read the layout now, not when the app list arrives: until then the model is empty, and a save in between
             // (a new page, a widget) wrote that over the real layout
             model = WorkspaceModel(activity, nr).also { it.load() }
             nr.addListener(this)
             nr.reload()
         } else {
-            val contourChanged = lastContour45 != prefs.iconContour45
-            lastContour45 = prefs.iconContour45
-            val themeChanged = r.themedIcons != prefs.themedIcons || r.themeAllApps != prefs.themeAllApps ||
-                r.plateAlpha != prefs.iconPlateAlpha || r.darkIcons != prefs.darkIcons ||
-                r.minimalIcons != prefs.minimalIcons || r.iconLook != prefs.iconLook || r.iconMode != prefs.iconMode ||
-                r.iconShape != prefs.iconShape || r.comicBorder != prefs.comicBorder || r.iconShine != prefs.iconShine ||
-                r.themeColor != prefs.themeColor || contourChanged
-            r.themedIcons = prefs.themedIcons
+            val themeChanged = r.darkIcons != prefs.darkIcons || r.iconShape != prefs.iconShape
             r.iconShape = prefs.iconShape
-            r.comicBorder = prefs.comicBorder
-            r.iconShine = prefs.iconShine
-            r.themeColor = prefs.themeColor
-            r.iconLook = prefs.iconLook
-            r.iconMode = prefs.iconMode
             r.darkIcons = prefs.darkIcons
-            r.minimalIcons = prefs.minimalIcons
-            r.themeAllApps = prefs.themeAllApps
-            r.plateAlpha = prefs.iconPlateAlpha
             // a smaller grid (Settings › Layout, 4×6 → 4×5): items in the rows or columns that went move into the
-            // grid now, or they'd sit below it on the page dots and dock until the app list next changes
+            // grid now, or they'd sit below it on the search row and dock until the app list next changes
             model?.takeIf { it.ready }?.let { reflowGrid(it) }
             if (iconChanged || themeChanged) r.invalidateIcons(dp.iconSizePx) else bindAll()
         }
     }
-        /**
-     * Strict grid: how far (px) the search pill and page dots sit below the middle of their row, so that
-     * (last icon row's bottom → pill top) equals (pill bottom → dock plate top).
-     */
-    /** Strict grid: how far (px) the search pill and dots sit below the middle of their row (label → pill gap from the iOS layout). */
+    /** Strict grid: how far (px) the search pill sits below the middle of its row (label → pill gap from the iOS layout). */
     private fun rowShift(pillH: Int): Int {
         if (!prefs.iosGrid) return 0
         val noLabels = if (prefs.homeLabels) 0 else Math.round(2f * com.oneuiclone.home.ui.IconView.labelLift(activity, dp))
-        return dp.pillTopOffset - noLabels - (dp.indicatorRect.height() - pillH) / 2
+        return dp.pillTopOffset - noLabels - (dp.pillRowRect.height() - pillH) / 2
     }
     private fun buildViews() {
         homeLayer.removeAllViews()
@@ -653,57 +535,30 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
         workspace = PagedView(activity)
         homeLayer.addView(workspace, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        // beside the Search button the dots sit closer together and a little fainter (One UI 9 Finder row)
-        indicator = PageIndicator(activity, dp.indicatorSlotPx * 0.7f, dp.indicatorDotPx).apply { opacity = 0.8f }
-        homeLayer.addView(indicator, FrameLayout.LayoutParams(MATCH_PARENT, dp.indicatorRect.height()).apply {
-            topMargin = dp.indicatorRect.top
-        })
         homeSearch = HomeSearchButton(activity, dp, activity.getString(R.string.search_hint))
         homeSearch.setOnClickListener { openSearch(fromHome = true) }
         // the folders' glass, at the Search pill transparency slider (default: the folders' own)
-        homeSearch.glassTransparency = prefs.pillTransparency / 100f
+        homeSearch.glassTransparency = prefs.homePillTransparency / 100f
         homeSearch.glass = widgetGlass
         homeLayer.addView(homeSearch, FrameLayout.LayoutParams(homeSearch.pillWidth, homeSearch.pillHeight).apply {
-            topMargin = dp.indicatorRect.top + (dp.indicatorRect.height() - homeSearch.pillHeight) / 2
+            gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+            topMargin = dp.pillRowRect.top + (dp.pillRowRect.height() - homeSearch.pillHeight) / 2 +
+                rowShift(homeSearch.pillHeight) - dp.dpi(prefs.pillLift.toFloat())   // slider: up +
         })
-        // not part of the centred Search + dots row: it hangs off the Search pill's left, so nothing moves for it
-        updatePill = HomeSearchButton(activity, dp, "Update", icon = null)
-        updatePill.setOnClickListener {
-            if (state.state == StateController.State.HOME && !state.isTransitioning && !edit.isActive && !folders.isOpen)
-                AppUpdate.install(activity)
-        }
-        updatePill.glassTransparency = homeSearch.glassTransparency
-        updatePill.glass = widgetGlass
-        homeLayer.addView(updatePill, FrameLayout.LayoutParams(updatePill.pillWidth, updatePill.pillHeight).apply {
-            topMargin = dp.indicatorRect.top + (dp.indicatorRect.height() - updatePill.pillHeight) / 2
-        })
-        indicator.leadingGapPx = dp.dp(6f)
-        indicator.leadingPx = homeSearch.pillWidth.toFloat()
-                val shift = rowShift(homeSearch.pillHeight) - dp.dpi(prefs.pillOffset.toFloat())   // slider: up +
-        if (shift != 0) {
-            for (v in listOf<View>(indicator, homeSearch, updatePill)) {
-                (v.layoutParams as FrameLayout.LayoutParams).topMargin += shift
-                v.requestLayout()
-            }
-        }
-        indicator.onLeadingMoved = { x -> homeSearch.translationX = x; placeUpdatePill() }
-        // Hide search bar and page indicators: both stay laid out (search still takes its origin from the button), unseen
+        // Hide search bar: it stays laid out (search still takes its origin from the button), unseen
         searchRowHidden = prefs.hideSearchRow
-        if (searchRowHidden) { indicator.visibility = View.INVISIBLE; homeSearch.visibility = View.INVISIBLE }
-        AppUpdate.onChanged = { syncUpdatePill() }
-        syncUpdatePill()
-          pruneGlasses()
-        dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, glassAt(prefs.dockPlateBlur)).also { plate ->
+        if (searchRowHidden) homeSearch.visibility = View.INVISIBLE
+        pruneGlasses()
+        dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, glassAt(prefs.dockBlur)).also { plate ->
             // the plate stays put when the Dock icons padding slider lifts the icons
-            val r = android.graphics.Rect(dp.hotseatRect).apply { offset(0, dp.dpi(prefs.dockIconPad.toFloat())) }
-            plate.transparency = prefs.dockPlateTransparency
+            val r = android.graphics.Rect(dp.hotseatRect).apply { offset(0, dp.dpi(prefs.dockIconLift.toFloat())) }
+            plate.transparency = prefs.dockTransparency
             val strict = prefs.iosGrid
             val l = if (strict) dp.plateSide else maxOf(dp.dpi(8f), r.left - dp.dpi(8f))
             val rt = if (strict) dp.widthPx - dp.plateSide else minOf(dp.widthPx - dp.dpi(8f), r.right + dp.dpi(8f))
             val t = if (strict) r.top else r.top - dp.dpi(4f)
             val b = if (strict) r.bottom else r.bottom + dp.dpi(4f)
             if (strict) plate.cornerPx = dp.iconSizePx * 0.53f
-            plate.contour = prefs.dockContour
             homeLayer.addView(plate, FrameLayout.LayoutParams(rt - l, b - t).apply { leftMargin = l; topMargin = t })
         }
         // the plate follows the dock wherever the dock goes (edit mode, transitions, drag); hooked once, as views rebuild
@@ -731,7 +586,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             topMargin = dp.hotseatRect.top
         })
         workspace.listener = object : PagedView.Listener {
-            override fun onPageChanged(page: Int) = indicator.setPage(page)
+            override fun onPageChanged(page: Int) {}
             override fun onScrollProgress(position: Float) = edit.onWorkspaceScroll()
         }
         edit.reset()
@@ -760,12 +615,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER   // DrawerScrollView does the overscroll itself
             // no padding: fading edges are drawn inside it, so the gap above row 1 lives in the grid instead
-            // appsLayer doesn't clip its children (ripple, transitions), so clip the list to its own box:
+            // appsLayer doesn't clip its children (transitions), so clip the list to its own box:
             // otherwise rows draw behind the search pill and past the fading edge
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.clipBounds = Rect(0, 0, v.width, v.height) }
         }
         appsGrid = CellLayout(activity, dp.appsCols, 1)
-        val cellH = dp.appsGrid.height() / dp.appsRows
+        val cellH = dp.appsCellH
         val rr = com.oneuiclone.home.ui.RecentRow
         val aboveRow = dp.dpi(rr.GAP_ABOVE_DP)
         val belowRow = dp.dpi(rr.GAP_BELOW_DP)
@@ -776,26 +631,20 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             orientation = android.widget.LinearLayout.VERTICAL
             clipChildren = false
             addView(recentGrid, android.widget.LinearLayout.LayoutParams(MATCH_PARENT, cellH + aboveRow + belowRow))
-            addView(rr.allApps(activity), android.widget.LinearLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(rr.divider(activity), android.widget.LinearLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(appsGrid, android.widget.LinearLayout.LayoutParams(MATCH_PARENT, cellH))
         }
         appsScroll.addView(appsContent, FrameLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         recentRow.onChanged = { bindRecent() }
         // the list ends just above the floating search pill
         // Pixel (Android 17): the search bar sits at the top of the drawer and the list scrolls under it, to the bottom
-        val barTop = dp.appsBarTop                // under the sheet's handle (DeviceProfile)
+        val barTop = dp.appsBarTop                // just under the status bar (DeviceProfile)
         val listStart = dp.appsListTop
-        // the sheet itself: rounded top just under the status bar, behind the bar and the list
-        val sheetPanel = com.oneuiclone.home.ui.SheetPanel(activity, dp)
-        background.onFade = { sheetPanel.fade = it }
         applyBackgroundPrefs()
-        appsLayer.addView(sheetPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
-            topMargin = dp.sheetTop
-        })
         appsLayer.addView(appsScroll, FrameLayout.LayoutParams(MATCH_PARENT, dp.heightPx - listStart).apply {
             topMargin = listStart
         })
-        letterRail = if (!prefs.appsLetterRail) null else com.oneuiclone.home.ui.LetterRail(activity, dp).also { rail ->
+        letterRail = com.oneuiclone.home.ui.LetterRail(activity, dp).also { rail ->
             // the lower part of the list, where the thumb is; letters stack up from just above the search pill
             val bottom = (dp.heightPx - insets.bottom - dp.dpi(24f)).toFloat()
             val top = listStart + (bottom - listStart) * 0.3f
@@ -803,8 +652,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 gravity = android.view.Gravity.END; topMargin = top.toInt()
             })
         }
-        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = glassAt(prefs.drawerBarBlur),
-            transparency = prefs.drawerBarTransparency)
+        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = glassAt(prefs.appsBarBlur),
+            transparency = prefs.appsBarTransparency)
         searchPill.setOnClickListener { openSearch() }
         // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
         appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.appsBarWidth, dp.searchBarHeight).apply {
@@ -814,7 +663,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         // the top fling bounce is the Pixel launcher's: the list and the bar stretch together (DrawerScrollView drives both);
         // the landing lift still moves the bar through onStretch
         appsScroll.sheetViews = listOf(searchPill)
-                appsScroll.onBarDrag = { active, f ->
+        appsScroll.onBarDrag = { active, f ->
             letterRail?.let { rail ->
                 if (!active) rail.release()
                 else {
@@ -826,7 +675,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 }
             }
         }
-        appsScroll.onTopStretch = { k -> sheetPanel.handleStretch = k }       // and the sheet's handle
         appsScroll.onStretch = { dip, _ -> searchPill.translationY = dip }
         bound = false
         if (repo?.apps?.isNotEmpty() == true) bindAll()
@@ -834,7 +682,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     override fun onAppsChanged(apps: List<AppInfo>) {
         searchSources.refresh()                        // first run: suggestions ready before search first opens
-        if (prefs.zoomInOpen || prefs.wallpaperOpen) splashLook.prefetch(apps.map { it.activityInfo })
+        splashLook.prefetch(apps.map { it.activityInfo })
         val m = model ?: return
         if (!m.ready && !m.load()) { m.createDefault(dp.homeCols, dp.homeRows); firstRun = true }
         m.prune()
@@ -872,11 +720,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     fun updateWallpaperColors() {
         val colors = try { android.app.WallpaperManager.getInstance(activity).getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM) } catch (_: Exception) { null }
         wallpaperBright = colors != null && (colors.colorHints and android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
-        val dark = colors != null && (colors.colorHints and android.app.WallpaperColors.HINT_SUPPORTS_DARK_THEME) != 0
         applyTextMode()
-        indicator.darkWallpaper = dark
-        val sysAccent = try { activity.getColor(android.R.color.system_accent1_400) } catch (_: Exception) { 0 }
-        if (sysAccent != 0) com.oneuiclone.home.ui.WallpaperHistory.recordCurrentAccent(activity, sysAccent)
     }
 
     private fun applyTextMode() {
@@ -888,7 +732,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             }
         }
         walk(homeLayer, wallpaperBright)
-        indicator.darkDots = wallpaperBright
         @Suppress("DEPRECATION")
         val flags = activity.window.decorView.systemUiVisibility
         @Suppress("DEPRECATION")
@@ -1003,10 +846,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         for (item in m.items) {
             if (item is HomeItem.Widget) {
                 if (item.container != Container.WORKSPACE) continue
-                val quick = com.oneuiclone.home.widgets.QuickOpenWidget.kindOf(activity, item.provider)
-                val hv = (if (item.provider == bubblesProvider) bubblesView(item)
-                    else if (quick != null) quickOpenView(quick)
-                    else if (item.provider == quickPairProvider) quickPairView(item.appWidgetId)
+                val split = com.oneuiclone.home.widgets.QuickOpenWidget.isSplit(activity, item.provider)
+                val hv = (if (split) quickOpenView()
                     else widgets.createView(activity, item.appWidgetId, dp, item.sx, item.sy)) ?: continue
                 val wc = com.oneuiclone.home.ui.WidgetContainer(activity, item, hv, dp.widgetPaddingPx)
                 applyWidgetStyle(wc)
@@ -1014,7 +855,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 wc.onLongPress = { showWidgetOptions(it) }
                 wc.onDragStart = { c, x, y ->
                     if (prefs.lockLayout || edit.isActive) false else {
-                        popup?.dismiss(); resizeFrame?.dismiss(); ripple.reset()
+                        popup?.dismiss(); resizeFrame?.dismiss()
                         drag.startWidget(c, x, y); true
                     }
                 }
@@ -1031,10 +872,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 Container.FOLDER -> Unit
             }
         }
-        indicator.count = pages
         edit.refreshPages()
         workspace.post { workspace.setCurrentPageImmediately(keep.coerceAtMost(pages - 1)) }
-        indicator.setPage(keep.coerceAtMost(pages - 1), false)
         folders.rebound { findView(it) as? com.oneuiclone.home.ui.FolderIconView }
         updateBadges()                                   // new views: an edit mustn't drop badges until the next resume
     }
@@ -1045,26 +884,16 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         popup?.dismiss()
         val m = model ?: return
         val info = widgets.appWidgetManager.getAppWidgetInfo(wc.item.appWidgetId)
-        val bubbles = wc.item.provider == bubblesProvider
-        val iconLike = bubbles || com.oneuiclone.home.widgets.QuickOpenWidget.kindOf(activity, wc.item.provider) != null ||
-            wc.item.provider == quickPairProvider
+        val iconLike = com.oneuiclone.home.widgets.QuickOpenWidget.isSplit(activity, wc.item.provider)
         val opts = arrayListOf(
             com.oneuiclone.home.ui.QuickOption("Remove", com.oneuiclone.home.ui.QuickOption.REMOVE) {
                 m.items.remove(wc.item); widgets.delete(wc.item.appWidgetId); m.save(); bindWorkspace()
             },
         )
-        // the Bubbles, Bubble and Split widgets are drawn as icons, so they follow the icon style instead of having their own
+        // the Split widget is drawn as an icon, so they follow the icon style instead of having their own
         if (!iconLike) opts += com.oneuiclone.home.ui.QuickOption("Style", com.oneuiclone.home.ui.QuickOption.STYLE) { showWidgetStyle(wc) }
-        // centred in its rows, or level with the icons beside it. The 2×1 pill keeps its own setting (it moves the
-        // pill inside its view); the Bubbles widget is a labelled icon already, so it's always level with them.
-        val pair = wc.getChildAt(0) as? com.oneuiclone.home.ui.QuickOpenPairView
-        if (pair != null) {
-            opts += com.oneuiclone.home.ui.QuickOption(if (pair.centred) "Align with icons" else "Centre in row",
-                com.oneuiclone.home.ui.QuickOption.STYLE) {
-                pair.centred = !pair.centred
-                com.oneuiclone.home.widgets.QuickOpenWidget.setPairCentred(activity, wc.item.appWidgetId, pair.centred)
-            }
-        } else if (!bubbles) {
+        // centred in its rows, or level with the icons beside it
+        run {
             val styles = com.oneuiclone.home.widgets.WidgetStyles
             val aligned = styles.iconAligned(activity, wc.item.appWidgetId)
             opts += com.oneuiclone.home.ui.QuickOption(if (aligned) "Centre in row" else "Align with icons",
@@ -1074,7 +903,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             }
         }
         if (info?.configure != null) {
-            opts += com.oneuiclone.home.ui.QuickOption(if (bubbles) "Configure" else "Settings", com.oneuiclone.home.ui.QuickOption.EDIT) {
+            opts += com.oneuiclone.home.ui.QuickOption("Settings", com.oneuiclone.home.ui.QuickOption.EDIT) {
                 configureWidget(wc.item.appWidgetId)
             }
         }
@@ -1103,104 +932,31 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         try { widgets.host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, 0, null) } catch (_: Exception) {}
     }
 
-    private val bubblesProvider by lazy { com.oneuiclone.home.widgets.BubblesWidget.provider(activity) }
-    /** Each widget's cascade (icons and their shadows), kept while it shows the same icon bitmaps (bindWorkspace runs often). */
-    private val bubbleLayers = HashMap<Int, List<com.oneuiclone.home.widgets.BubblesWidget.Layer>>()
-
-    /**
-     * The Bubbles widget on Home: its apps' Home icons cascading back from the first, labelled like an icon and
-     * following the icon style, Frosted glass included ([BubblesIconView]); it opens them in bubbles, or its
-     * configuration while it has none.
-     */
-    private fun bubblesView(item: HomeItem.Widget): IconView {
-        val bw = com.oneuiclone.home.widgets.BubblesWidget
-        // the apps' own icons unless Icons › Apply to Apps screen and search is on, so they're quick to tell apart
-        val themed = appsScreenThemed
-        val icons = bw.apps(activity, item.appWidgetId).mapNotNull { repo?.get(it)?.let { a -> if (themed) a.icon else a.drawerIcon } }.take(bw.MAX)
-        val minimal = themed && prefs.themedIcons && (prefs.minimalIcons || prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_MINIMAL_COLOUR)
-        val stencil = themed && prefs.themedIcons && prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_STENCIL
-        val layers = bubbleLayers[item.appWidgetId]?.takeIf { old -> old.size == icons.size &&
-            old.indices.all { old[it].icon === icons[it] && old[it].cut == minimal && (old[it].hole != null) == stencil } }
-            ?: bw.layers(icons, minimal, stencil).also { bubbleLayers[item.appWidgetId] = it }
-        return com.oneuiclone.home.ui.BubblesIconView(activity, dp).apply {
-            this.layers = layers
-            if (layers.isEmpty()) icon = bw.emptyTile(dp.iconSizePx, com.oneuiclone.home.icons.IconShape.path(dp.iconSizePx.toFloat(), com.oneuiclone.home.icons.IconShape.container))
-            containerShape = layers.isEmpty()
-            if (prefs.iconGlass && (themed || layers.isEmpty())) plateGlass = widgetGlass
-            label = activity.getString(R.string.bubbles_widget)
-            contentDescription = label
-            showLabel = prefs.homeLabels
-            isLongClickable = false                       // the widget container owns the long-press
-            setOnClickListener { openBubbles(item.appWidgetId, this) }
-            setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN && prefs.pressBounce) ripple.bounce(homeSiblings(), ev.rawX, ev.rawY)
-                false
-            }
-        }
-    }
-
-    /** A tap on a Bubbles widget: its apps open in bubbles, and [view] shows it until the system has answered for each. */
-    private fun openBubbles(appWidgetId: Int, view: com.oneuiclone.home.ui.BubblesIconView) {
-        val r = repo ?: return
-        val bw = com.oneuiclone.home.widgets.BubblesWidget
-        val apps = bw.apps(activity, appWidgetId).mapNotNull { r.get(it) }.filter { AppBubbles.supports(it) }.take(bw.MAX)
-        if (apps.isEmpty()) { configureWidget(appWidgetId); return }
-        if (bw.open(activity, apps) { i, _ -> view.appDone(i) }) view.startOpening(apps.size)
-    }
-
     private var quickOpen: com.oneuiclone.home.ui.QuickOpenPanel? = null
 
-    /** The Bubble / Split widgets' and panel's frosted tint (QuickOpenWidget.frost). */
-    private fun quickOpenFrost() = com.oneuiclone.home.widgets.QuickOpenWidget.frost(activity, iconFactory.isNight(), prefs.iconPlateAlpha)
+    /** The Split widget's tile, in the folders' and widgets' shape. */
+    private fun quickOpenTile() = com.oneuiclone.home.widgets.QuickOpenWidget.tile(dp.iconSizePx,
+        com.oneuiclone.home.widgets.QuickOpenWidget.FROST,
+        mask = com.oneuiclone.home.icons.IconShape.path(dp.iconSizePx.toFloat(), com.oneuiclone.home.icons.IconShape.container))
 
-    /**
-     * The tint of Launchii's widgets on Home (the Bubble and Split tiles and pill) and of folders: with a see-through
-     * theme (Frosted, Clear Colour) the Icon colour exactly as see-through as the icons' plates ([Prefs.iconTintAlpha];
-     * the user, 0.248: match the icons exactly, not [quickOpenFrost]'s clamped tint, which the panel keeps); otherwise
-     * [quickOpenFrost].
-     */
-    private fun homeTint(): Int = if (!prefs.seeThroughPlates) quickOpenFrost() else
-        (com.oneuiclone.home.icons.IconFactory.themeAccent(activity) and 0x00FFFFFF) or ((prefs.iconTintAlpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
-
-    /** A Bubble or Split widget's tile, in the folders' and widgets' shape. */
-    private fun quickOpenTile(kind: com.oneuiclone.home.widgets.QuickOpenWidget.Kind) = com.oneuiclone.home.widgets.QuickOpenWidget.tile(
-        kind, dp.iconSizePx, homeTint(), mask = com.oneuiclone.home.icons.IconShape.path(dp.iconSizePx.toFloat(), com.oneuiclone.home.icons.IconShape.container))
-
-    /** The Bubble or Split widget on Home: its tile alone (no name), centred in its cell; a tap opens its panel ([openQuickOpen]). */
-    private fun quickOpenView(kind: com.oneuiclone.home.widgets.QuickOpenWidget.Kind): IconView =
+    /** The Split widget on Home: its tile alone (no name), centred in its cell; a tap opens its panel ([openQuickOpen]). */
+    private fun quickOpenView(): IconView =
         IconView(activity, dp).apply {
-            // frosted like Frosted icons: a see-through plate in the icon colour over the blurred wallpaper
-            icon = quickOpenTile(kind)
+            // a see-through plate over the blurred wallpaper
+            icon = quickOpenTile()
             containerShape = true
             plateGlass = widgetGlass
-            label = com.oneuiclone.home.widgets.QuickOpenWidget.label(activity, kind)
+            label = com.oneuiclone.home.widgets.QuickOpenWidget.label(activity)
             contentDescription = label
             showLabel = false                             // no name: the icon sits centred in its cell
             isLongClickable = false                       // the widget container owns the long-press
             val icon = this
-            setOnClickListener { openQuickOpen(kind, QuickOpenSource(
+            setOnClickListener { openQuickOpen(QuickOpenSource(
                 bounds = { Rect().also { icon.iconBoundsOnScreen(it) } },
-                look = { icon.displayedIcon() ?: quickOpenTile(kind) },
+                look = { icon.displayedIcon() ?: quickOpenTile() },
                 // and its shadow
                 hole = { Rect().also { icon.iconBoundsOnScreen(it) }.apply { inset(-width() / 8, -height() / 8) } },
                 hide = { icon.iconVisible = !it })) }
-            setOnTouchListener { _, ev ->
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN && prefs.pressBounce) ripple.bounce(homeSiblings(), ev.rawX, ev.rawY)
-                false
-            }
-        }
-
-    private val quickPairProvider by lazy { com.oneuiclone.home.widgets.QuickOpenWidget.pairProvider(activity) }
-
-    /** The 2×1 Bubble & Split widget on Home: one frosted pill, each half opening its own panel, which Home zooms out behind. */
-    private fun quickPairView(appWidgetId: Int): com.oneuiclone.home.ui.QuickOpenPairView =
-        com.oneuiclone.home.ui.QuickOpenPairView(activity, dp, homeTint()).apply {
-            glass = widgetGlass
-            centred = com.oneuiclone.home.widgets.QuickOpenWidget.pairCentred(activity, appWidgetId)
-            label = ""
-            contentDescription = activity.getString(R.string.quick_pair_widget)
-            onPress = { ev, down -> if (down && prefs.pressBounce) ripple.bounce(homeSiblings(), ev.rawX, ev.rawY) }
-            onTap = { kind -> openQuickOpen(kind, null) }
         }
 
     /**
@@ -1212,16 +968,11 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                                   val hole: () -> Rect, val hide: (Boolean) -> Unit)
 
     /**
-     * The Bubble / Split panel over Home (iOS 27's Search or Ask, mockup A): Home blurred behind it, the bar out of the
-     * widget ([src]); with no [src] (the 2×1) Home shrinks and fades out behind it instead. Bubble first needs bubbles
-     * set up, as the Bubbles widget does.
+     * The Split panel over Home: Home blurred behind it, the bar out of the widget ([src]).
      */
-    private fun openQuickOpen(kind: com.oneuiclone.home.widgets.QuickOpenWidget.Kind, src: QuickOpenSource?) {
+    private fun openQuickOpen(src: QuickOpenSource) {
         val r = repo ?: return
-        val qo = com.oneuiclone.home.widgets.QuickOpenWidget
         if (quickOpen != null || quickOpenPending || search != null || edit.isActive || folders.isOpen || drag.isDragging || popup != null) return
-        if (kind != com.oneuiclone.home.widgets.QuickOpenWidget.Kind.SPLIT && qo.needsBubbleSetup(activity)) return
-        if (src == null) { showQuickOpen(kind, r, null, null); return }
         // Home's picture first (a frame or two), so the blur fades in with the bar instead of popping in after it
         quickOpenPending = true
         // the widget's icon flies off as the bar, so Home's blurred picture is taken without it
@@ -1230,28 +981,22 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         icon.offset(-loc[0], -loc[1])
         snapshotBehind(Rect(0, 0, root.width, root.height), { shot ->
             quickOpenPending = false
-            if (quickOpen == null && search == null && !edit.isActive && !folders.isOpen) showQuickOpen(kind, r, shot, src)
+            if (quickOpen == null && search == null && !edit.isActive && !folders.isOpen) showQuickOpen(r, shot, src)
         }, holes = listOf(icon))
         root.postDelayed({ quickOpenPending = false }, 500)          // PixelCopy turned down: let the next tap try again
     }
 
     private var quickOpenPending = false
 
-    private fun showQuickOpen(kind: com.oneuiclone.home.widgets.QuickOpenWidget.Kind, r: com.oneuiclone.home.model.AppRepository,
-                              shot: android.graphics.Bitmap?, src: QuickOpenSource?) {
+    private fun showQuickOpen(r: com.oneuiclone.home.model.AppRepository, shot: android.graphics.Bitmap?, src: QuickOpenSource) {
         val qo = com.oneuiclone.home.widgets.QuickOpenWidget
         lateinit var p: com.oneuiclone.home.ui.QuickOpenPanel
-        p = com.oneuiclone.home.ui.QuickOpenPanel(activity, kind == com.oneuiclone.home.widgets.QuickOpenWidget.Kind.SPLIT, qo.candidates(r.apps), searchSources.snapshot.scores,
+        p = com.oneuiclone.home.ui.QuickOpenPanel(activity, qo.candidates(r.apps), searchSources.snapshot.scores,
             backdrop = shot,
-            // the icon as it shows (its frosted plate with the glass in it), for the bar to leave and land back as
-            origin = src?.let { com.oneuiclone.home.ui.QuickOpenPanel.Origin(it.bounds(), it.look()) },
+            // the icon as it shows (its plate with the glass in it), for the bar to leave and land back as
+            origin = com.oneuiclone.home.ui.QuickOpenPanel.Origin(src.bounds(), src.look()),
             glass = widgetGlass,
-            frost = quickOpenFrost(),
-            onBubble = { app ->
-                usage.launched(app.key)
-                p.close()
-                qo.openBubble(activity, app) { a -> launcherApps.startMainActivity(a.key.component, a.user, null, null) }
-            },
+            frost = qo.FROST,
             onSplit = { top, bottom ->
                 usage.launched(top.key); usage.launched(bottom.key)
                 quickOpenRecents.split(top, bottom)
@@ -1263,34 +1008,15 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 overlay.removeView(p)
                 if (quickOpen === p) quickOpen = null
                 // the bar has landed exactly as the icon, so it simply takes over (no bounce)
-                src?.hide(false)
-                if (src == null) quickOpenHome(1f, 0f)
+                src.hide(false)
             },
-            home = if (src == null) { scale, gone -> quickOpenHome(scale, gone) } else null,
-            multi = kind == com.oneuiclone.home.widgets.QuickOpenWidget.Kind.MULTI,
-            onBubbles = { apps ->
-                apps.forEach { usage.launched(it.key) }
-                p.close()
-                com.oneuiclone.home.widgets.BubblesWidget.open(activity, apps)
-            },
-            // the apps' own icons unless Icons › Apply to Apps screen and search is on, so they're quick to tell apart
-            iconOf = if (appsScreenThemed) { a -> a.icon } else { a -> a.drawerIcon },
-            recent = if (kind == com.oneuiclone.home.widgets.QuickOpenWidget.Kind.SPLIT) quickOpenRecents.splits() else quickOpenRecents.bubbles())
+            iconOf = { a -> a.icon },
+            recent = quickOpenRecents.splits())
         overlay.addView(p, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         quickOpen = p
         p.requestApplyInsets()
         p.open()
-        src?.hide(true)                                 // the bar is the widget now, until it lands back
-    }
-
-    /** Home behind the 2×1's panel: shrunk to [scale] about its centre and [gone] faded, the wallpaper blurring in. */
-    private fun quickOpenHome(scale: Float, gone: Float) {
-        val away = scale != 1f || gone > 0f
-        if (away && homeLayer.layerType != View.LAYER_TYPE_HARDWARE) { centrePivot(homeLayer); homeLayer.setLayerType(View.LAYER_TYPE_HARDWARE, null) }
-        homeLayer.scaleX = scale; homeLayer.scaleY = scale
-        homeLayer.alpha = 1f - gone
-        background.set(if (away) BackgroundController.Kind.QUICK_OPEN else BackgroundController.Kind.NONE, gone)
-        if (!away) homeLayer.setLayerType(View.LAYER_TYPE_NONE, null)
+        src.hide(true)                                  // the bar is the widget now, until it lands back
     }
 
     /** The widget's saved style: Original, or Blur (its background faded by the transparency over [widgetGlass]). */
@@ -1303,7 +1029,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     /** Widget long-press › Align with icons / Centre in row: with Home labels off the icons are centred, so is it. */
     private fun applyWidgetAlign(wc: com.oneuiclone.home.ui.WidgetContainer) {
-        if (wc.getChildAt(0) is com.oneuiclone.home.ui.QuickOpenPairView || wc.item.provider == bubblesProvider) return
         val aligned = prefs.homeLabels && com.oneuiclone.home.widgets.WidgetStyles.iconAligned(activity, wc.item.appWidgetId)
         wc.lift = if (aligned) kotlin.math.round(com.oneuiclone.home.ui.IconView.labelLift(activity, dp)).toInt() else 0
     }
@@ -1356,16 +1081,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             icon.glass = widgetGlass
             val t = com.oneuiclone.home.widgets.WidgetStyles.folderTransparency(activity, folder.id)
             icon.fillOpacity = if (t == null) 1f else 1f - t / 100f
-            return
-        }
-        // the see-through themes (Frosted, Clear Colour): a folder with no colour of its own is frosted as the icons
-        // are: the Icon colour exactly as see-through as their plates (Clear Colour's veil on average, as it lightens
-        // toward the foot), over the glass, so it matches the icons round it (user, 0.245; 0.246: 0.245 used the
-        // Bubble and Split tiles' tint, clamped, which came out heavier than the icons)
-        if (folder.color == 0 && prefs.seeThroughPlates) {
-            icon.bgColor = homeTint()
-            icon.fillOpacity = 1f
-            icon.glass = widgetGlass
             return
         }
         val t = com.oneuiclone.home.widgets.WidgetStyles.folderTransparency(activity, folder.id)
@@ -1465,12 +1180,10 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             IconView(activity, dp).apply {
                 this.item = item
                 icon = app.icon
-                // glass icons: the blurred wallpaper under the see-through plate (or Stencil's cut-out)
-                if (prefs.iconGlass) plateGlass = widgetGlass
                 label = app.label
                 contentDescription = app.label
                 setOnClickListener { launch(this, app) }
-                attachItem(this, item, app, false) { homeSiblings() }
+                attachItem(this, item, app, false)
             }
         }
         is HomeItem.Widget -> null
@@ -1480,65 +1193,44 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 this.item = item
                 folderId = item.id
                 label = item.title
-                // Full-size regular Home icons inside the Liquid Crystal Pane (with their own glass plates)
+                // Full-size regular Home icons inside the Liquid Crystal Pane
                 apps = content.map { it.icon to it }
-                if (prefs.iconGlass) plateGlass = widgetGlass
                 if (item.color != 0) bgColor = item.color
                 applyFolderStyle(this, item)
                 setOnClickListener {
                     val i = hitApp(lastTouchX, lastTouchY)
                     if (i >= 0) launch(this, content[i], slotFor(i))
                     else {
-                        ripple.settle(snap = this)            // a tap opens the folder: no press bounce behind it
                         folders.open(this, item, content, model!!.appsInFolder(item.id).filter { r.get(it.key) != null })
                     }
                 }
-                attachItem(this, item, null, false) { homeSiblings() }
+                attachItem(this, item, null, false)
             }
         } else {
             val content = model!!.appsInFolder(item.id).mapNotNull { r.get(it.key) }
             FolderIconView(activity, dp).apply {
                 this.item = item
                 label = item.title
-                previews = content.map { it.previewIcon }
+                previews = content.map { it.icon }
                 previewKeys = content.map { it.key }
                 if (item.color != 0) bgColor = item.color
                 applyFolderStyle(this, item)
                 setOnClickListener {
                     val its = model!!.appsInFolder(item.id).filter { r.get(it.key) != null }
-                    // a tap opens the folder: the press bounce stops (Home eases still behind the pop-up) and the
-                    // card comes out of the icon where it rests, which is also where the close lands
-                    ripple.settle(snap = this)
                     folders.open(this, item, its.mapNotNull { r.get(it.key) }, its)
                 }
-                attachItem(this, item, null, false) { homeSiblings() }
+                attachItem(this, item, null, false)
             }
         }
     }
 
-    private fun homeSiblings(): List<View> {
-        val out = ArrayList<View>()
-        (workspace.pageAt(workspace.currentPage) as? ViewGroup)?.let { g -> for (i in 0 until g.childCount) out += g.getChildAt(i) }
-        for (i in 0 until hotseat.childCount) out += hotseat.getChildAt(i)
-        return out
-    }
-
-    /** Apps-screen icons currently on screen (the ripple only moves what can be seen). */
-    private fun appsSiblings(): List<View> {
-        val top = appsScroll.scrollY - appsGrid.top
-        val bottom = top + appsScroll.height
-        return (0 until appsGrid.childCount).map { appsGrid.getChildAt(it) }.filter { it.bottom > top && it.top < bottom }
-    }
-
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private fun attachRipple(v: View, siblings: () -> List<View>) = attachItem(v as IconView, null, null, false, siblings)
 
     /**
-     * Touch handling shared by every icon: press bounce, long-press → quick options, then drag once
+     * Touch handling shared by every icon: long-press → quick options, then drag once
      * the finger moves past the touch slop (popup dismisses, One UI behaviour).
      */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private fun attachItem(v: IconView, item: HomeItem?, app: AppInfo?, fromApps: Boolean, siblings: () -> List<View>) {
+    private fun attachItem(v: IconView, item: HomeItem?, app: AppInfo?, fromApps: Boolean) {
         v.setOnLongClickListener {
             v.parent?.requestDisallowInterceptTouchEvent(true)
             showQuickOptions(v, item, app, fromApps)
@@ -1553,7 +1245,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                     gliding = false
                     glideOk = null
                     app?.let { shortcutLoader.prefetch(it) }      // ready by the time a long-press fires
-                    if (prefs.pressBounce) ripple.bounce(siblings(), ev.rawX, ev.rawY)   // one bounce in and back; hold and lift don't touch it
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (drag.isDragging) { drag.move(ev.rawX, ev.rawY); return@setOnTouchListener true }
@@ -1586,7 +1277,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                     if (moved && !(prefs.lockLayout && !fromApps)) {
                         gliding = false
                         popup?.dismiss()
-                        ripple.reset()                           // neighbours may slide aside to make room
                         if (fromApps) state.setImmediate(StateController.State.HOME)
                         // from an open folder: it stays up while the drag is on it, to rearrange its apps
                         dragFolderApps = (item as? HomeItem.Folder)?.let { f -> model?.appsInFolder(f.id) } ?: emptyList()
@@ -1606,9 +1296,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                     }
                     val wasDragging = drag.isDragging
                     if (wasDragging) { drag.drop(); folders.finishDetached() }
-                    // Apps list: the touch turned into a scroll (or a pull back to Home), so the press bounce
-                    // stops and the icons ease back instead of bouncing while the list moves
-                    if (fromApps && !wasDragging && ev.actionMasked == MotionEvent.ACTION_CANCEL) ripple.settle()
                     dragArmed = null
                     if (wasDragging) return@setOnTouchListener true
                 }
@@ -1621,10 +1308,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         popup?.dismiss()
         val m = model ?: return
         val opts = ArrayList<com.oneuiclone.home.ui.QuickOption>()
-        // the row's order is always Bubble, Widgets, Remove (or Add to Home), Uninstall; each only when it applies
-        if (app != null && prefs.appBubbles && AppBubbles.supports(app)) {
-            opts += com.oneuiclone.home.ui.QuickOption("Bubble", com.oneuiclone.home.ui.QuickOption.BUBBLE) { bubble(v, app) }
-        }
+        // the row's order is always Widgets, Remove (or Add to Home), Uninstall; each only when it applies
         // Widgets: the widget list, opened at this app's widgets (only for apps that have some; not from search)
         if (app != null && search == null && widgets.hasWidgets(app.key.component.packageName, app.user)) {
             opts += com.oneuiclone.home.ui.QuickOption("Widgets", com.oneuiclone.home.ui.QuickOption.WIDGETS) {
@@ -1777,19 +1461,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         m.save(); if (rebind) bindWorkspace()
     }
 
-    /** Icons › Apply to Apps screen and search: there (and in the Bubble and Split panels) apps get Home's icons, not their own. */
-    private val appsScreenThemed get() = (prefs.themedIcons || prefs.darkIcons) && prefs.themeAppsScreen
-
-    /**
-     * Apps screen and search icons: the app's own colours, or Home's (theme, glass or dark) with Icon theme ›
-     * Apply to Apps screen and search on.
-     */
-    private fun setAppsIcon(v: IconView, app: AppInfo) {
-        val themed = appsScreenThemed
-        v.icon = if (themed) app.icon else app.drawerIcon
-        if (themed && prefs.iconGlass) v.plateGlass = widgetGlass
-    }
-
     fun bindApps() {
         val r = repo ?: return
         val apps = r.apps                                       // already sorted A–Z (Collator)
@@ -1799,16 +1470,16 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val topGap = dp.dpi(6f) + dp.dpi(dp.appsTopPadDp)       // the list starts under the search bar (DeviceProfile.appsListTop)
         val bottomGap = insets.bottom + dp.dpi(8f)              // the list runs to the screen's bottom edge
         appsGrid.setPadding(dp.appsGrid.left, topGap, dp.widthPx - dp.appsGrid.right, bottomGap)
-        appsGrid.layoutParams = appsGrid.layoutParams.apply { height = topGap + rows * (dp.appsGrid.height() / dp.appsRows) + bottomGap }
+        appsGrid.layoutParams = appsGrid.layoutParams.apply { height = topGap + rows * dp.appsCellH + bottomGap }
         apps.forEachIndexed { i, app ->
             appsGrid.addCell(IconView(activity, dp).apply {
-                setAppsIcon(this, app)
+                icon = app.icon
                 label = app.label
                 contentDescription = app.label
                 appInfo = app
                 showLabel = prefs.appsLabels
                 setOnClickListener { launch(this, app) }
-                attachItem(this, null, app, true) { appsSiblings() }
+                attachItem(this, null, app, true)
             }, i % dp.appsCols, i / dp.appsCols)
         }
         letterRail?.letters = com.oneuiclone.home.ui.LetterRail.sections(apps.map { it.label })
@@ -1822,24 +1493,17 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         recentGrid.removeAllViews()
         recentRow.slots(r.apps, searchSources.snapshot.scores, model?.firstPageApps() ?: emptySet()).forEachIndexed { i, app ->
             recentGrid.addCell(IconView(activity, dp).apply {
-                setAppsIcon(this, app)
+                icon = app.icon
                 label = app.label
                 contentDescription = app.label
                 appInfo = app
                 showLabel = prefs.appsLabels
                 setOnClickListener { launch(this, app) }
-                attachItem(this, null, app, true) { appsSiblings() }
+                attachItem(this, null, app, true)
             }, i, 0)
         }
     }
 
-    /** Letter rail: scrolls the Apps list so the row with app [index] sits where the first row does at the top. */
-    private fun scrollAppsTo(index: Int) {
-        val row = appsGrid.getChildAt(index) ?: return
-        val first = appsGrid.getChildAt(0) ?: return
-        val max = ((appsGrid.parent as View).height - appsScroll.height).coerceAtLeast(0)
-        appsScroll.smoothScrollTo(0, (appsGrid.top + row.top - first.top).coerceIn(0, max))
-    }
 
     // ---------------------------------------------------------------------------------------------
     // launching (HighEndOpenParams: home scale 0.85 / 800 ms / (0.4,0,0,1), shortened to 280 ms cubic-out; close content 350 ms)
@@ -1847,12 +1511,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     /** An open folder stays up and zooms with the open ([openContent]); onStop closes it once Home is off screen. */
     fun launch(v: IconView, app: AppInfo, largeSlot: Int = -1) {
-        if (AppBubbles.inSingleTaskBubble(activity, app)) {
-            AnimLog.log("tap ${app.label}: single-task app in a bubble, opening the bubble")
-            usage.launched(app.key)
-            AppBubbles.show(activity, app) { start(v, app, largeSlot) }
-            return
-        }
         start(v, app, largeSlot)
     }
 
@@ -1862,20 +1520,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         v.iconBoundsOnScreen(bounds, part)
         usage.launched(app.key)
         open(app.label.toString(), app, "Can't open ${app.label}", v) { launcherApps.startMainActivity(app.key.component, app.user, bounds, null) }
-    }
-
-    /** Quick options › Bubble; the first time, setup instead (notification permission, then bubble settings). */
-    private fun bubble(v: IconView, app: AppInfo) {
-        if (!AppBubbles.ready(activity)) {
-            AppBubbles.missing(activity)?.let { Toast.makeText(activity, it, Toast.LENGTH_LONG).show() }
-            AppBubbles.setUp(activity)
-            return
-        }
-        usage.launched(app.key)
-        AppBubbles.show(activity, app) {
-            Toast.makeText(activity, "${app.label} can't open in a bubble", Toast.LENGTH_SHORT).show()
-            launch(v, app)
-        }
     }
 
     /** Opens something that isn't an app icon (a search contact) from [v]. */
@@ -2061,9 +1705,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         returnPicture = null
     }
 
-    /** [pictureFrame] where Home's layer is, with its transform; the wallpaper copy only while it covers a button close. */
+    /** [pictureFrame] where Home's layer is, with its transform. */
     private fun drawPictureFrame(canvas: android.graphics.Canvas, pic: android.graphics.Bitmap, drawChild: (View) -> Unit) {
-        if (wallpaper.cover) drawChild(wallpaper)
         drawChild(scrim)
         val v = homeLayer
         if (v.visibility != View.VISIBLE || v.alpha <= 0f) return
@@ -2113,124 +1756,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     /** Home was stopped and hasn't been resumed since: a home intent now brings it back from an app. */
     private var stoppedSinceResume = false
-    private var coverAnim: ValueAnimator? = null
-    private val coverCap = Runnable { uncoverWallpaper("cap") }
-    private var coveredAt = 0L
-
-    /**
-     * A Home-button close (3-button navigation) into a launcher that isn't the recents provider plays Shell's default
-     * wallpaper-open transition: the app slides down (wallpaper_open_exit) over Home at full alpha. But Shell's
-     * setupStartState sets every opening change of an OPEN transition to alpha 0, the wallpaper included
-     * (ensureWallpaperInTransitions), and the default handler never animates the wallpaper, so it stays hidden until
-     * the finish transaction: Home sat on black for the whole 225 ms slide, then the wallpaper popped in (user
-     * recording 6853.mp4; reproduced on the Android 17 emulator with the system's own image wallpaper too). Home's
-     * window is the one thing on screen, so its copy stands in for the wallpaper until the close has finished.
-     * Without a copy (a wallpaper set outside Launchii) there's nothing to draw.
-     */
-    private fun coverWallpaper() {
-        if (!wallpaper.available) return
-        root.removeCallbacks(coverCap)
-        coverAnim?.cancel()
-        // the copy shows what the real one will: Launchii's live wallpaper waits at the zoom it was parked at
-        // (the close zoom then plays on both, from here or once Home is back)
-        if (com.oneuiclone.home.ui.LiveWallpaper.drives && zoomAnim?.isRunning != true) {
-            wallpaperZoom = com.oneuiclone.home.ui.LiveWallpaper.zoom
-            wallpaper.setZoom(wallpaperZoom)
-        }
-        wallpaper.copyAlpha = 1f
-        wallpaper.cover = true
-        coveredAt = android.os.SystemClock.uptimeMillis()
-        root.postDelayed(coverCap, COVER_MAX_MS)
-        AnimLog.log("wallpaper covered for a home-button close")
-    }
-
-    /** This return is a Home-button close (button navigation, no gesture contract): Home drops in ([playButtonDrop]). */
-    private var buttonClose = false
-    /** The drop while it runs: a launch stops it, whichever way it then zooms Home. */
-    private var dropAnim: ValueAnimator? = null
-
-    /** 3- or 2-button navigation (config_navBarInteractionMode 0 / 1; 2 is gestures). */
-    private fun buttonNavigation(): Boolean = try {
-        val res = activity.resources
-        val id = res.getIdentifier("config_navBarInteractionMode", "integer", "android")
-        (if (id != 0) res.getInteger(id) else android.provider.Settings.Secure.getInt(activity.contentResolver, "navigation_mode", 2)) != 2
-    } catch (_: Exception) { false }
-
-    /**
-     * Home's part of a Home-button close (user's pick 2026-11-13, "A2a, not layered, with a slight focus shift"; mockups
-     * "OneUI Home - Button close mockups round 3"): while the system slides the app down, all of Home drops into place
-     * from a little above on a soft spring (one small bounce), growing from 0.97 and going from blurred to sharp.
-     * Sizes follow the 286 px-wide mockup as fractions of the screen width.
-     */
-    private fun playButtonDrop() {
-        contentAnim?.cancel()
-        val v = homeLayer
-        val w = root.width.takeIf { it > 0 } ?: dp.widthPx
-        val up = w * DROP_UP
-        val sigma = w * DROP_BLUR
-        centrePivot(v)
-        v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        fun frame(ms: Float) {
-            val y = springOffset(ms / 1000f, -up, DROP_STIFFNESS, DROP_DAMPING)
-            val q = Easing.CUBIC_OUT.getInterpolation((ms / DROP_FOCUS_MS).coerceIn(0f, 1f))
-            v.translationY = y
-            val s = 1f - DROP_SCALE * (1f - q)
-            v.scaleX = s; v.scaleY = s
-            v.alpha = DROP_ALPHA + (1f - DROP_ALPHA) * (ms / DROP_FADE_MS).coerceIn(0f, 1f)
-            // RenderEffect takes a radius; Skia's sigma = 0.57735 × radius + 0.5 (the mockup's CSS blur is a sigma)
-            val r = (sigma * (1f - q) - 0.5f) / 0.57735f
-            v.setRenderEffect(if (r > 0.5f) android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.DECAL) else null)
-        }
-        fun rest() {
-            v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f; v.alpha = 1f
-            v.setRenderEffect(null)
-            v.setLayerType(View.LAYER_TYPE_NONE, null)
-        }
-        frame(0f)
-        AnimLog.log("button close: Home drops in")
-        contentAnim = ValueAnimator.ofFloat(0f, DROP_MS.toFloat()).also { dropAnim = it }.apply {
-            duration = DROP_MS
-            startDelay = DROP_DELAY_MS   // held at frame(0) under the app until the slide is under way
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { frame(it.animatedValue as Float) }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                // a launch cancels it and zooms Home from where it is; the drop's offset, fade and blur go
-                override fun onAnimationEnd(animation: android.animation.Animator) { if (dropAnim === animation) dropAnim = null; rest() }
-            })
-            start()
-        }
-    }
-
-    /** An underdamped spring's offset at [t] s, from [x0] at rest velocity toward 0. */
-    private fun springOffset(t: Float, x0: Float, stiffness: Float, damping: Float): Float {
-        val w = kotlin.math.sqrt(stiffness)
-        val wd = w * kotlin.math.sqrt(1f - damping * damping)
-        val b = damping * w * x0 / wd
-        return kotlin.math.exp(-damping * w * t) * (x0 * kotlin.math.cos(wd * t) + b * kotlin.math.sin(wd * t))
-    }
-
-    /** The real wallpaper is back: the copy fades off it (a launch takes it away at once). */
-    private fun uncoverWallpaper(source: String, fade: Boolean = true) {
-        if (!wallpaper.cover || (fade && coverAnim != null)) return   // gone, or already fading
-        root.removeCallbacks(coverCap)
-        coverAnim?.cancel()
-        AnimLog.log("wallpaper uncovered ($source)")
-        if (!fade) { wallpaper.cover = false; wallpaper.copyAlpha = 1f; return }
-        coverAnim = ValueAnimator.ofFloat(1f, 0f).apply {
-            duration = COVER_FADE_MS
-            addUpdateListener { wallpaper.copyAlpha = it.animatedValue as Float }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (coverAnim !== animation) return
-                    coverAnim = null
-                    wallpaper.cover = false
-                    wallpaper.copyAlpha = 1f
-                }
-            })
-            start()
-        }
-    }
-
     private fun homeShown(source: String) {
         homeCovered = false
         if (!returnWaiting) return
@@ -2262,7 +1787,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      */
     fun closeFinished(source: String = "enter complete") {
         AnimLog.log("close finished ($source) heldLaunch=${pendingLaunch != null}")
-        if (source == "enter complete") uncoverWallpaper(source)
         closingUntil = 0L
         root.removeCallbacks(launchFallback)
         if (source != "wait cap") homeShown("enter complete")
@@ -2285,23 +1809,18 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         // Zoom In needs an app icon or a widget to grow from (search contacts open with Smooth), and an app that
         // covers Home: a translucent one would leave the card showing behind it
         val look = when {
-            !prefs.zoomInOpen && !prefs.wallpaperOpen -> null
             icon != null && app != null -> timedLook(app)
             widget != null && widgetApp != null -> widgetLook(widgetApp).also {
                 AnimLog.log("zoom in: widget card colour #%06X from %s".format(it.color and 0xFFFFFF, it.source))
             }
             else -> null
         }
-        // Aura, Shutter, Orbit… are drawn by Launchii's live wallpaper; with another wallpaper they're Zoom In
-        val effect = if (look != null && !look.translucent && com.oneuiclone.home.ui.LiveWallpaper.drives) prefs.openEffect else null
-        val zoomIn = look != null && !look.translucent && effect == null
+        val zoomIn = look != null && !look.translucent
         AnimLog.log("tap $label " + (if (hold) "during close (window ${closingFor}ms left) -> hold" else "-> start now") +
-            if (effect != null) " ($effect)" else if (zoomIn) " (zoom in)" else "")
+            if (zoomIn) " (zoom in)" else "")
         launched(app) {
-            // a held Zoom In or wallpaper-drawn launch just waits with its card or effect up, like a slow app
-            if (effect != null && icon != null) effectOpen(icon, app!!, effect, look!!.color)
-            else if (effect != null) effectOpenFromWidget(widget!!, widgetApp!!, effect, look!!.color)
-            else if (zoomIn && icon != null) zoomIn(icon, app!!, look!!.color)
+            // a held Zoom In launch just waits with its card up, like a slow app
+            if (zoomIn && icon != null) zoomIn(icon, app!!, look!!.color)
             else if (zoomIn) zoomInFromWidget(widget!!, widgetApp!!, look!!.color)
             else zoomOpen(if (hold) OPEN_HOLD_SCALE else OPEN_SCALE, if (hold) LAUNCH_WAIT_MS else OPEN_ZOOM_MS)
         }
@@ -2309,10 +1828,9 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val go = {
             try {
                 AnimLog.log("start $label after ${android.os.SystemClock.uptimeMillis() - tapAt}ms")
-                if (hold && !zoomIn && effect == null) zoomOpen(OPEN_SCALE, OPEN_ZOOM_MS)
+                if (hold && !zoomIn) zoomOpen(OPEN_SCALE, OPEN_ZOOM_MS)
                 start()
                 if (launchCard != null) { root.removeCallbacks(cardTimeout); root.postDelayed(cardTimeout, CARD_TIMEOUT_MS) }
-                if (effectContent != null) { root.removeCallbacks(effectTimeout); root.postDelayed(effectTimeout, CARD_TIMEOUT_MS) }
             } catch (e: Exception) {
                 AnimLog.log("start $label failed: $e")
                 Toast.makeText(activity, failure, Toast.LENGTH_SHORT).show()
@@ -2340,7 +1858,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 val now = android.os.SystemClock.uptimeMillis()
                 maxGap = maxOf(maxGap, now - prev); prev = now
                 sb.append(' ').append(now - t0).append(':').append("%.2f".format(openContent().scaleX)).append(if (folders.isOpen) "F" else "")
-                effectContent?.let { sb.append("/a %.2f".format(it.alpha)) }
                 launchCard?.let { sb.append("/card %.2f".format(it.progress)) }
                 if (now - t0 < 800) android.view.Choreographer.getInstance().postFrameCallback(this)
                 else AnimLog.log("$sb | longest frame gap ${maxGap}ms")
@@ -2400,38 +1917,10 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private fun zoomIn(v: IconView, app: AppInfo, splashColor: Int) {
         val icon = Rect()
         v.iconBoundsOnScreen(icon)
-        // a see-through (glass) icon: the card comes in half see-through too, so it grows out of the glass
-        val glass = v.plateGlass != null && v.icon === app.icon && app.icon !== app.drawerIcon
-        // a Minimal icon has no plate: the card starts invisible behind the glyph and fills in as it grows
-        val minimal = prefs.themedIcons && (prefs.minimalIcons || prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_MINIMAL_COLOUR) &&
-            v.icon === app.icon && app.icon !== app.drawerIcon
         // a dark icon: the card starts as its dark plate
         val dark = prefs.darkIcons && v.icon === app.icon && app.icon !== app.drawerIcon
-        // a Dot, Prism or Stencil icon: the card starts as its plate
-        val look = prefs.themedIcons && prefs.iconLook.isNotEmpty() && v.icon === app.icon && app.icon !== app.drawerIcon
-        // a plain Themed icon (not Frosted, Minimal or a look): the card starts as its theme-colour plate and fills in
-        val themed = prefs.themedIcons && !prefs.glassIcons && !prefs.minimalIcons && !prefs.darkIcons && prefs.iconLook.isEmpty() &&
-            v.icon === app.icon && app.icon !== app.drawerIcon
-        val fromAlpha = when {
-            minimal -> com.oneuiclone.home.ui.LaunchCard.MINIMAL_FROM_ALPHA
-            themed -> com.oneuiclone.home.ui.LaunchCard.THEMED_FROM_ALPHA
-            // a Stencil icon's cut-out shows the wallpaper: an opaque card under it would fill the symbol in at the tap
-            look && prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_STENCIL -> com.oneuiclone.home.ui.LaunchCard.STENCIL_FROM_ALPHA
-            look && prefs.iconLook in com.oneuiclone.home.icons.IconFactory.PLAYFUL -> com.oneuiclone.home.ui.LaunchCard.PLAYFUL_FROM_ALPHA
-            // Clear Colour: as Themed's, the card starts see-through in the Icon colour (its glass's tint) and fills in,
-            // turning into the app's colour (user, 0.243)
-            look && prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_CLEAR_COLOUR -> com.oneuiclone.home.ui.LaunchCard.THEMED_FROM_ALPHA
-            glass -> com.oneuiclone.home.ui.LaunchCard.GLASS_FROM_ALPHA
-            else -> 1f
-        }
-        zoomIn(icon, v.displayedIcon(), app, splashColor, v, fromAlpha,
-            when {
-                dark -> com.oneuiclone.home.icons.IconFactory.DARK_PLATE
-                themed -> com.oneuiclone.home.icons.IconFactory.themeAccent(activity)
-                look && prefs.iconLook == com.oneuiclone.home.icons.IconFactory.LOOK_CLEAR_COLOUR -> com.oneuiclone.home.icons.IconFactory.themeAccent(activity)
-                look -> com.oneuiclone.home.icons.IconFactory.lookCard(prefs.iconLook, com.oneuiclone.home.icons.IconFactory.lookNight(prefs.iconMode, iconFactory.isNight()))
-                else -> null
-            })
+        zoomIn(icon, v.displayedIcon(), app, splashColor, v,
+            fromColor = if (dark) com.oneuiclone.home.icons.IconFactory.DARK_PLATE else null)
     }
 
     /** Zoom In from a widget: the card grows out of the widget's shape and fades in over it, with no app icon on it. */
@@ -2498,7 +1987,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
         val spring = Easing.spring(ZOOM_IN_STIFFNESS, ZOOM_IN_DAMPING, ZOOM_IN_MS)
         animateContentScale(content, ZOOM_IN_SCALE, ZOOM_IN_MS, spring, pivot)
-        animateWallpaperZoom(wallpaperOpenZoom, ZOOM_IN_MS, spring)
         var barsSet = false
         cardAnim = ValueAnimator.ofFloat(card.progress, 1f).apply {
             duration = ZOOM_IN_MS
@@ -2560,93 +2048,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         return true
     }
 
-    /** The layer a wallpaper-drawn open faded out (given back its opacity once the app covers it), or null. */
-    private var effectContent: View? = null
-    /** Shutter's tapped icon, hidden while the wallpaper's copy of it slides to the middle. */
-    private var effectIcon: IconView? = null
-    /** Whether the status and navigation bars go dark-on-light over the effect (Shutter on a light splash). */
-    private var effectBarsLight = false
-    private val effectTimeout = Runnable {
-        AnimLog.log("open effect: Home still not covered ${CARD_TIMEOUT_MS}ms after the start, Home brought back")
-        endEffect(animate = true)
-    }
-    private val effectBars = Runnable { if (effectContent != null) setLightBars(effectBarsLight) }
-
-    /** How Home goes for a wallpaper-drawn open: shrinks to [scale] over [scaleMs], fades out over [fadeMs] from [fadeDelay]. */
-    private class EffectHome(val scale: Float, val scaleMs: Long, val curve: android.view.animation.Interpolator,
-                             val fadeDelay: Long, val fadeMs: Long)
-
-    private fun effectHome(kind: com.oneuiclone.home.ui.LiveWallpaper.Kind) = when (kind) {
-        com.oneuiclone.home.ui.LiveWallpaper.Kind.AURA -> EffectHome(OPEN_SCALE, OPEN_ZOOM_MS, Easing.CUBIC_OUT, 80, 220)
-        com.oneuiclone.home.ui.LiveWallpaper.Kind.SHUTTER -> EffectHome(0.97f, 300, Easing.STANDARD, 60, 200)
-        com.oneuiclone.home.ui.LiveWallpaper.Kind.ORBIT -> EffectHome(0.88f, 320, Easing.STANDARD, 80, 220)
-        com.oneuiclone.home.ui.LiveWallpaper.Kind.ANTICIPATE -> EffectHome(0.8f, 410, ANTICIPATE_HOME, 140, 200)
-        com.oneuiclone.home.ui.LiveWallpaper.Kind.SCAN -> EffectHome(0.96f, 300, Easing.STANDARD, 80, 220)
-        com.oneuiclone.home.ui.LiveWallpaper.Kind.MIST -> EffectHome(0.95f, 320, Easing.STANDARD, 100, 220)
-    }
-
-    private fun effectOpen(v: IconView, app: AppInfo, kind: com.oneuiclone.home.ui.LiveWallpaper.Kind, splash: Int) {
-        val r = Rect()
-        v.iconBoundsOnScreen(r)
-        effectOpen(r, v.icon ?: app.drawerIcon, kind, splash, app, v)
-    }
-
-    /** From a widget: the effect starts at the widget's middle, in the colours of the app that owns it. */
-    private fun effectOpenFromWidget(widget: View, app: AppInfo, kind: com.oneuiclone.home.ui.LiveWallpaper.Kind, splash: Int) {
-        val loc = IntArray(2)
-        widget.getLocationOnScreen(loc)
-        val cx = loc[0] + widget.width * homeLayer.scaleX / 2f
-        val cy = loc[1] + widget.height * homeLayer.scaleY / 2f
-        val half = dp.iconSizePx / 2
-        effectOpen(Rect((cx - half).toInt(), (cy - half).toInt(), (cx + half).toInt(), (cy + half).toInt()), app.drawerIcon, kind, splash, app, null)
-    }
-
-    /**
-     * An open drawn by Launchii's live wallpaper ([kind]: Aura, Shutter, Orbit, Anticipate, Scan, Mist), starting at
-     * [from] (screen coordinates); Home moves and fades out over it. The wallpaper draws on its own thread, and
-     * Android never fades the wallpaper during an open, so the app grows out of it whenever it's ready. Home gets its
-     * opacity (and Shutter's icon) back in onStop, out of sight.
-     */
-    private fun effectOpen(from: Rect, icon: android.graphics.Bitmap, kind: com.oneuiclone.home.ui.LiveWallpaper.Kind, splash: Int,
-                           app: AppInfo, v: IconView?) {
-        dropLaunchCard(fade = false)
-        val content = openContent()
-        val e = com.oneuiclone.home.ui.LiveWallpaper.OpenEffect(kind, icon, from.exactCenterX(), from.exactCenterY(),
-            from.width().toFloat(), android.os.SystemClock.uptimeMillis(), splash)
-        com.oneuiclone.home.ui.LiveWallpaper.startEffect(e)
-        AnimLog.log("open effect $kind: from ${from.toShortString()}")
-        val hm = effectHome(kind)
-        animateContentScale(content, hm.scale, hm.scaleMs, hm.curve)
-        if (kind == com.oneuiclone.home.ui.LiveWallpaper.Kind.AURA) animateWallpaperZoom(wallpaperOpenZoom, AURA_MS, Easing.STANDARD)
-        content.animate().cancel()
-        content.animate().alpha(0f).setStartDelay(hm.fadeDelay).setDuration(hm.fadeMs)
-            .setInterpolator(android.view.animation.LinearInterpolator()).start()
-        effectContent = content
-        if (kind == com.oneuiclone.home.ui.LiveWallpaper.Kind.SHUTTER) {
-            // the wallpaper's copy of the icon slides to the middle, then becomes the full icon in its splash circle
-            v?.iconVisible = false
-            effectIcon = v
-            val loadAt = android.os.SystemClock.uptimeMillis()
-            splashLook.loadSplashIcon(app.activityInfo, splash) { s ->
-                val d = splashDrawable(s)
-                AnimLog.log("open effect: full icon after ${android.os.SystemClock.uptimeMillis() - loadAt}ms")
-                if (com.oneuiclone.home.ui.LiveWallpaper.effect === e) {
-                    e.splashIcon = splashCircle(d)
-                    e.splashIconAt = android.os.SystemClock.uptimeMillis()
-                }
-            }
-        }
-        // the bars over the effect: light on the dark ones, Shutter's after its splash colour
-        effectBarsLight = kind == com.oneuiclone.home.ui.LiveWallpaper.Kind.SHUTTER && android.graphics.Color.luminance(splash) > 0.5f
-        root.removeCallbacks(effectBars)
-        root.postDelayed(effectBars, if (kind == com.oneuiclone.home.ui.LiveWallpaper.Kind.SHUTTER) 250L else AURA_MS / 3)
-    }
-
-    /**
-     * [d] at the splash's 160 dp, in a circle: an adaptive icon's layers without the system mask (they reach a
-     * quarter of the size past each side, as in [com.oneuiclone.home.ui.LaunchCard]).
-     */
-    /** A splash icon as one drawable: a theme's icon gets its backing disc and padding scale drawn into the 160 dp circle. */
+    /** The splash icon as the Zoom In card draws it. */
     private fun splashDrawable(s: com.oneuiclone.home.icons.SplashLook.SplashIcon): android.graphics.drawable.Drawable {
         if (!s.fromTheme && s.iconBackground == null) return s.drawable
         val px = (160f * activity.resources.displayMetrics.density).toInt()
@@ -2664,58 +2066,15 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         return android.graphics.drawable.BitmapDrawable(activity.resources, bmp)
     }
 
-    private fun splashCircle(d: android.graphics.drawable.Drawable): android.graphics.Bitmap {
-        val px = (160f * activity.resources.displayMetrics.density).toInt()
-        val full = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(full)
-        if (d is android.graphics.drawable.AdaptiveIconDrawable) {
-            val out = px / 4
-            val bounds = Rect(-out, -out, px + out, px + out)
-            d.background?.let { it.bounds = bounds; it.draw(c) }
-            d.foreground?.let { it.bounds = bounds; it.draw(c) }
-        } else {
-            d.setBounds(0, 0, px, px)
-            d.draw(c)
-        }
-        // drawn through the circle: a DST_IN circle only touches pixels inside it, which left the corners (0.178, 6696.mp4)
-        val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
-        android.graphics.Canvas(bmp).drawCircle(px / 2f, px / 2f, px / 2f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.BitmapShader(full, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
-        })
-        return bmp
-    }
-
-    /** Gives the faded layer its opacity back (faded in when Home is showing) and lets the effect go. */
-    private fun endEffect(animate: Boolean) {
-        root.removeCallbacks(effectTimeout)
-        com.oneuiclone.home.ui.LiveWallpaper.endEffect()
-        root.removeCallbacks(effectBars)
-        effectIcon?.iconVisible = true
-        effectIcon = null
-        val content = effectContent ?: return
-        effectContent = null
-        applyTextMode()
-        content.animate().cancel()
-        if (animate) content.animate().alpha(1f).setStartDelay(0).setDuration(OPEN_ZOOM_MS).start()
-        else content.alpha = 1f
-    }
-
-    /** Home content to [scale], the wallpaper zooming by the same fraction of the open zoom. */
-    private fun zoomOpen(scale: Float, duration: Long) {
-        val content = openContent()
-        val fraction = (1f - scale) / (1f - OPEN_SCALE)
-        animateContentScale(content, scale, duration, Easing.CUBIC_OUT)
-        animateWallpaperZoom(1f + (wallpaperOpenZoom - 1f) * fraction, duration, Easing.CUBIC_OUT)
-    }
+    /** Home content to [scale]. */
+    private fun zoomOpen(scale: Float, duration: Long) = animateContentScale(openContent(), scale, duration, Easing.CUBIC_OUT)
 
     /** The app didn't start: Home comes back from the open zoom. */
     private fun cancelOpen() {
         pendingReturnAnim = false
         lastLaunchedApp = null
         if (!retractLaunchCard("didn't start")) dropLaunchCard(fade = true)
-        endEffect(animate = true)
         animateContentScale(openContent(), 1f, OPEN_ZOOM_MS, Easing.CUBIC_OUT)
-        animateWallpaperZoom(1f, OPEN_ZOOM_MS, Easing.CUBIC_OUT)
     }
 
     /**
@@ -2725,17 +2084,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      * the app starts.
      */
     private fun launched(app: AppInfo?, zoom: () -> Unit) {
-        // Opened straight after a close: the landing icon's surface doesn't scale with Home, and the ripple is stale.
+        // Opened straight after a close: the landing icon's surface doesn't scale with Home.
         finishContract()
-        // tapped mid-close: the real wallpaper is still hidden until the system's slide is over (a launch fast-forwards
-        // it), so the copy stays up a little and follows the open's zoom; after that it can go at once
-        if (wallpaper.cover) {
-            val keep = coveredAt + COVER_AFTER_LAUNCH_MS - android.os.SystemClock.uptimeMillis()
-            if (keep > 0) { root.removeCallbacks(coverCap); root.postDelayed(coverCap, keep) }
-            else uncoverWallpaper("launch", fade = false)
-        }
-        dropAnim?.let { dropAnim = null; it.cancel() }
-        returnRipple?.let { root.removeCallbacks(it); returnRipple = null }
         // a close still waiting for Home to show is overtaken by this open
         returnWaiting = false
         root.removeCallbacks(returnWaitCap)
@@ -2744,26 +2094,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         lastWidgetLaunch = null
         pendingReturnAnim = true
         lastLaunchedApp = app
-    }
-
-    private var zoomAnim: ValueAnimator? = null
-    private var returnRipple: Runnable? = null
-    private var wallpaperZoom = 1f
-    /** HighEndOpenParams.wallpaperScale is 1.3; toned down to 20 % of that zoom (+6 %). */
-    private val wallpaperOpenZoom = 1.06f
-
-    private fun animateWallpaperZoom(to: Float, duration: Long, interp: android.view.animation.Interpolator) {
-        // Cancelling a return settles the copy at rest (zoom 1); an app opened mid-return carries on from where it was.
-        val from = wallpaperZoom
-        zoomAnim?.cancel()
-        wallpaperZoom = from
-        wallpaper.setZoom(from)
-        zoomAnim = ValueAnimator.ofFloat(wallpaperZoom, to).apply {
-            this.duration = duration
-            interpolator = interp
-            addUpdateListener { wallpaperZoom = it.animatedValue as Float; wallpaper.setZoom(wallpaperZoom) }
-            start()
-        }
     }
 
     /**
@@ -2815,7 +2145,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     fun onTopResumedChanged(top: Boolean) {
         homeTopResumed = top
-        if (top) settleOnUnlock("top")
         root.removeCallbacks(navSwipeOverSearch)
         if (!top && homeResumed && search?.isOpen == true) root.postDelayed(navSwipeOverSearch, NAV_SWIPE_CHECK_MS)
     }
@@ -2839,8 +2168,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         returnFrameAt = 0L
         drawnOnce = true
         stoppedSinceResume = true
-        buttonClose = false
-        dropAnim?.let { dropAnim = null; it.cancel() }   // settles Home before the close is armed below
         com.oneuiclone.home.widgets.SplitLaunch.homeStopped()   // a split's top app covers Home: the bottom one can go
         searchSources.refresh(done = { bindRecent() })
         quickOpen?.close(animate = false)
@@ -2868,13 +2195,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             homeLayer.pivotY = homeLayer.height / 2f
             homeLayer.scaleX = OPEN_SCALE; homeLayer.scaleY = OPEN_SCALE
             appsLayer.scaleX = 1f; appsLayer.scaleY = 1f; centrePivot(appsLayer)
-            // The way back is drawn by the system (recents / back) over the real wallpaper, so keep our copy at
-            // rest while away; playReturnAnimation() brings the zoom back in step with the close.
-            zoomAnim?.cancel()
-            wallpaperZoom = 1f
-            wallpaper.setZoom(1f)
-            // Launchii's live wallpaper waits, out of sight, at the open zoom, so every close zooms it back
-            if (com.oneuiclone.home.ui.LiveWallpaper.drives) com.oneuiclone.home.ui.LiveWallpaper.park(wallpaperOpenZoom)
             homeCovered = true
         }
         // where returns are slow, the first frame back shows Home as it is now (see [returningToHome])
@@ -2887,56 +2207,18 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         hiddenSinceOpen = true
         if (launchCard != null) AnimLog.log("zoom in: Home covered, card removed")
         dropLaunchCard(fade = false)
-        // Home is out of sight: its layer is opaque again for the close (the wallpaper drops its effect once hidden)
-        effectIcon?.let { it.iconVisible = true; effectIcon = null }
-        effectContent?.let { root.removeCallbacks(effectTimeout); root.removeCallbacks(effectBars); it.animate().cancel(); it.alpha = 1f; effectContent = null; applyTextMode() }
     }
 
     private fun awake(): Boolean =
         activity.getSystemService(android.os.PowerManager::class.java).isInteractive &&
             !activity.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
 
-    private fun placeUpdatePill() {
-        // with the Search button hidden the pill has the row to itself: centred
-        updatePill.translationX = if (searchRowHidden) (dp.widthPx - updatePill.layoutParams.width) / 2f
-            else homeSearch.translationX - dp.dp(6f) - updatePill.layoutParams.width
-    }
-
-    /** The pill as [AppUpdate] stands: hidden with nothing newer, else Update / 42 % / Installing / Retry. */
-    private fun syncUpdatePill() {
-        if (!::updatePill.isInitialized) return
-        val p = updatePill
-        if (AppUpdate.available == null) { p.animate().cancel(); p.visibility = View.GONE; return }
-        p.label = when (AppUpdate.phase) {
-            AppUpdate.Phase.Ready -> "Update"
-            AppUpdate.Phase.Downloading -> "${(AppUpdate.progress * 100).toInt()}%"
-            AppUpdate.Phase.Installing -> "Installing"
-            AppUpdate.Phase.Failed -> "Retry"
-        }
-        p.progress = if (AppUpdate.phase == AppUpdate.Phase.Downloading) AppUpdate.progress else -1f
-        // wide enough for "100%" while downloading, so the pill doesn't twitch with each percent
-        val width = if (AppUpdate.phase == AppUpdate.Phase.Downloading) maxOf(p.pillWidth, p.pillWidth("100%")) else p.pillWidth
-        if (p.layoutParams.width != width) { p.layoutParams = p.layoutParams.apply { this.width = width } }
-        placeUpdatePill()
-        if (p.visibility == View.VISIBLE) return
-        p.visibility = if (edit.isActive) View.INVISIBLE else View.VISIBLE
-        if (!updateAnnounced) {
-            updateAnnounced = true
-            p.alpha = 0f; p.scaleX = 0.6f; p.scaleY = 0.6f
-            p.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420)
-                .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
-        }
-    }
-
     fun onResume() {
         homeResumed = true
         stoppedSinceResume = false
-        AppUpdate.onResumed(activity)
-        AppUpdate.checkIfDue()
         // back before the app covered Home (an app that closed at once, Back mid-open): the card shrinks back
         retractLaunchCard("resumed")
-        endEffect(animate = true)
-        if (prefs.zoomInOpen || prefs.wallpaperOpen) repo?.let { r -> splashLook.prefetch(r.apps.map { it.activityInfo }) }
+        repo?.let { r -> splashLook.prefetch(r.apps.map { it.activityInfo }) }
         centerWallpaper()
         BadgeService.addListener(badgeListener)
         updateBadges()
@@ -2948,58 +2230,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         applyBackgroundPrefs()
         wallpaper.reloadIfChanged()
         syncBlurredWallpaper()
-        // Home is showing with no close to play (a new instance after a recreate, or a return already under way):
-        // Launchii's live wallpaper follows Home's zoom rather than a parked one.
-        if (!pendingReturnAnim && com.oneuiclone.home.ui.LiveWallpaper.drives) com.oneuiclone.home.ui.LiveWallpaper.setZoom(wallpaperZoom)
         playReturnAnimation()
-        settleOnUnlock("resume")
-    }
-
-    // ---- unlock settle (0.262, design opinion 10) ----
-
-
-    /**
-     * Unlocked straight to Home: the wallpaper eases out from [UNLOCK_ZOOM] and Home's icons, widgets and search row
-     * ripple in from the fingerprint sensor (nearest first), instead of Home just being there. Called on resume, on
-     * becoming the top activity and when the keyguard goes, whichever finds Home in front first; not over a return,
-     * edit mode, search or a folder, nor when unlocking into an app.
-     *
-     * Behind a PIN, Home resumes and becomes top as the keyguard starts going away, while it still reports locked, and
-     * plays then, with the keyguard's exit. A screen saver ending resumes Home under the still-showing keyguard
-     * without making it top, so locked + not top waits. (0.262 waited for "unlocked" and a 4 s window from the
-     * wake, so it skipped whenever the lock screen was up a while; 0.274 missed screen savers, fixed in 0.276.)
-     */
-    private fun settleOnUnlock(why: String) {
-        // (a resume while [dreaming] is the screen saver ending: DREAMING_STOPPED comes ~0.7 s later)
-        if (!unlockArmed || !activity.getSystemService(android.os.PowerManager::class.java).isInteractive) return
-        val locked = activity.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
-        if (locked && !homeTopResumed) return   // under the keyguard, not yet in front: the unlock will come
-        unlockArmed = false
-        // the keyguard went a while before Home showed: unlocked into an app (or a notification) and came back later
-        if (!locked && presentAt != 0L && android.os.SystemClock.uptimeMillis() - presentAt > UNLOCK_PRESENT_GRACE_MS) return
-        if (!prefs.unlockSettle) return
-        if (!::dp.isInitialized || pendingReturnAnim || edit.isActive || search != null || folders.isOpen || drag.isDragging ||
-            state.state != StateController.State.HOME || state.isTransitioning) return
-        AnimLog.log("unlock settle ($why)")
-        zoomAnim?.cancel()
-        wallpaperZoom = UNLOCK_ZOOM
-        wallpaper.setZoom(wallpaperZoom)
-        animateWallpaperZoom(1f, UNLOCK_WALLPAPER_MS, Easing.CUBIC_OUT)
-        val ox = dp.widthPx / 2f
-        val oy = dp.heightPx * UNLOCK_SENSOR_Y
-        val far = kotlin.math.hypot(ox, oy)
-        val loc = IntArray(2)
-        val views = homeSiblings() + listOfNotNull(indicator, homeSearch, if (::updatePill.isInitialized) updatePill else null)
-        for (v in views) {
-            if (v.visibility != View.VISIBLE || v.alpha < 0.99f || !v.isAttachedToWindow) continue
-            v.getLocationOnScreen(loc)
-            val d = kotlin.math.hypot(loc[0] + v.width / 2f - ox, loc[1] + v.height / 2f - oy)
-            v.animate().cancel()
-            v.alpha = 0f; v.scaleX = 0.86f; v.scaleY = 0.86f
-            v.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setStartDelay((d / far * UNLOCK_RIPPLE_MS).toLong()).setDuration(UNLOCK_ICON_MS)
-                .setInterpolator(Easing.STANDARD).start()
-        }
     }
 
     /**
@@ -3020,27 +2251,16 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         android.app.WallpaperManager.getInstance(activity).setWallpaperOffsets(token, 0.5f, 0.5f)
     }
 
-    private fun settleWallpaper() {
-        wallpaperZoom = 1f
-        wallpaper.holdCopy = false
-        wallpaper.setZoom(1f)
-        wallpaper.copyAlpha = 1f
-    }
-
     /**
-     * Reverse of the open: home content scales back 0.85 → 1 and the wallpaper zooms out 1.3 → 1 while the app
-     * window flies into its icon. Runs from the home intent (as soon as the system commits to going home), or from
-     * onResume otherwise. The swipe itself showed the real, un-zoomed wallpaper, so the zoomed copy dissolves in
-     * over the first 150 ms, eases out over 600 ms, then fades off the real wallpaper over 250 ms so any
-     * difference between the two (crop, offset) dissolves instead of snapping.
-     * @param landing the icon the window closes into (the reverse ripple's centre); by default the launched
-     * app's, for returns without a gesture contract.
+     * Reverse of the open: home content scales back to 1 while the app window flies into its icon. Runs from the home
+     * intent (as soon as the system commits to going home), or from onResume otherwise.
+     * @param landing the icon the window closes into; by default the launched app's, for returns without a gesture
+     * contract.
      */
     private fun playReturnAnimation(landing: CloseTarget? = lastLaunchedApp?.let { closeTargetFor(it.key.component, it.user) }
         ?: lastWidgetLaunch?.let { widgetTarget(it) }, shown: Boolean = false) {
         if (!pendingReturnAnim) return
-        // (not a Home-button close: Shell's default slide shows Home from its first frame, contract or not)
-        if (homeCovered && !contractSeen && !buttonClose) {
+        if (homeCovered && !contractSeen) {
             // No gesture contract on this phone (Redmi A5, Android Go): its close shows only the wallpaper and puts
             // Home back after it, 0.3–0.6 s after the window is gone, so a zoom started now was over before Home
             // showed (it popped in at rest). Home waits, out of sight, at the open scale and grows once it's back.
@@ -3054,56 +2274,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
         pendingReturnAnim = false
         // once Home is back the system's close is over: a tap now needn't be held for it
-        if (!shown && hiddenSinceOpen && !buttonClose) markClosing("return animation")
+        if (!shown && hiddenSinceOpen) markClosing("return animation")
         AnimLog.log("return animation to ${(landing?.view as? com.oneuiclone.home.ui.WidgetContainer)?.let { "widget " + it.item.provider.packageName } ?: landing?.view?.contentDescription ?: "screen centre"}")
-        // A Home-button close drops Home in under the system's slide (no zoom, no ripple); everything else zooms back.
-        val drop = buttonClose && !folders.isOpen
-        buttonClose = false
         // The folder is still open only if Home was never stopped (a translucent app); it un-zooms in place.
-        if (drop) playButtonDrop()
-        else animateContentScale(if (folders.isOpen) overlay else homeLayer, 1f, 450, Easing.APP_CLOSE_POSITION)
-        // Recents may have left the real wallpaper at another offset: re-centre it now, while our copy covers it.
+        animateContentScale(if (folders.isOpen) overlay else homeLayer, 1f, 450, Easing.APP_CLOSE_POSITION)
+        // Recents may have left the real wallpaper at another offset
         centerWallpaper()
-        if (com.oneuiclone.home.ui.LiveWallpaper.drives) {
-            // Launchii's live wallpaper is the real one: parked at the open zoom while the app covered it, it zooms
-            // back with Home (from wherever it is; a return from Recents without an app has nothing to undo).
-            wallpaperZoom = com.oneuiclone.home.ui.LiveWallpaper.zoom
-            AnimLog.log("live wallpaper close zoom from $wallpaperZoom")
-            animateWallpaperZoom(1f, 600, Easing.CUBIC_OUT)
-        } else if (!CLOSE_ZOOMS_WALLPAPER) {
-            // Already at rest once Home was stopped; a translucent app leaves the open zoom up, which follows Home back.
-            animateWallpaperZoom(1f, 450, Easing.APP_CLOSE_POSITION)
-        } else if (wallpaper.available) {
-            zoomAnim?.cancel()
-            wallpaperZoom = wallpaperOpenZoom
-            wallpaper.copyAlpha = 0f
-            wallpaper.holdCopy = true
-            wallpaper.setZoom(wallpaperZoom)
-            zoomAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-                // 600 ms zoom-out, then the copy fades off the real wallpaper (250 ms) rather than being cut
-                duration = 850
-                addUpdateListener {
-                    val ms = it.animatedFraction * 850f
-                    val z = (ms / 600f).coerceAtMost(1f)
-                    wallpaperZoom = wallpaperOpenZoom + (1f - wallpaperOpenZoom) * Easing.CUBIC_OUT.getInterpolation(z)
-                    wallpaper.setZoom(if (z >= 1f) 1f else wallpaperZoom)
-                    wallpaper.copyAlpha = if (ms < 600f) (ms / 150f).coerceAtMost(1f) else 1f - ((ms - 600f) / 250f).coerceIn(0f, 1f)
-                }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) = settleWallpaper()
-                    override fun onAnimationCancel(animation: android.animation.Animator) = settleWallpaper()
-                })
-                start()
-            }
-        }
-        // REVERSE ripple from the icon the app returns to, or the screen centre (AppCloseAnimationDelegate.itemTouchEvent)
-        returnRipple?.let { root.removeCallbacks(it); returnRipple = null }
-        if (!drop) {
-            val r = Rect()
-            if (landing != null) landing.boundsOnScreen(r) else r.set(0, 0, root.width, root.height)
-            returnRipple = Runnable { returnRipple = null; ripple.pulse(homeSiblings(), r.exactCenterX(), r.exactCenterY()) }
-                .also { root.postDelayed(it, 120) }
-        }
         lastLaunchedApp = null
     }
 
@@ -3130,7 +2306,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 root.removeCallbacks(launchFallback)
             }
             retractLaunchCard("home intent")
-            endEffect(animate = true)
             markClosing("home intent")
             // Going home from an app opened in edit mode (Settings, wallpaper) lands on the plain Home screen.
             edit.exitNow()
@@ -3145,14 +2320,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             playReturnAnimation(handleContract(contract))
         } else {
             // no contract: the Home button (or another home intent) over an app, which the system slides away
-            if (!alreadyOnHome && stoppedSinceResume) {
-                coverWallpaper()
-                buttonClose = buttonNavigation()
-                // Shell's default close isn't merged into: an app started during it fast-forwards the slide, then opens
-                // with its own animation (DefaultTransitionHandler.mergeAnimation ends the running one). So a tap
-                // mid-close starts at once instead of being held for the close to finish.
-                if (buttonClose) { closingUntil = 0L; AnimLog.log("button close: taps start at once") }
-            }
             playReturnAnimation()
         }
         popup?.dismiss()
@@ -3198,11 +2365,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             return r
         }
 
-        fun boundsOnScreen(out: Rect) {
-            val w = widget ?: return (view as IconView).iconBoundsOnScreen(out, part())
-            val loc = IntArray(2); w.getLocationOnScreen(loc)
-            out.set(loc[0], loc[1], loc[0] + (w.width * homeLayer.scaleX).toInt(), loc[1] + (w.height * homeLayer.scaleY).toInt())
-        }
 
         /** The landing rect in the window, with Home at rest (it may still be at the open scale). */
         fun rectAtRest(): Rect = rect().also { r ->
@@ -3523,8 +2685,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         return false
     }
 
-    /** Cached miniature re-tinted icons for Recent wallpapers previews, keyed by (accent + icon settings + visible keys). */
-    private val tileIconCache = android.util.LruCache<String, Map<AppKey, android.graphics.Bitmap>>(6)
 
     /**
      * Hold an empty spot on Home (0.263, design opinion 4 C): the card with the last few wallpapers set through
@@ -3552,51 +2712,14 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             m.showAt(x, y)
             homeMenu = m
             val hasOwn = com.oneuiclone.home.ui.WallpaperLayer.hasOwnCopy(activity)
-            val wantPalette = prefs.themeColor == 0 && com.oneuiclone.home.icons.IconFactory.usesPalette(
-                prefs.themedIcons, prefs.darkIcons, prefs.minimalIcons, prefs.iconLook)
-            val visibleKeys = if (wantPalette) visibleHomeAppKeys() else emptyList()
-            val night = iconFactory.isNight()
-            val themed = prefs.themedIcons; val themeAll = prefs.themeAllApps; val plateAlpha = prefs.iconPlateAlpha
-            val dark = prefs.darkIcons; val minimal = prefs.minimalIcons; val look = prefs.iconLook; val mode = prefs.iconMode
-            val shape = prefs.iconShape; val shine = prefs.iconShine; val comic = prefs.comicBorder
-            val thumbIconSize = maxOf(48, dp.iconSizePx / 2)
-            val perTileIcons = HashMap<String, Map<AppKey, android.graphics.Bitmap>>()
             com.oneuiclone.home.ui.WallpaperHistory.loadForMenu(
                 activity, root.width, root.height, skipFirstGlass = hasOwn,
-                extraWork = { loaded ->
-                    if (!wantPalette || visibleKeys.isEmpty()) return@loadForMenu
-                    var factory: com.oneuiclone.home.icons.IconFactory? = null
-                    var rawDrawables: Map<AppKey, android.graphics.drawable.Drawable>? = null
-                    loaded.forEachIndexed { i, lt ->
-                        if (hasOwn && i == 0) return@forEachIndexed
-                        val acc = lt.accent
-                        if (acc == 0) return@forEachIndexed
-                        val ck = "$acc|$thumbIconSize|$look|$mode|$plateAlpha|$shape|$shine|$comic|$night|${visibleKeys.hashCode()}"
-                        val cached = tileIconCache.get(ck)
-                        if (cached != null) { perTileIcons[lt.entry.hash] = cached; return@forEachIndexed }
-                        val f = factory ?: com.oneuiclone.home.icons.IconFactory(activity).also { factory = it }
-                        val drawables = rawDrawables ?: resolveDrawables(visibleKeys).also { rawDrawables = it }
-                        f.ownColour = acc
-                        val built = HashMap<AppKey, android.graphics.Bitmap>(drawables.size)
-                        for ((k, d) in drawables) {
-                            try {
-                                built[k] = f.homeIcon(d, thumbIconSize, night, themed, themeAll, plateAlpha, dark,
-                                    k.component.packageName, minimal, look, mode).first
-                            } catch (_: Exception) {}
-                        }
-                        tileIconCache.put(ck, built)
-                        perTileIcons[lt.entry.hash] = built
-                    }
-                },
             ) { list ->
                 if (homeMenu !== m || m.isDismissing) return@loadForMenu
                 val keyedMap = captureCurrentPageKeyedWidgets()
                 fun tileOverlay(lt: com.oneuiclone.home.ui.WallpaperHistory.LoadedTile): android.graphics.Bitmap? {
                     val g = lt.glass ?: return null
-                    val fTint = if (wantPalette && prefs.seeThroughPlates && lt.accent != 0) {
-                        (lt.accent and 0x00FFFFFF) or ((prefs.iconTintAlpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
-                    } else 0
-                    return renderTileOverlay(g, lt.crystal, perTileIcons[lt.entry.hash], fTint, lt.bright, keyedMap)
+                    return renderTileOverlay(g, lt.crystal, null, 0, lt.bright, keyedMap)
                 }
                 // the current wallpaper is the newest entry while Launchii's copy is what's showing; one set elsewhere
                 // comes first as its colours (Launchii can't read it), and the history follows
@@ -3620,37 +2743,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
     }
 
-    /** App keys currently visible on Home's active page and dock (including inside folders), for per-tile icon tinting. */
-    private fun visibleHomeAppKeys(): List<AppKey> {
-        val m = model ?: return emptyList()
-        val page = if (::workspace.isInitialized) workspace.currentPage else 0
-        val out = LinkedHashSet<AppKey>()
-        for (it in m.items) {
-            val onScreen = it.container == Container.HOTSEAT || (it.container == Container.WORKSPACE && it.screen == page)
-            if (!onScreen) continue
-            when (it) {
-                is HomeItem.App -> out += it.key
-                is HomeItem.Folder -> m.appsInFolder(it.id).forEach { a -> out += a.key }
-                else -> {}
-            }
-        }
-        return out.toList()
-    }
 
-    /** Resolves raw launcher icon drawables for [keys] off the main thread. */
-    private fun resolveDrawables(keys: List<AppKey>): Map<AppKey, android.graphics.drawable.Drawable> {
-        val la = activity.getSystemService(android.content.pm.LauncherApps::class.java)
-        val um = activity.getSystemService(android.os.UserManager::class.java)
-        val dpi = activity.resources.displayMetrics.densityDpi
-        val out = HashMap<AppKey, android.graphics.drawable.Drawable>(keys.size)
-        for (k in keys) {
-            val user = um.getUserForSerialNumber(k.userSerial) ?: continue
-            val info = try { la.resolveActivity(Intent(Intent.ACTION_MAIN).setComponent(k.component), user) } catch (_: Exception) { null } ?: continue
-            val raw = info.getIcon(dpi)
-            out[k] = if (user == Process.myUserHandle()) raw else activity.packageManager.getUserBadgedIcon(raw, user)
-        }
-        return out
-    }
 
     /** Pre-captures any colour-key widgets on the active Home page once so all non-current tile overlays share them. */
     private fun captureCurrentPageKeyedWidgets(): Map<Int, com.oneuiclone.home.widgets.WidgetManager.WidgetCapture> {
@@ -3714,26 +2807,11 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         } catch (_: Exception) { done(null) }
     }
 
-    private fun showAppsMenu(anchor: View) {
-        popup?.dismiss()
-        val opts = arrayListOf(
-            com.oneuiclone.home.ui.QuickOption("Sort", com.oneuiclone.home.ui.QuickOption.SELECT) {
-                Toast.makeText(activity, "Sorted alphabetically", Toast.LENGTH_SHORT).show()
-            },
-            com.oneuiclone.home.ui.QuickOption("Settings", com.oneuiclone.home.ui.QuickOption.EDIT) { onSettingsButton() },
-        )
-        val p = com.oneuiclone.home.ui.QuickOptionPopup(activity, dp, iconFactory, "Apps", emptyList(), opts, { popup = null }, null,
-            { rect, done -> snapshotBehind(rect, done) })
-        overlay.addView(p, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        val loc = IntArray(2); anchor.getLocationInWindow(loc)
-        p.showFor(Rect(loc[0], loc[1], loc[0] + anchor.width, loc[1] + anchor.height), true)
-        popup = p
-    }
 
     private var search: com.oneuiclone.home.ui.AppsSearch? = null
     /** Opened from the Home screen Search button: closing goes back Home, into that button. */
     private var searchFromHome = false
-    /** Hide search bar and page indicators is on (read when Home is built). */
+    /** Hide search bar on Home is on (read when Home is built). */
     private var searchRowHidden = false
 
     /** Origins in root coordinates from layout positions, so they're right even mid-transition. */
@@ -3757,7 +2835,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         lateinit var s: com.oneuiclone.home.ui.AppsSearch
         s = com.oneuiclone.home.ui.AppsSearch(activity, dp, { repo?.apps ?: emptyList() },
             onLaunch = { v, a -> closeSearch(toHome = false); launch(v, a) },
-            configureIcon = { v, a -> setAppsIcon(v, a); v.appInfo = a; attachItem(v, null, a, true) { folderSiblings(v) } },
+            configureIcon = { v, a -> v.icon = a.icon; v.appInfo = a; attachItem(v, null, a, true) },
             sources = searchSources,
             firstPage = { model?.firstPageApps() ?: emptySet() },
             recent = recentRow,
@@ -4123,10 +3201,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> peekLabels(true)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> peekLabels(false)
-            }
             return super.dispatchTouchEvent(ev)
         }
 
@@ -4190,28 +3264,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         return null
     }
 
-    /**
-     * The widget [appWidgetId] as it shows on Home now (style and glass included), or null if it isn't laid out.
-     * A widget drawing hardware bitmaps can't be copied this way.
-     */
-    fun widgetSnapshot(appWidgetId: Int): android.graphics.Bitmap? {
-        if (!::workspace.isInitialized) return null
-        for (p in 0 until workspace.childCount) {
-            val page = workspace.getChildAt(p) as? ViewGroup ?: continue
-            for (i in 0 until page.childCount) {
-                val wc = page.getChildAt(i) as? com.oneuiclone.home.ui.WidgetContainer ?: continue
-                if (wc.item.appWidgetId != appWidgetId || wc.width == 0 || wc.height == 0) continue
-                return try {
-                    android.graphics.Bitmap.createBitmap(wc.width, wc.height, android.graphics.Bitmap.Config.ARGB_8888)
-                        .also { wc.draw(android.graphics.Canvas(it)) }
-                } catch (e: Exception) {
-                    android.util.Log.w("OneUiHome", "widget snapshot failed", e)
-                    null
-                }
-            }
-        }
-        return null
-    }
 
     /** Settings › Restore Home screen layout. */
     fun restoreLayout(snap: com.oneuiclone.home.model.WorkspaceModel.Snapshot): Boolean {
@@ -4223,10 +3275,9 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     }
 
     fun destroy() {
+        try { activity.unregisterReceiver(dreamReceiver) } catch (_: Exception) {}
         if (live?.get() === this) live = null
-        try { activity.unregisterReceiver(unlockReceiver) } catch (_: Exception) {}
         android.app.WallpaperManager.getInstance(activity).removeOnColorsChangedListener(wallpaperColorsListener)
-        com.oneuiclone.home.widgets.BubblesWidget.prefs(activity).unregisterOnSharedPreferenceChangeListener(bubblesListener)
         shortcutLoader.destroy()
         backdropThread.quitSafely()
         wallpaper.destroy()
@@ -4235,6 +3286,4 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         repo?.destroy()
     }
 
-    @Suppress("unused")
-    private fun myUser() = Process.myUserHandle()
 }

@@ -49,7 +49,7 @@ import kotlin.math.roundToInt
  *
  * The photo fills the screen and is panned / pinched into place; the visible part is set at exactly the display
  * size, so the system has nothing left to crop or parallax and Home keeps a pixel-identical copy for its blur and
- * open / close zoom ([WallpaperLayer.setDisplayBitmap]). Home's first page sits on top, as it will look, so the
+ * blur ([WallpaperLayer.setDisplayBitmap]). Home's first page sits on top, as it will look, so the
  * photo can be placed around the icons; a button hides it.
  */
 class WallpaperActivity : Activity() {
@@ -57,7 +57,6 @@ class WallpaperActivity : Activity() {
     companion object {
         /** Return to the caller after setting (Wallpaper and style shows the result in its preview) instead of Home. */
         const val EXTRA_STAY = "app.launchii.extra.STAY"
-        private const val REQUEST_LIVE = 7
         private const val STATE_WHICH = "which"
         /** Photos can be pinched up to this far past filling the screen. */
         const val MAX_ZOOM = 4f
@@ -81,8 +80,6 @@ class WallpaperActivity : Activity() {
     private val look by lazy { StylePreview.Look.of(Prefs(this)) }
     /** Home's labels and dots are dark ([StylePreview.homeView]): the photo as framed takes dark text. */
     private var bright: Boolean? = null
-    /** Estimated Material You accent for the currently framed photo (0 = keep saved themeColor). */
-    private var previewAccent = 0
     private var sheet: Sheet? = null
     private var busy = false
 
@@ -224,29 +221,23 @@ class WallpaperActivity : Activity() {
     }
 
     /**
-     * Frosted plates, folders, widgets and the search pill blur the photo as framed now; labels turn dark on a light
-     * part and palette-tinted icons preview the new photo's Material You accent. Home is rebuilt only when brightness
-     * or the estimated accent changes noticeably.
+     * Folders, widgets and the search pill blur the photo as framed now; labels turn dark on a light part. Home is
+     * rebuilt only when brightness changes.
      */
     private fun refreshHome() {
         val p = preview ?: return
         if (crop.bitmap == null || isDestroyed) return
         val full = crop.render(p.width, p.height)
         p.rebuildGlass(full)
-        val wantPalette = look.themeColor == 0 && com.oneuiclone.home.icons.IconFactory.usesPalette(look.themed, look.dark, look.minimal, look.look)
         io.execute {
             val small = Bitmap.createScaledBitmap(full, max(1, full.width / 8), max(1, full.height / 8), true)
             val wc = WallpaperColors.fromBitmap(small)
             val light = (wc.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
-            val est = if (wantPalette) com.oneuiclone.home.icons.IconFactory.estimateAccent(wc) else 0
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                val accentChanged = wantPalette && (previewAccent == 0 || !com.oneuiclone.home.icons.IconFactory.accentSimilar(est, previewAccent))
-                if (bright != null && light == bright && !accentChanged) return@runOnUiThread
+                if (bright != null && light == bright) return@runOnUiThread
                 bright = light
-                if (accentChanged) previewAccent = est
-                val effective = if (wantPalette && previewAccent != 0) look.copy(themeColor = previewAccent) else look
-                p.homeView(effective, light) { v ->
+                p.homeView(look, light) { v ->
                     homeLayer.removeAllViews()
                     homeLayer.addView(v, FrameLayout.LayoutParams(p.width, p.height))
                     if (homeToggle.visibility != View.VISIBLE) {
@@ -306,17 +297,9 @@ class WallpaperActivity : Activity() {
         apply.isEnabled = false
         val (w, h) = displaySize()
         val out = crop.render(w, h)
-        val lw = com.oneuiclone.home.ui.LiveWallpaper
-        // Home's picture goes on as Launchii's live wallpaper: only the copy is written before Android's preview, as
-        // an image wallpaper set first changes the colours and restarts the preview mid-connect (it crashed on AOSP)
-        val offerLive = which and WallpaperManager.FLAG_SYSTEM != 0 && lw.wanted(this) && !lw.isActive(this)
         io.execute {
             val ok = try {
-                if (!offerLive) WallpaperLayer.setDisplayBitmap(this, out, which)
-                else {
-                    WallpaperLayer.recordOwnCopy(this, out) { WallpaperManager.getInstance(this).getWallpaperId(WallpaperManager.FLAG_SYSTEM) }
-                    if (which and WallpaperManager.FLAG_LOCK != 0) WallpaperLayer.setDisplayBitmap(this, out, WallpaperManager.FLAG_LOCK)
-                }
+                WallpaperLayer.setDisplayBitmap(this, out, which)
                 // Home's hold menu offers the last few back (lock-only sets don't count)
                 try { com.oneuiclone.home.ui.WallpaperHistory.add(this, out, which) } catch (e: Exception) {
                     android.util.Log.w("OneUiHome", "wallpaper history: add failed", e)
@@ -336,7 +319,7 @@ class WallpaperActivity : Activity() {
                 }
                 setResult(RESULT_OK)
                 setWhich = which
-                if (offerLive) offerLive() else { blurHome(); done() }
+                blurHome(); done()
             }
         }
     }
@@ -350,52 +333,12 @@ class WallpaperActivity : Activity() {
             applicationContext, com.oneuiclone.home.settings.Prefs(this).homeBlurLevel, onlyIfReplaced = true) {}
     }
 
-    /**
-     * Where the wallpaper was set ([setWallpaper]'s which), for [done] after the live wallpaper preview. Kept across
-     * the recreate a new wallpaper's colours cause.
-     */
+    /** Where the wallpaper was set ([setWallpaper]'s which), kept across the recreate a new wallpaper's colours cause. */
     private var setWhich = 0
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_WHICH, setWhich)
-    }
-
-    /**
-     * Home's wallpaper goes on as Launchii's live wallpaper (so it zooms with app opens and closes). Android asks
-     * once, in its live wallpaper preview; afterwards new pictures keep it. Declining there stops asking (Settings ›
-     * Live wallpaper turns it back on).
-     */
-    private fun offerLive() {
-        try {
-            startActivityForResult(com.oneuiclone.home.ui.LiveWallpaper.pickerIntent(this), REQUEST_LIVE)
-        } catch (_: android.content.ActivityNotFoundException) {
-            onActivityResult(REQUEST_LIVE, RESULT_CANCELED, null)
-        }
-    }
-
-    /** Back from the live wallpaper preview: declined, the picture goes on as an image wallpaper instead. */
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_LIVE) return
-        if (com.oneuiclone.home.ui.LiveWallpaper.isActive(this)) { blurHome(); done(); return }
-        com.oneuiclone.home.ui.LiveWallpaper.setWanted(this, false)
-        val app = applicationContext
-        io.execute {
-            val ok = try {
-                val bmp = android.graphics.BitmapFactory.decodeFile(java.io.File(filesDir, WallpaperLayer.OWN_FILE).path)
-                bmp != null && WallpaperLayer.setHomeBitmap(app, bmp) > 0
-            } catch (e: Exception) {
-                android.util.Log.w("OneUiHome", "set wallpaper failed", e)
-                false
-            }
-            runOnUiThread {
-                if (!ok) Toast.makeText(app, "Couldn't set that wallpaper", Toast.LENGTH_SHORT).show()
-                blurHome()
-                done()
-            }
-        }
     }
 
     /**

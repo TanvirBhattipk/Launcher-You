@@ -23,7 +23,6 @@ class LauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AnimLog.init(this)
-        AppUpdate.init(this)
         AnimLog.log("activity created")
         window.setDecorFitsSystemWindows(false)
         window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
@@ -127,9 +126,6 @@ class LauncherActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_CONTACTS) {
             launcher.onContactsPermission(grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
-        }
-        if (requestCode == AppBubbles.REQUEST_NOTIFICATIONS) {
-            AppBubbles.onPermissionResult(this, grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
         }
     }
 
