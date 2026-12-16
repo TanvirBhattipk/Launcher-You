@@ -9,109 +9,15 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 
 /**
- * Icons (Home screen edit mode, Settings): the icon theme with the rows that go with it, the icon shape, then icon size
- * and app labels (0.263: restyled after the Settings hub mockup; folder and widget shapes and Icon check moved to Settings).
- * Rows come and go as the style changes; the dock strip stays fixed at the top and follows every change, the
- * sliders included.
+ * Icons (Home screen edit mode, Settings): the Dark icons switch, the icon shape, then icon size, label size and which
+ * screens show app labels. The dock strip stays fixed at the top and follows every change.
  */
 class IconThemeActivity : OneUiPage() {
-
-    companion object {
-        /** Material's rounded arrow_forward (24 × 24), on the Icon theme card's round button. */
-        private const val ARROW_GLYPH = "M5,13h11.17l-4.88,4.88c-0.39,0.39 -0.39,1.03 0,1.42 0.39,0.39 1.02,0.39 1.41,0l6.59,-6.59c0.39,-0.39 0.39,-1.02 0,-1.41l-6.58,-6.6c-0.39,-0.39 -1.02,-0.39 -1.41,0 -0.39,0.39 -0.39,1.02 0,1.41L16.17,11H5c-0.55,0 -1,0.45 -1,1s0.45,1 1,1z"
-        // 0 Default: the apps' own icons. 1 Themed: your colour palette. 2 Frosted: themed, with a see-through
-        // plate. 3 Dark: every app on a dark plate, in its own colours. 4 Minimal: themed icons' white glyph alone.
-        // 5 Dot: the themed glyph as a dot grid. 6 Prism: the themed glyph in a gradient of the app's colour, on white or graphite.
-        // 7 Stencil: the themed glyph cut out of a black plate, the wallpaper showing through frosted.
-        // 8 Satin: the themed glyph in white, faintly shaded, on a matte black plate.
-        // 9–12 Doodle, Sprinkles, Comic, Groovy: the playful looks (IconFactory.LOOK_*).
-        // 13 Glass: each app's own icon with a subtle glass finish, light or dark.
-        // 14 Clear Colour: each app's symbol in its own colours on clear frosted glass.
-        // 15 Minimal Colour: Clear Colour's symbol alone, no plate.
-        val STYLES = listOf("Default", "Themed", "Frosted", "Dark", "Minimal", "Dot", "Prism", "Stencil", "Satin",
-            "Doodle", "Sprinkles", "Comic", "Groovy", "Glass", "Clear Colour", "Minimal Colour")
-        val SUMMARIES = listOf(
-            "Each app's own icon",
-            "Your colour palette, or a colour you pick, on app icons",
-            "Theme icons on see-through glass over your wallpaper",
-            "Dark backgrounds with each app's colours, for any app",
-            "Just the white symbols, with no icon shape behind them",
-            "Symbols drawn in dots, black on paper or white on black",
-            "Symbols in a gradient of each app's colour, on white or graphite",
-            "Symbols cut out of black, showing your wallpaper frosted",
-            "White symbols on matte black, every app in black and white",
-            "Drawn by hand with a marker and crayon",
-            "Pastel frosting with rainbow sprinkles",
-            "Pop-art halftone with bold black ink",
-            "70s outlines in warm stripes",
-            "Each app's own icon with a subtle glass effect. Dark plates in dark mode",
-            "Each app's colours on clear frosted glass over your wallpaper",
-            "Just the symbols in each app's own colours, with no shape behind them",
-        )
-        /** The Icon theme page's groups, in order, and the styles in each. */
-        val GROUPS = listOf("Simple" to listOf(0, 1, 2, 14, 3, 4, 15, 13), "Stylish" to (5..8).toList(), "Playful" to (9..12).toList())
-        private val THEMED = setOf(1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
-        /** The styles with a light and a dark version (Dot, Prism, the playful ones and Glass), which get Light or dark. */
-        private val LIGHT_AND_DARK = setOf(5, 6, 9, 10, 11, 12, 13)
-        private const val COMIC = 11
-        /** The styles drawn in the theme colour (Themed, Frosted and Clear Colour's veil), which get Icon colour. */
-        private val COLOURED = setOf(1, 2, 14)
-        /** The see-through styles (Frosted's plate, Clear Colour's veil), which get Icon transparency. */
-        private val SEE_THROUGH = setOf(2, 14)
-        /** The styles whose plate has a contour (One UI's emboss, Satin's, Glass's or Clear Colour's rim), which get Icon contour. */
-        private val CONTOURED = setOf(0, 1, 2, 3, 5, 6, 7, 8, 10, 12, 13, 14, 15)
-        /** Each look's style index. */
-        private val LOOKS = mapOf(
-            5 to com.oneuiclone.home.icons.IconFactory.LOOK_DOT,
-            6 to com.oneuiclone.home.icons.IconFactory.LOOK_PRISM,
-            7 to com.oneuiclone.home.icons.IconFactory.LOOK_STENCIL,
-            8 to com.oneuiclone.home.icons.IconFactory.LOOK_SATIN,
-            9 to com.oneuiclone.home.icons.IconFactory.LOOK_DOODLE,
-            10 to com.oneuiclone.home.icons.IconFactory.LOOK_SPRINKLES,
-            11 to com.oneuiclone.home.icons.IconFactory.LOOK_COMIC,
-            12 to com.oneuiclone.home.icons.IconFactory.LOOK_GROOVY,
-            13 to com.oneuiclone.home.icons.IconFactory.LOOK_IOS,
-            14 to com.oneuiclone.home.icons.IconFactory.LOOK_CLEAR_COLOUR,
-            15 to com.oneuiclone.home.icons.IconFactory.LOOK_MINIMAL_COLOUR,
-        )
-
-        /** Saves style [s] (Default, Themed, …, Glass). The icon shape stays as it is (the user's choice, 0.209). */
-        fun apply(s: Int, prefs: Prefs) {
-            prefs.themedIcons = s in THEMED
-            prefs.glassIcons = s == 2
-            prefs.darkIcons = s == 3
-            prefs.minimalIcons = s == 4
-            prefs.iconLook = LOOKS[s] ?: ""
-        }
-
-        /** [base] (the saved look) with style [s] in its place, for previews of the styles not chosen. */
-        fun look(s: Int, base: StylePreview.Look, prefs: Prefs) = base.copy(
-            themed = s in THEMED, dark = s == 3, minimal = s == 4, look = LOOKS[s] ?: "",
-            plateAlpha = if (s in SEE_THROUGH) 1f - prefs.glassIconTransparency / 100f else 1f,
-        )
-        private val MODES = listOf(
-            com.oneuiclone.home.icons.IconFactory.MODE_AUTO to "Auto",
-            com.oneuiclone.home.icons.IconFactory.MODE_LIGHT to "Light",
-            com.oneuiclone.home.icons.IconFactory.MODE_DARK to "Dark",
-        )
-        private val MODE_SUMMARIES = listOf(
-            "Light or dark with your phone's dark mode",
-            "Light icons, in dark mode too",
-            "Dark icons, in light mode too",
-        )
-
-        fun style(prefs: Prefs) = when {
-            prefs.darkIcons -> 3; !prefs.themedIcons -> 0
-            prefs.iconLook.isNotEmpty() -> LOOKS.entries.firstOrNull { it.value == prefs.iconLook }?.key ?: 1
-            prefs.minimalIcons -> 4; prefs.glassIcons -> 2; else -> 1
-        }
-    }
 
     private lateinit var preview: StylePreview
     private lateinit var dockStrip: PreviewCard
     private var built = false
     /** Slider positions while dragged, previewed before they're saved. */
-    private var liveTransparency: Int? = null
     private var liveScale: Int? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,56 +32,22 @@ class IconThemeActivity : OneUiPage() {
     override fun build() {
         // the icon shape changed while this page was away: show the new one in the shape row too
         if (built && prefs.iconShape != shapeShown) { recreate(); return }
-        if (!built) { built = true; shapeShown = prefs.iconShape; layout() } else { onReturn?.invoke(style(prefs)); colourShown?.invoke(); shapeLinkShown() }
+        if (!built) { built = true; shapeShown = prefs.iconShape; layout() } else shapeLinkShown()
         preview.load { refreshAll() }
     }
 
     /** The icon shape the page was laid out with. */
     private var shapeShown = ""
 
-    /** Shows the saved theme in the Icon theme row, and the rows that go with it. */
-    private var onReturn: ((Int) -> Unit)? = null
-
     private fun stripWidth() = resources.displayMetrics.widthPixels - dp(12f) * 2 - dp(14f) * 2
 
-    /** The dock strip and the Icon theme card's tile (the tile only once a change is let go, not on every slider step). */
-    private fun refreshAll() { refreshDock(); refreshThemeTile() }
-
-    private lateinit var themeTile: PreviewCard
-    private fun themeTileSize() = dp(88f)
-    private fun refreshThemeTile() = preview.themeTiles(listOf(StylePreview.Look.of(prefs)), themeTileSize(), themeTileSize()) { _, b -> themeTile.bitmap = b }
+    private fun refreshAll() = refreshDock()
 
     /** Shows the folder and widget shapes (set in Folders & widgets) in the Icon shape card's link. */
     private var shapeLinkShown: () -> Unit = {}
 
-    private fun refreshDock() = preview.render(StylePreview.Look.of(prefs, iconScale = liveScale ?: prefs.iconScale,
-        transparency = liveTransparency ?: prefs.glassIconTransparency), stripWidth() / 3, stripWidth()) { _, dock -> dockStrip.bitmap = dock }
-
-    /**
-     * Icon colour (Themed and Frosted): a row with the colour in a swatch; tapping it opens the Icon colour page
-     * ([IconColourActivity]). Returns a function that shows or hides the row; [onReturn] shows a colour picked there.
-     */
-    private fun colourRow(): (Boolean) -> Unit {
-        val paletteColour = getColor(android.R.color.system_accent1_400)
-        val shown = { if (prefs.themeColor != 0) prefs.themeColor else paletteColour }
-        val swatch = SwatchDot(this).apply { color = shown() }
-        val chevron = android.widget.ImageView(this).apply { setImageDrawable(Chevron(sub, dp(10f), d, right = true)) }
-        val trailing = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            addView(swatch, LinearLayout.LayoutParams(dp(26f), dp(26f)))
-            addView(chevron, LinearLayout.LayoutParams(dp(10f), dp(10f)).apply { marginStart = dp(14f) })
-        }
-        val r = row("Icon colour", IconColourActivity.name(prefs.themeColor), sub, trailing, {
-            startActivity(android.content.Intent(this, IconColourActivity::class.java))
-        })
-        val summary = (r.getChildAt(0) as LinearLayout).getChildAt(1) as android.widget.TextView
-        colourShown = { swatch.color = shown(); summary.text = IconColourActivity.name(prefs.themeColor) }
-        return { on -> r.visibility = if (on) View.VISIBLE else View.GONE }
-    }
-
-    /** Shows the saved colour in the Icon colour row (after the Icon colour page). */
-    private var colourShown: (() -> Unit)? = null
+    private fun refreshDock() = preview.render(StylePreview.Look.of(prefs, iconScale = liveScale ?: prefs.iconScale),
+        stripWidth() / 3, stripWidth()) { _, dock -> dockStrip.bitmap = dock }
 
     /**
      * Icon shape: every shape as a tile, always open (tap one to use it); under them, for any shape but the squircle,
@@ -261,67 +133,6 @@ class IconThemeActivity : OneUiPage() {
         }
     }
 
-    /**
-     * Icon theme: the whole card is the button into the theme gallery (mockup D, 0.281): the theme in use on four of
-     * your apps, "Tap to change", its name, how many themes there are, and a round filled arrow, on a card with an
-     * accent rim and a faint accent wash that sinks a little while pressed.
-     */
-    private fun themeCard(): (Int) -> Unit {
-        groupHeader("Icon theme")
-        lateinit var shown: (Int) -> Unit
-        card {
-            val c = current ?: return@card
-            c.orientation = LinearLayout.HORIZONTAL
-            c.gravity = android.view.Gravity.CENTER_VERTICAL
-            c.setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
-            c.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(androidx.core.graphics.ColorUtils.blendARGB(cardColor, primary, if (night) 0.07f else 0.06f), cardColor, cardColor)).apply {
-                cornerRadius = 26f * d
-                setStroke((1.5f * d).toInt().coerceAtLeast(1), (primary and 0x00FFFFFF) or (if (night) 0x52000000 else 0x47000000))
-            }
-            themeTile = PreviewCard(this, dp(18f).toFloat(), if (night) 0xFF242426.toInt() else 0xFFEDEDF0.toInt()).apply { contentDescription = "Your icons in this theme" }
-            c.addView(themeTile, LinearLayout.LayoutParams(themeTileSize(), themeTileSize()))
-            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            col.addView(android.widget.TextView(this).apply {
-                text = "Tap to change"; setTextColor(primary); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
-                typeface = com.oneuiclone.home.ui.Fonts.ui(this@IconThemeActivity, 600)
-            })
-            val name = android.widget.TextView(this).apply {
-                setTextColor(this@IconThemeActivity.text); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 21f)
-                typeface = com.oneuiclone.home.ui.Fonts.ui(this@IconThemeActivity, 650); setPadding(0, dp(2f), 0, 0)
-                isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END
-            }
-            col.addView(name)
-            col.addView(android.widget.TextView(this).apply {
-                text = "${STYLES.size} themes to choose from"
-                setTextColor(if (night) 0xFFB8B8B8.toInt() else sub); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
-                typeface = com.oneuiclone.home.ui.Fonts.ui(this@IconThemeActivity, 400); setPadding(0, dp(4f), 0, 0)
-            })
-            c.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14f); marginEnd = dp(14f) })
-            // the round filled arrow: Material's rounded arrow_forward on the accent
-            c.addView(View(this).apply {
-                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(primary) }
-                foreground = android.graphics.drawable.InsetDrawable(GlyphDrawable(ARROW_GLYPH, onPrimary, dp(22f)), dp(13f))
-                elevation = 3f * d
-                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-            }, LinearLayout.LayoutParams(dp(48f), dp(48f)))
-            c.foreground = ripple()
-            c.stateListAnimator = android.animation.StateListAnimator().apply {
-                fun sink(to: Float, ms: Long) = android.animation.AnimatorSet().apply {
-                    playTogether(android.animation.ObjectAnimator.ofFloat(c, View.SCALE_X, to), android.animation.ObjectAnimator.ofFloat(c, View.SCALE_Y, to))
-                    duration = ms; interpolator = android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
-                }
-                addState(intArrayOf(android.R.attr.state_pressed), sink(0.98f, 120))
-                addState(intArrayOf(), sink(1f, 220))
-            }
-            c.contentDescription = "Icon theme. Tap to change"
-            c.setOnClickListener { startActivity(android.content.Intent(this, IconThemePickerActivity::class.java)) }
-            register("Icon theme", c)
-            shown = { s -> name.text = STYLES[s] }
-        }
-        return shown
-    }
-
     /** An icon shape (IconShape) filled in [color], as big as the view. */
     private class ShapeGlyph(context: android.content.Context, color: Int) : View(context) {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
@@ -337,6 +148,43 @@ class IconThemeActivity : OneUiPage() {
             com.oneuiclone.home.icons.IconShape.path(path, width / 2f, height / 2f, s, shape)
             canvas.drawPath(path, paint)
         }
+    }
+
+    /** App labels: a button each for Home and the Apps screen, lit while that screen shows them. */
+    private fun labelButtons() {
+        val c = current ?: return
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18f), dp(10f), dp(18f), dp(16f)) }
+        column.addView(android.widget.TextView(this).apply {
+            text = "App labels"; setTextColor(this@IconThemeActivity.text)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = com.oneuiclone.home.ui.Fonts.ui(this@IconThemeActivity, 400)
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun button(name: String, on: Boolean, set: (Boolean) -> Unit) = android.widget.TextView(this).apply {
+            text = name
+            gravity = android.view.Gravity.CENTER
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = com.oneuiclone.home.ui.Fonts.ui(this@IconThemeActivity, 600)
+            fun show(v: Boolean) {
+                isSelected = v
+                stateDescription = if (v) "On" else "Off"
+                setTextColor(if (v) onPrimary else this@IconThemeActivity.text)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 100f * d
+                    setColor(if (v) primary else android.graphics.Color.TRANSPARENT)
+                    setStroke(dp(1f), if (v) primary else sub)
+                }
+            }
+            show(on)
+            setOnClickListener { val v = !isSelected; show(v); set(v) }
+        }
+        row.addView(button("Homescreen", prefs.homeLabels) { prefs.homeLabels = it; refreshAll() },
+            LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(6f) })
+        row.addView(button("AppsScreen", prefs.appsLabels) { prefs.appsLabels = it },
+            LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginStart = dp(6f) })
+        column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10f) })
+        register("App labels", column)
+        c.addView(column)
     }
 
     private fun layout() {
@@ -360,80 +208,20 @@ class IconThemeActivity : OneUiPage() {
             // the cards below slide along as the shape tiles open and close
             layoutTransition = android.animation.LayoutTransition().apply { enableTransitionType(android.animation.LayoutTransition.CHANGING) }
         }
-        val themeShown = themeCard()
-        shapeCard()
-        val style = style(prefs)
-        val optionsHead = groupHeader("${STYLES[style]} options").getChildAt(0) as android.widget.TextView
+        groupHeader("Icon theme")
         card {
-            lateinit var modeRows: List<View>
-            lateinit var anyRows: List<View>
-            lateinit var frostedRows: List<View>
-            lateinit var comicRows: List<View>
-            lateinit var contourRows: List<View>
-            lateinit var colourRows: (Boolean) -> Unit
-            fun showFor(s: Int) {
-                colourRows(s in COLOURED)
-                modeRows.forEach { it.visibility = if (s in LIGHT_AND_DARK) View.VISIBLE else View.GONE }
-                anyRows.forEach { it.visibility = if (s > 0) View.VISIBLE else View.GONE }
-                frostedRows.forEach { it.visibility = if (s in SEE_THROUGH) View.VISIBLE else View.GONE }
-                comicRows.forEach { it.visibility = if (s == COMIC) View.VISIBLE else View.GONE }
-                contourRows.forEach { it.visibility = if (s in CONTOURED) View.VISIBLE else View.GONE }
+            toggle("Dark icons", "Every app on a dark plate, on Home, the Apps screen and search.", prefs.darkIcons) {
+                prefs.darkIcons = it; refreshAll()
             }
-            // the themes have their own page (IconThemePickerActivity); coming back shows the one picked there
-            themeShown(style)
-            onReturn = { s -> themeShown(s); optionsHead.text = "${STYLES[s]} options"; showFor(s) }
-            colourRows = colourRow()
-            modeRows = added {
-                val mode = MODES.indexOfFirst { it.first == prefs.iconMode }.coerceAtLeast(0)
-                dropdown("Light or dark", MODES.map { it.second }, mode, MODE_SUMMARIES) { m ->
-                    prefs.iconMode = MODES[m].first; refreshAll()
-                }
-            }
-            comicRows = added {
-                toggle("Comic border", "The black ink outline around each icon.", prefs.comicBorder) {
-                    prefs.comicBorder = it; refreshAll()
-                }
-            }
-            contourRows = added {
-                toggle("Icon contour", "The soft light and shading along the edge of each icon. Off for a plain, flat look.", prefs.iconShine) {
-                    prefs.iconShine = it; refreshAll()
-                }
-            }
-            anyRows = added {
-                toggle("Apply to Apps screen and search", "Use these icons on the Apps screen and in search too, not just on Home.", prefs.themeAppsScreen) {
-                    prefs.themeAppsScreen = it
-                }
-            }
-            frostedRows = added {
-                slider("Icon transparency", prefs.glassIconTransparency, 0, 100, onLive = { liveTransparency = it; refreshDock() }) {
-                    prefs.glassIconTransparency = it; liveTransparency = null; refreshAll()
-                }
-            }
-            showFor(style)
-            // rows come and go smoothly as the style changes
-            current?.layoutTransition = android.animation.LayoutTransition()
         }
+        shapeCard()
         groupHeader("Size and labels")
         card {
             slider("Icon size", prefs.iconScale, 85, 115, onLive = { liveScale = it; refreshDock() }) {
                 prefs.iconScale = it; liveScale = null; refreshAll()
+            }
             slider("Label size", prefs.labelScale, 80, 130) { prefs.labelScale = it }
-            }
-            
-            // Home labels: On, Off, or While touching (off, with names fading in while a finger is on Home; 0.263)
-            val labels = when { prefs.homeLabels -> 0; prefs.homeLabelsPeek -> 2; else -> 1 }
-            segmented("App labels on Home screen", listOf("On", "Off", "While touching"), labels, listOf(
-                "App names under the icons on Home",
-                "No app names on Home",
-                "No app names on Home until your finger is on it, then they fade in",
-            )) { i ->
-                when (i) {
-                    0 -> prefs.homeLabels = true
-                    1 -> { prefs.homeLabels = false; prefs.homeLabelsPeek = false }
-                    else -> { prefs.homeLabels = false; prefs.homeLabelsPeek = true }
-                }
-            }
-            toggle("App labels on Apps screen", null, prefs.appsLabels) { prefs.appsLabels = it }
+            labelButtons()
         }
         // Icon check (temporary, 0.168) is in Settings › Backup & advanced since 0.263
         val scroll = ScrollView(this).apply { addView(list); isVerticalScrollBarEnabled = false; clipToPadding = false }

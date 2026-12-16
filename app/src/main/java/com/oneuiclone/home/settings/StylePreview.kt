@@ -7,14 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
@@ -41,7 +39,6 @@ import com.oneuiclone.home.ui.Fonts
 import com.oneuiclone.home.ui.HomeSearchButton
 import com.oneuiclone.home.ui.IconView
 import com.oneuiclone.home.ui.LargeFolderIconView
-import com.oneuiclone.home.ui.PageIndicator
 import com.oneuiclone.home.ui.WallpaperLayer
 import com.oneuiclone.home.ui.WidgetGlass
 import com.oneuiclone.home.widgets.WidgetStyles
@@ -58,26 +55,10 @@ import java.util.concurrent.Executors
 class StylePreview(private val activity: Activity) {
 
     /** The icon settings being previewed (sliders preview before they're saved). */
-    data class Look(val iconScale: Int, val themed: Boolean, val themeAll: Boolean, val plateAlpha: Float, val labels: Boolean, val dark: Boolean,
-                    val minimal: Boolean, val look: String, val mode: String, val shape: String,
-                    val comicBorder: Boolean, val shine: Boolean, val themeColor: Int = 0) {
+    data class Look(val iconScale: Int, val labels: Boolean, val dark: Boolean, val shape: String) {
         companion object {
             /** The saved settings, with any slider being dragged in their place. */
-            fun of(prefs: Prefs, iconScale: Int = prefs.iconScale, transparency: Int = prefs.glassIconTransparency) = Look(
-                iconScale = iconScale,
-                themed = prefs.themedIcons,
-                themeAll = prefs.themeAllApps,
-                plateAlpha = if (prefs.seeThroughPlates) 1f - transparency / 100f else 1f,
-                labels = prefs.homeLabels,
-                dark = prefs.darkIcons,
-                minimal = prefs.minimalIcons,
-                look = prefs.iconLook,
-                mode = prefs.iconMode,
-                shape = prefs.iconShape,
-                comicBorder = prefs.comicBorder,
-                shine = prefs.iconShine,
-                themeColor = prefs.themeColor,
-            )
+            fun of(prefs: Prefs, iconScale: Int = prefs.iconScale) = Look(iconScale, prefs.homeLabels, prefs.darkIcons, prefs.iconShape)
         }
     }
 
@@ -215,39 +196,6 @@ class StylePreview(private val activity: Activity) {
     fun homeView(look: Look, bright: Boolean, done: (View) -> Unit) =
         withIcons(look) { l, dp, made -> done(buildHome(l, dp, look, made, bright)) }
 
-    /**
-     * What the App opening animation page plays (0.262): the wallpaper (display-sized), Home's first page on a clear
-     * background at [scale] of the display, and the app it opens: a dock app near the middle (else any app on the
-     * page), its icon and where that sits on the display.
-     */
-    class OpenScene(val wallpaper: Bitmap, val home: Bitmap, val scale: Float, val key: AppKey, val label: String,
-                    val icon: Bitmap, val iconRect: android.graphics.RectF, val width: Int, val height: Int)
-
-    fun openScene(look: Look, scale: Float, done: (OpenScene?) -> Unit) = withIcons(look) { l, dp, made ->
-        val root = buildHome(l, dp, look, made, bright(l))
-        val icons = ArrayList<IconView>()
-        fun walk(v: View) {
-            if (v is IconView && v !is FolderIconView && v.icon != null) icons += v
-            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
-        }
-        walk(root)
-        val rects = icons.map { v ->
-            val r = Rect(v.iconLeft(), v.iconTop(), v.iconLeft() + v.iconSizePx(), v.iconTop() + v.iconSizePx())
-            root.offsetDescendantRectToMyCoords(v, r)
-            v to r
-        }
-        // the dock's middle app (lowest row, nearest the centre)
-        val pick = rects.maxWithOrNull(compareBy<Pair<IconView, Rect>> { it.second.top / (dp.cellHeight / 2) }
-            .thenBy { -kotlin.math.abs(it.second.centerX() - width / 2) })
-        val app = pick?.let { (v, _) -> made.entries.firstOrNull { it.value === v.icon } }
-        if (pick == null || app == null) { done(null); return@withIcons }
-        val wall = l.home ?: gradient(l.homeColors)
-        val home = Bitmap.createBitmap((width * scale).toInt(), (height * scale).toInt(), Bitmap.Config.ARGB_8888)
-        Canvas(home).apply { scale(scale, scale); root.draw(this) }
-        done(OpenScene(wall, home, scale, app.key, l.drawables[app.key]?.first ?: "", app.value,
-            android.graphics.RectF(pick.second), width, height))
-    }
-
     /** Frosted folders, plates and the search pill blur [full] (a display-sized wallpaper) from now on. */
     fun rebuildGlass(full: Bitmap) = glass.rebuild(full)
 
@@ -256,7 +204,7 @@ class StylePreview(private val activity: Activity) {
         val l = loaded ?: return
         val gen = ++generation
         val dp = profile(look.iconScale)
-        val key = listOf(dp.iconSizePx, look.themed, look.themeAll, look.plateAlpha, look.dark, look.minimal, look.look, look.mode, look.shape, look.comicBorder, look.shine, look.themeColor, iconFactory.isNight())
+        val key = listOf(dp.iconSizePx, look.dark, look.shape, iconFactory.isNight())
         val use = { made: Map<AppKey, Bitmap> -> if (gen == generation) then(l, dp, made) }
         if (key == iconsFor) { use(icons); return }
         io.execute {
@@ -269,92 +217,13 @@ class StylePreview(private val activity: Activity) {
         }
     }
 
-    /** Home's icons in [look], at [dp]'s size, in [look]'s Icon colour. Off the main thread (on [io]). */
+    /** Home's icons in [look], at [dp]'s size. Off the main thread (on [io]). */
     private fun makeIcons(l: Loaded, dp: DeviceProfile, look: Look): Map<AppKey, Bitmap> {
         val night = iconFactory.isNight()
-        iconFactory.ownColour = look.themeColor
-        return l.drawables.mapValues { (k, v) ->
-            iconFactory.homeIcon(v.second, dp.iconSizePx, night, look.themed, look.themeAll, look.plateAlpha, look.dark, k.component.packageName, look.minimal, look.look, look.mode).first
-        }
+        return l.drawables.mapValues { (k, v) -> iconFactory.homeIcon(v.second, dp.iconSizePx, night, look.dark, k.component.packageName).first }
     }
 
-    private var stripsGen = 0
-
-    /**
-     * The dock strip ([render]'s second bitmap) at [dockWidth] for each of [looks], handed to [done] together (main
-     * thread) once all are drawn; a newer call supersedes it. Runs apart from [render], so neither cancels the other.
-     */
-    fun dockStrips(looks: List<Look>, dockWidth: Int, done: (List<Bitmap>) -> Unit) {
-        val l = loaded ?: return
-        val gen = ++stripsGen
-        io.execute {
-            val sets = looks.map { look -> profile(look.iconScale).let { dp -> dp to makeIcons(l, dp, look) } }
-            main.post {
-                if (io.isShutdown || gen != stripsGen || loaded !== l) return@post
-                done(looks.indices.map { i ->
-                    val (dp, made) = sets[i]
-                    drawDock(l, dp, buildHome(l, dp, looks[i], made, bright(l)), dockWidth)
-                })
-            }
-        }
-    }
-
-    /**
-     * Any Icon colour in the dock strip at once, mixed from the strip drawn with black plates ([black]) and with
-     * white ones ([white]), with nothing else different. Each pixel of the strip is a fixed blend of the plate colour
-     * and things that don't change with it (glyph, wallpaper, glass, contour, edges, scaling): for each channel,
-     * pixel = black + (white − black) × plate / 255. That holds for Themed and Frosted with a picked colour (Theme all
-     * apps' deep tone is the plate at half brightness, also a blend); the colour palette's own colour isn't mixed
-     * this way (its deep tone is a separate palette colour), so it gets its own strip. Off by at most a level of 255
-     * from drawing it outright, from rounding.
-     */
-    class Recolour(black: Bitmap, white: Bitmap) {
-        private val w = black.width
-        private val h = black.height
-        private val n = w * h
-        private val base = IntArray(n).also { black.getPixels(it, 0, w, 0, 0, w, h) }
-        private val dr = ShortArray(n)
-        private val dg = ShortArray(n)
-        private val db = ShortArray(n)
-        /** Pixels that change with the colour (the plates); the rest (wallpaper) is copied as it is. */
-        private val moves: IntArray
-        private val px = base.copyOf()
-        private val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-
-        init {
-            val wp = IntArray(n).also { white.getPixels(it, 0, w, 0, 0, w, h) }
-            val list = IntArray(n)
-            var m = 0
-            for (i in 0 until n) {
-                val b = base[i]; val c = wp[i]
-                val r = ((c shr 16) and 0xFF) - ((b shr 16) and 0xFF)
-                val g = ((c shr 8) and 0xFF) - ((b shr 8) and 0xFF)
-                val bl = (c and 0xFF) - (b and 0xFF)
-                if (r != 0 || g != 0 || bl != 0) {
-                    dr[i] = r.toShort(); dg[i] = g.toShort(); db[i] = bl.toShort(); list[m++] = i
-                }
-            }
-            moves = list.copyOf(m)
-        }
-
-        /** The strip in [colour] (opaque ARGB). Reuses one bitmap: what it returned before changes with it. */
-        fun mix(colour: Int): Bitmap {
-            val kr = ((colour shr 16) and 0xFF) / 255f
-            val kg = ((colour shr 8) and 0xFF) / 255f
-            val kb = (colour and 0xFF) / 255f
-            for (i in moves) {
-                val b = base[i]
-                val r = (((b shr 16) and 0xFF) + dr[i] * kr + 0.5f).toInt().coerceIn(0, 255)
-                val g = (((b shr 8) and 0xFF) + dg[i] * kg + 0.5f).toInt().coerceIn(0, 255)
-                val bl = ((b and 0xFF) + db[i] * kb + 0.5f).toInt().coerceIn(0, 255)
-                px[i] = (b and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or bl
-            }
-            out.setPixels(px, 0, w, 0, 0, w, h)
-            return out
-        }
-    }
-
-    /** Home's first page, dock, search button and dots, laid out at the full display size. */
+    /** Home's first page, dock and search button, laid out at the full display size. */
     private fun buildHome(l: Loaded, dp: DeviceProfile, look: Look, made: Map<AppKey, Bitmap>, bright: Boolean): FrameLayout {
         val root = FrameLayout(activity)
         val page = CellLayout(activity, dp.homeCols, dp.homeRows).apply {
@@ -373,7 +242,6 @@ class StylePreview(private val activity: Activity) {
                 IconView(activity, dp).apply {
                     this.icon = icon
                     label = l.drawables[item.key]?.first ?: ""
-                    if (needsGlass(look)) plateGlass = glass
                 }
             }
             is HomeItem.Folder -> {
@@ -381,23 +249,13 @@ class StylePreview(private val activity: Activity) {
                 (if (item.large) LargeFolderIconView(activity, dp).apply {
                     folderId = item.id
                     apps = content.map { it.first to it.second }
-                    if (needsGlass(look)) plateGlass = this@StylePreview.glass
                     hasCustomTint = item.color != 0
                 } else FolderIconView(activity, dp).apply { previews = content.map { it.first } }).apply {
                     label = item.title
-                    val seeThrough = look.themed && !look.dark && (look.plateAlpha < 1f || look.look == IconFactory.LOOK_CLEAR_COLOUR)
-                    if (this !is LargeFolderIconView && item.color == 0 && seeThrough) {
-                        val acc = if (look.themeColor != 0) look.themeColor else IconFactory.themeAccent(activity)
-                        val ta = look.plateAlpha * (if (look.look == IconFactory.LOOK_CLEAR_COLOUR) (1f + IconFactory.CLEAR_VEIL_FOOT) / 2f else 1f)
-                        bgColor = (acc and 0x00FFFFFF) or ((ta.coerceIn(0f, 1f) * 255).toInt() shl 24)
-                        fillOpacity = 1f
-                        glass = this@StylePreview.glass
-                    } else {
-                        if (item.color != 0) bgColor = item.color
-                        val t = WidgetStyles.folderTransparency(activity, item.id)
-                        fillOpacity = if (t == null) 1f else 1f - t / 100f
-                        glass = if (this is LargeFolderIconView || t != null) this@StylePreview.glass else null
-                    }
+                    if (item.color != 0) bgColor = item.color
+                    val t = WidgetStyles.folderTransparency(activity, item.id)
+                    fillOpacity = if (t == null) 1f else 1f - t / 100f
+                    glass = if (this is LargeFolderIconView || t != null) this@StylePreview.glass else null
                 }
             }
             is HomeItem.Widget -> ShotView(activity, widgetCaptures[item.appWidgetId], this@StylePreview.glass, dp.dp(20f))
@@ -414,23 +272,16 @@ class StylePreview(private val activity: Activity) {
             }
         }
 
-        // the search button with the page dots beside it, as Launcher.buildViews places them
+        // the search button, as Launcher.buildViews places it
         val search = HomeSearchButton(activity, dp, activity.getString(com.oneuiclone.home.R.string.search_hint)).apply {
             glassTransparency = WidgetStyles.FOLDER_DEFAULT_TRANSPARENCY / 100f
             glass = this@StylePreview.glass
         }
-        val indicator = PageIndicator(activity, dp.indicatorSlotPx * 0.7f, dp.indicatorDotPx).apply {
-            opacity = 0.8f; count = l.pages; darkDots = bright
-            leadingGapPx = dp.dp(6f)
-            onLeadingMoved = { x -> search.translationX = x }
-            leadingPx = search.pillWidth.toFloat()
-            setPage(0, false)
-        }
-        root.addView(indicator, FrameLayout.LayoutParams(MATCH_PARENT, dp.indicatorRect.height()).apply { topMargin = dp.indicatorRect.top })
         root.addView(search, FrameLayout.LayoutParams(search.pillWidth, search.pillHeight).apply {
-            topMargin = dp.indicatorRect.top + (dp.indicatorRect.height() - search.pillHeight) / 2
+            topMargin = dp.pillRowRect.top + (dp.pillRowRect.height() - search.pillHeight) / 2
+            gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
         })
-        if (Prefs(activity).hideSearchRow) { indicator.visibility = View.INVISIBLE; search.visibility = View.INVISIBLE }
+        if (Prefs(activity).hideSearchRow) search.visibility = View.INVISIBLE
 
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
         root.layout(0, 0, width, height)
@@ -471,71 +322,31 @@ class StylePreview(private val activity: Activity) {
         return dockOut
     }
 
-    /**
-     * One tile per look in [looks], [w]×[h]: four of Home's apps (the dock's first) in that look, two by two, on a piece
-     * of the wallpaper; each goes to [done] (main thread) as it's made. Glass looks get the wallpaper blurred under
-     * their plates, as Home draws it.
-     */
-    fun themeTiles(looks: List<Look>, w: Int, h: Int, done: (Int, Bitmap) -> Unit) = themeTiles(looks, w, h, false, done)
-
-    /** [themeTiles] on a clear background when [clear] (the Settings hub's Icons tile, which has the wallpaper under it). */
-    fun themeTiles(looks: List<Look>, w: Int, h: Int, clear: Boolean, done: (Int, Bitmap) -> Unit) {
+    /** Four of Home's apps (the dock's first) in [look], two by two on a clear [w]×[h] tile; [done] on the main thread. */
+    fun iconTile(look: Look, w: Int, h: Int, done: (Bitmap) -> Unit) {
         val l = loaded ?: return
         val apps = (l.items.filter { it.container == Container.HOTSEAT }.sortedBy { it.x } +
             l.items.filter { it.container == Container.WORKSPACE }.sortedWith(compareBy({ it.y }, { it.x })))
             .filterIsInstance<HomeItem.App>().map { it.key }
             .plus(l.folders.values.flatten())
             .distinct().filter { it in l.drawables }.take(4)
-        val wall = l.home ?: gradient(l.homeColors)
         io.execute {
-            // the wallpaper around the middle of the screen, where the icons sit
-            val cw = (width * 0.8f).toInt()
-            val ch = (cw * h / w.toFloat()).toInt().coerceAtMost(wall.height)
-            val sx = (wall.width - cw) / 2
-            val sy = ((wall.height - ch) * 0.55f).toInt()
-            val patch = Bitmap.createScaledBitmap(Bitmap.createBitmap(wall, sx.coerceAtLeast(0), sy.coerceAtLeast(0),
-                cw.coerceAtMost(wall.width), ch), w, h, true)
-            // Home's glass (WidgetGlass: the whole wallpaper blurred and graded), placed as the patch is
-            val frost = if (looks.none { needsGlass(it) }) null else try {
-                WidgetGlass.blurred(width, height) { WallpaperLayer.drawFramed(it, wall); true }
-            } catch (e: Exception) { null }
-            val frostPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            if (frost != null) frostPaint.shader = BitmapShader(frost, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                setLocalMatrix(Matrix().apply {
-                    setScale(width / frost.width.toFloat(), height / frost.height.toFloat())
-                    postTranslate(-sx.coerceAtLeast(0).toFloat(), -sy.coerceAtLeast(0).toFloat())
-                    postScale(w / cw.coerceAtMost(wall.width).toFloat(), h / ch.toFloat())
-                })
-            }
-            val plate = Path()
             val night = iconFactory.isNight()
             val size = (h * 0.36f).toInt()
             val gap = size * 0.24f
             val left = (w - size * 2 - gap) / 2f
             val top = (h - size * 2 - gap) / 2f
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            for ((i, look) in looks.withIndex()) {
-                if (io.isShutdown) return@execute
-                iconFactory.ownColour = look.themeColor
-                val out = if (clear) Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) else patch.copy(Bitmap.Config.ARGB_8888, true)
-                val c = Canvas(out)
-                for ((j, k) in apps.withIndex()) {
-                    val d = l.drawables[k]?.second ?: continue
-                    val icon = try {
-                        iconFactory.homeIcon(d, size, night, look.themed, look.themeAll, look.plateAlpha, look.dark,
-                            k.component.packageName, look.minimal, look.look, look.mode).first
-                    } catch (e: Exception) { continue }
-                    val x = left + (j % 2) * (size + gap)
-                    val y = top + (j / 2) * (size + gap)
-                    if (frost != null && needsGlass(look)) {
-                        plate.set(IconFactory.maskPath(size.toFloat()))
-                        plate.offset(x, y)
-                        c.drawPath(plate, frostPaint)
-                    }
-                    c.drawBitmap(icon, x, y, paint)
-                }
-                main.post { if (!io.isShutdown) done(i, out) }
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(out)
+            for ((j, k) in apps.withIndex()) {
+                val d = l.drawables[k]?.second ?: continue
+                val icon = try {
+                    iconFactory.homeIcon(d, size, night, look.dark, k.component.packageName).first
+                } catch (e: Exception) { continue }
+                c.drawBitmap(icon, left + (j % 2) * (size + gap), top + (j / 2) * (size + gap), paint)
             }
+            main.post { if (!io.isShutdown) done(out) }
         }
     }
 
@@ -546,9 +357,6 @@ class StylePreview(private val activity: Activity) {
     }
     private var wallGradient: Bitmap? = null
     private var wallGradientFor: Any? = null
-
-    /** Looks whose plates show the blurred wallpaper through them (Frosted, Stencil, Clear Colour), as Home draws them. */
-    private fun needsGlass(look: Look) = look.themed && (look.plateAlpha < 1f || look.look in IconFactory.GLASS_LOOKS)
 
     /** The lock screen: its wallpaper under a large stacked clock and the date. */
     fun renderLock(outWidth: Int): Bitmap? {

@@ -10,20 +10,16 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import com.oneuiclone.home.AppBubbles
-import com.oneuiclone.home.AppUpdate
 import com.oneuiclone.home.BadgeService
 import com.oneuiclone.home.R
 import com.oneuiclone.home.WallpaperActivity
@@ -33,8 +29,8 @@ import com.oneuiclone.home.ui.FolderIconView
 
 /**
  * The Settings hub's sections (0.263, the approved "Settings hub" mockup): Layout, Gestures, Search, Folders & widgets,
- * Badges & bubbles, Permissions & setup, Backup & advanced and About, one per [EXTRA_SECTION]. The rows and what they do
- * are the old Settings page's, moved here (Motion is [OpeningAnimationActivity], Wallpaper [WallpaperStyleActivity] and
+ * Badges, Permissions & setup, Backup & advanced and About, one per [EXTRA_SECTION]. The rows and what they do
+ * are the old Settings page's, moved here (Wallpaper [WallpaperStyleActivity] and
  * Icons [IconThemeActivity]). Rebuilt on every resume, at the same scroll position.
  */
 class SettingsSectionActivity : OneUiPage() {
@@ -61,18 +57,17 @@ class SettingsSectionActivity : OneUiPage() {
             GESTURES -> "Gestures"
             SEARCH -> "Search"
             FOLDERS -> "Folders & widgets"
-            BADGES -> "Badges & bubbles"
+            BADGES -> "Badges"
             PERMISSIONS -> "Permissions & setup"
             BACKUP -> "Backup & advanced"
             CUSTOMIZATION -> "Customization"
             else -> "About"
         }
 
-        /** The six setup steps' state, in setup's order (Home app, wallpaper, bubbles, notification access, usage, contacts). */
+        /** The five setup steps' state, in setup's order (Home app, wallpaper, notification access, usage, contacts). */
         fun permissions(context: Context): List<Boolean> = listOf(
             SetupActivity.isHome(context),
             com.oneuiclone.home.ui.WallpaperLayer.hasOwnCopy(context),
-            AppBubbles.ready(context),
             BadgeService.isEnabled(context),
             com.oneuiclone.home.model.AppUsage(context).systemAllowed,
             SetupActivity.contactsAllowed(context),
@@ -81,23 +76,6 @@ class SettingsSectionActivity : OneUiPage() {
 
     private val section get() = intent.getStringExtra(EXTRA_SECTION) ?: ABOUT
     private val appName get() = getString(R.string.app_name)
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        AppUpdate.init(this)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (section == ABOUT) AppUpdate.onResumed(this)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        handler.removeCallbacksAndMessages(null)
-    }
-
     override fun build() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12f), 0, dp(12f), dp(24f)) }
         appBar(title(this, section))
@@ -164,40 +142,14 @@ class SettingsSectionActivity : OneUiPage() {
             current?.let { register(title, it) }
         }
     }
-    private val padSteps = listOf(0, 8, 16, 24, 32, 40, 56)
-
-    /** A row whose pill shows [value] dp; tapping the row or the pill steps to the next value. */
-    private fun padRow(title: String, summary: String, value: Int, set: (Int) -> Unit) {
-        val next = { set(padSteps[(padSteps.indexOf(value).coerceAtLeast(0) + 1) % padSteps.size]); build() }
-        row(title, summary, sub, pill(if (value == 0) "None" else "$value dp", ghost = true) { next() }, { next() })
-    }
-    private val offSteps = (-24..40 step 4).toList()
-    private val offLabel = { v: Int -> if (v == 0) "Default" else if (v > 0) "+$v dp" else "$v dp" }
-
-    private fun stepRow(title: String, summary: String, steps: List<Int>, value: Int, label: (Int) -> String, set: (Int) -> Unit) {
-        val next = { set(steps[(steps.indexOf(value).let { if (it < 0) 0 else it } + 1) % steps.size]); build() }
-        row(title, summary, sub, pill(label(value), ghost = true) { next() }, { next() })
-    }
     private fun layoutPage() {
         gridTiles("Home screen grid", prefs.homeCols, prefs.homeRows) { (c, r) -> prefs.homeCols = c; prefs.homeRows = r }
         gridTiles("Apps screen grid", prefs.appsCols, prefs.appsRows) { (c, r) -> prefs.appsCols = c; prefs.appsRows = r }
         groupHeader("Home screen")
         card {
-            toggle("Hide search bar and page indicators", "Remove the Search button and page dots from the Home screen.", prefs.hideSearchRow) { prefs.hideSearchRow = it }
-            toggle("Icon press animation", "Icons next to the one you touch bounce away from your finger, including when you start swiping pages.", prefs.pressBounce) { prefs.pressBounce = it }
+            toggle("Hide search bar on Home screen", "Remove the Search button from the Home screen.", prefs.hideSearchRow) { prefs.hideSearchRow = it }
             toggle("Add new apps to Home screen", null, prefs.addNewApps) { prefs.addNewApps = it }
             toggle("Lock Home screen layout", "Prevent items on the Home screen from being removed or repositioned.", prefs.lockLayout) { prefs.lockLayout = it }
-        }
-        groupHeader("Strict grid")
-        card {
-            stepRow("Last label to search pill", "Gap under the last row of icons", offSteps, prefs.stLabelPill, offLabel) { prefs.stLabelPill = it }
-            stepRow("Search pill to dock plate", "Gap between the pill and the dock", offSteps, prefs.stPillPlate, offLabel) { prefs.stPillPlate = it }
-            stepRow("Dock icon spacing", "Bigger numbers bring the dock icons closer", offSteps, prefs.stDockSpacing, offLabel) { prefs.stDockSpacing = it }
-            stepRow("Dock plate from bottom", "Bigger numbers lift the dock", offSteps, prefs.stPlateBottom, offLabel) { prefs.stPlateBottom = it }
-        }
-        groupHeader("Apps screen")
-        card {
-            toggle("Letter rail", "Slide along the letters at the lower right of the Apps screen to jump to apps.", prefs.appsLetterRail) { prefs.appsLetterRail = it }
         }
         card { withIcon(linkRow("Restore an earlier layout", "In Backup & advanced") { open(BACKUP, "Restore Home screen layout") }, Glyphs.RESTORE) }
     }
@@ -231,14 +183,14 @@ class SettingsSectionActivity : OneUiPage() {
         groupHeader("Apps screen")
         card {
             valueSlider("Icon padding inside Apps screen", prefs.appsIconPad, 0, 40, " dp") { prefs.appsIconPad = it }
-            valueSlider("Apps screen transparency", prefs.appsTransparency, 0, 100, " %") { prefs.appsTransparency = it }
             valueSlider("Blur value", prefs.appsBlurAmount, 0, 100, " %") { prefs.appsBlurAmount = it }
             valueSlider("Apps search bar transparency", prefs.appsBarTransparency, 0, 100, " %") { prefs.appsBarTransparency = it }
             valueSlider("Apps search bar blur", prefs.appsBarBlur, 0, 100, " %") { prefs.appsBarBlur = it }
+            valueSlider("Apps screen icon spacing", prefs.appsIconSpacing, 0, 40, " dp") { prefs.appsIconSpacing = it }
         }
         groupHeader("App search")
         card {
-            valueSlider("Search transparency", prefs.searchTransparency, 0, 100, " %") { prefs.searchTransparency = it }
+            valueSlider("Blur value", prefs.searchBlurAmount, 0, 100, " %") { prefs.searchBlurAmount = it }
             valueSlider("Search bar transparency", prefs.searchBarTransparency, 0, 100, " %") { prefs.searchBarTransparency = it }
             valueSlider("Search bar blur", prefs.searchBarBlur, 0, 100, " %") { prefs.searchBarBlur = it }
         }
@@ -249,7 +201,6 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Icon side margin (Strict grid)", prefs.stSide, -24, 40, " dp") { prefs.stSide = it }
             valueSlider("Search pill padding (up +, down −)", prefs.pillLift, -24, 40, " dp") { prefs.pillLift = it }
             valueSlider("Search pill transparency", prefs.homePillTransparency, 0, 100, " %") { prefs.homePillTransparency = it }
-            valueSlider("Icons contour", prefs.iconContour45, 0, 100, " %") { prefs.iconContour45 = it }
         }
         groupHeader("Dock card")
         card {
@@ -258,7 +209,20 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Dock plate width (higher = narrower)", prefs.stPlateInset, -24, 40, " dp") { prefs.stPlateInset = it }
             valueSlider("Dock plate transparency", prefs.dockTransparency, 0, 100, " %") { prefs.dockTransparency = it }
             valueSlider("Dock plate blur", prefs.dockBlur, 0, 100, " %") { prefs.dockBlur = it }
-            valueSlider("Dock plate contour", prefs.dockContour, 0, 100, " %") { prefs.dockContour = it }
+        }
+        groupHeader("Strict grid")
+        card {
+            valueSlider("Last label to search pill", prefs.stLabelPill, -24, 40, " dp") { prefs.stLabelPill = it }
+            valueSlider("Search pill to dock plate", prefs.stPillPlate, -24, 40, " dp") { prefs.stPillPlate = it }
+            valueSlider("Dock icon spacing (higher = closer)", prefs.stDockSpacing, -24, 40, " dp") { prefs.stDockSpacing = it }
+            valueSlider("Dock plate from bottom (higher = lifted)", prefs.stPlateBottom, -24, 40, " dp") { prefs.stPlateBottom = it }
+        }
+        groupHeader("Glass")
+        card {
+            valueSlider("Glass refraction", prefs.glassRefraction, 0, 100, " %") { prefs.glassRefraction = it }
+            valueSlider("Glass reflection", prefs.glassReflection, 0, 100, " %") { prefs.glassReflection = it }
+            valueSlider("Glass rim", prefs.glassRim, 0, 100, " %") { prefs.glassRim = it }
+            valueSlider("Glass shadow", prefs.glassShadow, 0, 100, " %") { prefs.glassShadow = it }
         }
     }
     // ---------------------------------------------------------------- Gestures
@@ -339,14 +303,18 @@ class SettingsSectionActivity : OneUiPage() {
     private fun searchPage() {
         groupHeader("Results")
         card {
-            toggle("Web suggestions", "Show Google suggestions as you type. What you type is sent to Google.", prefs.webSuggestions) { prefs.webSuggestions = it }
+            toggle("Contacts in search", "Show people from your contacts in the app search.", prefs.contactsSearch) {
+                prefs.contactsSearch = it
+                if (it && !SetupActivity.contactsAllowed(this)) SetupActivity.askContacts(this)
+            }
+            toggle("Web search", "Google suggestions and web results in the app search. What you type is sent to Google.", prefs.webSuggestions) { prefs.webSuggestions = it }
             val usage = com.oneuiclone.home.model.AppUsage(this).systemAllowed
             linkRow("Most used apps first", if (usage) "Allowed · ranked by how often you open each app, wherever you open them from"
                 else "Allow usage access so search knows the apps you open most, wherever you open them from, and split-screen apps close cleanly") {
                 openUsageAccess()
             }
             val contacts = SetupActivity.contactsAllowed(this)
-            row("Contacts in search", if (contacts) "Allowed · find people from search" else "Not allowed yet · find people from search", primary,
+            row("Contacts permission", if (contacts) "Allowed · find people from search" else "Not allowed yet · find people from search", primary,
                 if (contacts) tick() else pill("Allow", ghost = true), {
                 if (contacts) openAppDetails() else SetupActivity.askContacts(this)
             })
@@ -377,7 +345,7 @@ class SettingsSectionActivity : OneUiPage() {
                 else -> "Off"
             }
             linkRow("Swipe to search", "$swipe · in Gestures") { open(GESTURES, if (prefs.swipeUpSearch && !prefs.swipeDownSearch) "Swipe up" else "Swipe down") }
-            linkRow("Search button on Home", "${if (prefs.hideSearchRow) "Hidden" else "Shown"} · in Layout") { open(LAYOUT, "Hide search bar and page indicators") }
+            linkRow("Search button on Home", "${if (prefs.hideSearchRow) "Hidden" else "Shown"} · in Layout") { open(LAYOUT, "Hide search bar on Home screen") }
         }
     }
 
@@ -447,7 +415,7 @@ class SettingsSectionActivity : OneUiPage() {
         }
     }
 
-    // ---------------------------------------------------------------- Badges & bubbles
+    // ---------------------------------------------------------------- Badges
 
     private val badgeStyles = listOf(Prefs.BADGE_ORANGE, Prefs.BADGE_MATCHED, Prefs.BADGE_QUIET)
 
@@ -481,19 +449,6 @@ class SettingsSectionActivity : OneUiPage() {
             if (quiet) { numbers.alpha = 0.4f; numbers.isClickable = false; (numbers.getChildAt(numbers.childCount - 1) as Switch).isEnabled = false }
             statusRow("Notification access", if (granted) "Allowed. Badges need it." else "Not allowed yet. Badges need it.", granted,
                 fix = { prefs.badges = true; askAccess() }, onTap = { askAccess() })
-        }
-        groupHeader("Bubbles")
-        card {
-            val bubblesMissing = AppBubbles.missing(this)
-            toggle("App bubbles", if (prefs.appBubbles && bubblesMissing != null) bubblesMissing
-                else "Touch and hold an app, then tap Bubble to open it in a floating window.", prefs.appBubbles) {
-                prefs.appBubbles = it
-                if (it && bubblesMissing != null) AppBubbles.setUp(this)
-            }
-            val ready = AppBubbles.ready(this)
-            statusRow("Notifications and bubbles", if (ready) "Allowed. Bubbles need them." else "Not allowed yet. Bubbles need them.", ready,
-                fix = { prefs.appBubbles = true; AppBubbles.setUp(this) },
-                onTap = { tryStart(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) })
         }
     }
 
@@ -561,23 +516,18 @@ class SettingsSectionActivity : OneUiPage() {
             step("Home app", if (state[0]) "$appName is your Home app" else "Make $appName your Home app", GLYPH_HOME, 0xFF7C4DFF.toInt(), state[0], "Set") {
                 tryStart(Intent(Settings.ACTION_HOME_SETTINGS))
             }
-            step("Your wallpaper", if (state[1]) "Set in $appName, so blur and zoom work" else "Blur and zoom need $appName to set your wallpaper. Choose your photo once more.",
+            step("Your wallpaper", if (state[1]) "Set in $appName, so blur works" else "Blur needs $appName to set your wallpaper. Choose your photo once more.",
                 GLYPH_WALLPAPER, 0xFFE8507D.toInt(), state[1], "Choose",
                 onDone = { startActivity(Intent(this, WallpaperStyleActivity::class.java)) }) { pickPhoto() }
-            step("Notifications and bubbles", "Open apps in floating bubbles", GLYPH_BUBBLE, 0xFFF5923E.toInt(), state[2], "Allow",
-                onDone = { tryStart(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) }) {
-                prefs.appBubbles = true
-                AppBubbles.setUp(this)
-            }
-            step("Notification access", "Notification badges on app icons", GLYPH_BADGE, 0xFFEF5350.toInt(), state[3], "Allow",
+            step("Notification access", "Notification badges on app icons", GLYPH_BADGE, 0xFFEF5350.toInt(), state[2], "Allow",
                 onDone = { tryStart(listener, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
                 prefs.badges = true
                 tryStart(listener, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
-            step("Usage access", "Most used apps first in search, and split screen closes cleanly", GLYPH_USAGE, 0xFF34B36B.toInt(), state[4], "Allow") {
+            step("Usage access", "Most used apps first in search, and split screen closes cleanly", GLYPH_USAGE, 0xFF34B36B.toInt(), state[3], "Allow") {
                 openUsageAccess()
             }
-            step("Contacts", "Find people from search", GLYPH_CONTACTS, 0xFF3E91FF.toInt(), state[5], "Allow",
+            step("Contacts", "Find people from search", GLYPH_CONTACTS, 0xFF3E91FF.toInt(), state[4], "Allow",
                 onDone = { openAppDetails() }) { SetupActivity.askContacts(this) }
         }
         val again = LinearLayout(this).apply {
@@ -627,8 +577,6 @@ class SettingsSectionActivity : OneUiPage() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == AppBubbles.REQUEST_NOTIFICATIONS)
-            AppBubbles.onPermissionResult(this, grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
         build()
     }
 
@@ -698,13 +646,6 @@ class SettingsSectionActivity : OneUiPage() {
             }
         }
         caption("One is saved every hour while you change your Home screen, and whenever most of it disappears at once.")
-        groupHeader("Diagnostics")
-        card {
-            // temporary (0.168): the white-corner bug
-            withIcon(linkRow("Icon check", "Temporary: shows which icons get white corners, and why") {
-                startActivity(Intent(this, IconCheckActivity::class.java))
-            }, Glyphs.WRENCH)
-        }
     }
 
     // ---------------------------------------------------------------- About
@@ -724,48 +665,17 @@ class SettingsSectionActivity : OneUiPage() {
         list.addView(head)
         register("About $appName", head)
         card {
-            updateRow()
-            linkRow("Open source licences", "Inter typeface") {
+            linkRow("Open source licences", "Inter typeface · GlassLayer") {
+                val notes = listOf("Inter typeface" to "licenses/Inter-OFL.txt", "Liquid glass" to "licenses/GlassLayer-NOTICE.txt")
                 AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle("Inter typeface")
-                    .setMessage(assets.open("licenses/Inter-OFL.txt").bufferedReader().use { it.readText() })
+                    .setTitle("Open source licences")
+                    .setMessage(notes.joinToString("\n\n") { (title, file) ->
+                        title + "\n" + assets.open(file).bufferedReader().use { it.readText() }
+                    })
                     .setPositiveButton(android.R.string.ok, null)
                     .show()
             }
         }
         developerCard()
-    }
-
-    /**
-     * Software update: mirrors Home's Update pill (AppUpdate, which stays on Home as it is). With nothing newer it
-     * says Up to date; while an update downloads or installs it follows along.
-     */
-    private fun updateRow() {
-        val button = pill("Update", glyph = Glyphs.DOWNLOAD) { AppUpdate.install(this); handler.post(updateTicker) }
-        val r = row("Software update", "", primary, button, null)
-        val summary = (r.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
-        updateShown = {
-            val rel = AppUpdate.available
-            val busy = AppUpdate.phase == AppUpdate.Phase.Downloading || AppUpdate.phase == AppUpdate.Phase.Installing
-            summary.text = when {
-                rel == null -> "Up to date"
-                AppUpdate.phase == AppUpdate.Phase.Downloading -> "Downloading version ${rel.version}… ${(AppUpdate.progress * 100).toInt()}%"
-                AppUpdate.phase == AppUpdate.Phase.Installing -> "Installing version ${rel.version}…"
-                AppUpdate.phase == AppUpdate.Phase.Failed -> "Couldn't update to version ${rel.version}. Tap Update to try again."
-                else -> "Version ${rel.version} is ready. The Update pill on Home does the same."
-            }
-            button.visibility = if (rel != null && !busy) View.VISIBLE else View.GONE
-            busy
-        }
-        handler.post(updateTicker)
-    }
-
-    /** Shows the update's state in the Software update row; true while it's downloading or installing. */
-    private var updateShown: (() -> Boolean)? = null
-    private val updateTicker = object : Runnable {
-        override fun run() {
-            if (isDestroyed) return
-            if (updateShown?.invoke() == true) handler.postDelayed(this, 500)
-        }
     }
 }

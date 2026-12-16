@@ -31,7 +31,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.graphics.PathParser
 import androidx.core.view.doOnLayout
-import com.oneuiclone.home.AppBubbles
 import com.oneuiclone.home.BadgeService
 import com.oneuiclone.home.R
 import com.oneuiclone.home.WallpaperActivity
@@ -40,7 +39,7 @@ import com.oneuiclone.home.ui.Fonts
 import com.oneuiclone.home.ui.WallpaperLayer
 
 /**
- * First-run setup: every permission the launcher's features need and setting the wallpaper again (blur and zoom
+ * First-run setup: every permission the launcher's features need and setting the wallpaper again (blur
  * only work on a wallpaper the launcher set itself, see WallpaperLayer.hasOwnCopy), each a row with its own Allow
  * button that turns into a tick once done. Shown once on the first Home, on every open from another launcher's app
  * list while Launchii isn't the Home app, and from Settings › Set up Launchii.
@@ -109,13 +108,8 @@ class SetupActivity : OneUiPage() {
         listOf(
             Step("Make $appName your Home app", "So Home and the home gesture bring you here.", GLYPH_HOME, 0xFF7C4DFF.toInt(),
                 ::isHome, "Set") { askHome() },
-            Step("Set your wallpaper again", "Blur and zoom need $appName to set your wallpaper. Choose your photo once more.",
+            Step("Set your wallpaper again", "Blur needs $appName to set your wallpaper. Choose your photo once more.",
                 GLYPH_WALLPAPER, 0xFFE8507D.toInt(), { WallpaperLayer.hasOwnCopy(this) }, "Choose") { pickPhoto() },
-            Step("Notifications and bubbles", "Open apps in floating bubbles from their touch and hold menu.",
-                GLYPH_BUBBLE, 0xFFF5923E.toInt(), { AppBubbles.ready(this) }, "Allow") {
-                prefs.appBubbles = true
-                AppBubbles.setUp(this)
-            },
             Step("Notification access", "Shows notification badges on app icons.", GLYPH_BADGE, 0xFFEF5350.toInt(),
                 { BadgeService.isEnabled(this) }, "Allow") {
                 prefs.badges = true
@@ -315,8 +309,6 @@ class SetupActivity : OneUiPage() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == AppBubbles.REQUEST_NOTIFICATIONS)
-            AppBubbles.onPermissionResult(this, grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
         build()
     }
 
@@ -340,7 +332,6 @@ class SetupActivity : OneUiPage() {
 
 internal const val GLYPH_HOME = "M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z"
 internal const val GLYPH_WALLPAPER = "M21,19V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z"
-internal const val GLYPH_BUBBLE = "M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2z"
 /** An app tile with a badge dot nestled in its corner. */
 internal const val GLYPH_BADGE = "M18.5,1.5a4,4 0,1 1,0 8a4,4 0,1 1,0 -8zM13,5H6c-1.1,0 -2,0.9 -2,2v11c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2v-7A6,6 0,0 1,13 5z"
 internal const val GLYPH_USAGE = "M5,9.2h3V19H5zM10.6,5h2.8v14h-2.8zM16.2,13H19v6h-2.8z"

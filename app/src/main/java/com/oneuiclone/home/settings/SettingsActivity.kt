@@ -26,19 +26,14 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.oneuiclone.home.AppBubbles
-import com.oneuiclone.home.AppUpdate
 import com.oneuiclone.home.BadgeService
 import com.oneuiclone.home.icons.IconShape
 import com.oneuiclone.home.ui.Fonts
-import com.oneuiclone.home.ui.LiveWallpaper
 
 /**
- * Settings (0.263, the approved "Settings hub" mockup): the Launchii title (with Home's Update pill when there's an
- * update), Search settings, a Your Home summary, then Wallpaper and Icons as two big tiles, the four Home screen tiles
- * (Layout, Gestures, Search, Motion) and a card of the other sections. Every option of the old single page lives in
- * one of those ([SettingsSectionActivity], [WallpaperStyleActivity], [IconThemeActivity], [OpeningAnimationActivity]);
- * typing in Search settings lists matching options from all of them ([SettingsIndex]).
+ * The settings hub: title, Search settings, a Your Home summary, Wallpaper and Icons as two big tiles, the Home screen
+ * tiles (Layout, Gestures, Search) and a card of the other sections; typing in Search settings lists matching options
+ * from all of them ([SettingsIndex]).
  */
 class SettingsActivity : OneUiPage() {
 
@@ -46,7 +41,6 @@ class SettingsActivity : OneUiPage() {
     private var built = false
     private lateinit var content: LinearLayout
     private lateinit var search: EditText
-    private lateinit var updatePill: TextView
 
     /** The previews last drawn, shown straight away when the hub is rebuilt (resume), until fresh ones come. */
     private var wallBitmap: Bitmap? = null
@@ -59,7 +53,6 @@ class SettingsActivity : OneUiPage() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preview = StylePreview(this)
-        AppUpdate.init(this)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
         toSetupIfNotHome()
     }
@@ -72,7 +65,6 @@ class SettingsActivity : OneUiPage() {
     override fun onResume() {
         super.onResume()
         toSetupIfNotHome()   // the drawer can bring this task back without a new onCreate
-        AppUpdate.onResumed(this)
     }
 
     /**
@@ -91,7 +83,7 @@ class SettingsActivity : OneUiPage() {
         preview.load { drawPreviews() }
     }
 
-    /** The title, Update pill and search field, laid out once; [content] under them is the hub or the results. */
+    /** The title and search field, laid out once; [content] under them is the hub or the results. */
     private fun layout() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(12f), 0, dp(12f), dp(24f))
@@ -112,13 +104,6 @@ class SettingsActivity : OneUiPage() {
             typeface = Fonts.ui(this@SettingsActivity, 400)
         })
         top.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        // Home's Update pill (AppUpdate), here too while a newer release is out
-        // (About first, where the download shows; then the install, whose "Install unknown apps" page, if any, comes on top)
-        updatePill = pill("Update", glyph = Glyphs.DOWNLOAD) {
-            startActivity(SettingsSectionActivity.intent(this, SettingsSectionActivity.ABOUT).putExtra(EXTRA_HIGHLIGHT, "Software update"))
-            AppUpdate.install(this)
-        }
-        top.addView(updatePill)
         page.addView(top)
 
         // Search settings
@@ -174,9 +159,8 @@ class SettingsActivity : OneUiPage() {
         v.clearFocus()
     }
 
-    /** The hub, or the results for what's typed; and the Update pill while there's an update. */
+    /** The hub, or the results for what's typed. */
     private fun refresh() {
-        updatePill.visibility = if (AppUpdate.available != null) View.VISIBLE else View.GONE
         content.removeAllViews()
         wallViews = emptyList(); iconsView = null; homeView = null
         val q = search.text.toString().trim()
@@ -196,11 +180,9 @@ class SettingsActivity : OneUiPage() {
         tilePair(
             tile(Glyphs.APPS, "Layout", "${prefs.homeCols}×${prefs.homeRows} · Apps ${prefs.appsCols}×${prefs.appsRows}") { openSection(SettingsSectionActivity.LAYOUT) },
             tile(Glyphs.TOUCH, "Gestures", gestures) { openSection(SettingsSectionActivity.GESTURES) })
-        tilePair(
-            tile(Glyphs.SEARCH, "Search", "Web suggestions ${if (prefs.webSuggestions) "on" else "off"}") { openSection(SettingsSectionActivity.SEARCH) },
-            tile(Glyphs.MOTION, "Motion", "Opening: ${SettingsIndex.openName(prefs.openAnimation)}") {
-                startActivity(Intent(this, OpeningAnimationActivity::class.java))
-            })
+        card {
+            withIcon(linkRow("Search", "Contacts ${if (prefs.contactsSearch) "on" else "off"} · Web search ${if (prefs.webSuggestions) "on" else "off"}") { openSection(SettingsSectionActivity.SEARCH) }, Glyphs.SEARCH)
+        }
         list.addView(View(this), LinearLayout.LayoutParams(1, dp(4f)))
 
         val app = getString(com.oneuiclone.home.R.string.app_name)
@@ -214,15 +196,14 @@ class SettingsActivity : OneUiPage() {
                 prefs.badgeNumbers -> "Badges with number"
                 else -> "Badges without number"
             }
-            val bubbles = if (prefs.appBubbles && AppBubbles.ready(this)) "on" else "off"
-            withIcon(linkRow("Badges & bubbles", "$badges · Bubbles $bubbles") { openSection(SettingsSectionActivity.BADGES) }, Glyphs.BADGE)
+            withIcon(linkRow("Badges", badges) { openSection(SettingsSectionActivity.BADGES) }, Glyphs.BADGE)
             val perms = SettingsSectionActivity.permissions(this)
             withIcon(linkRow("Permissions & setup", "${perms.count { it }} of ${perms.size} allowed · Home app: ${if (perms[0]) app else "not set"}") {
                 openSection(SettingsSectionActivity.PERMISSIONS)
             }, Glyphs.SHIELD)
-            withIcon(linkRow("Backup & advanced", "Restore an earlier layout · Icon check") { openSection(SettingsSectionActivity.BACKUP) }, Glyphs.RESTORE)
+            withIcon(linkRow("Backup & advanced", "Restore an earlier layout") { openSection(SettingsSectionActivity.BACKUP) }, Glyphs.RESTORE)
             val version = packageManager.getPackageInfo(packageName, 0).versionName
-            withIcon(linkRow("About $app", "$version" + (AppUpdate.available?.let { " · ${it.version} is ready" } ?: "")) {
+            withIcon(linkRow("About $app", "$version") {
                 openSection(SettingsSectionActivity.ABOUT)
             }, Glyphs.INFO)
         }
@@ -236,7 +217,7 @@ class SettingsActivity : OneUiPage() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
-    /** Your Home: Home's first page, small, with the four things that define it and the palette the accent comes from. */
+    /** Your Home: Home's first page, small, with what defines it and the palette the accent comes from. */
     private fun yourHome() = card {
         val c = current ?: return@card
         c.orientation = LinearLayout.HORIZONTAL
@@ -251,12 +232,10 @@ class SettingsActivity : OneUiPage() {
             text = "Your Home"; setTextColor(this@SettingsActivity.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Fonts.ui(this@SettingsActivity, 650)
         })
-        val labels = when { prefs.homeLabels -> "labels on"; prefs.homeLabelsPeek -> "labels while touching"; else -> "labels off" }
+        val labels = if (prefs.homeLabels) "labels on" else "labels off"
         val bullets = listOf(
-            "${IconThemeActivity.STYLES[IconThemeActivity.style(prefs)]} icons · ${IconShape.name(prefs.iconShape)}",
+            "${if (prefs.darkIcons) "Dark" else "Default"} icons · ${IconShape.name(prefs.iconShape)}",
             "${prefs.homeCols}×${prefs.homeRows} · $labels",
-            "Opens with ${SettingsIndex.openName(prefs.openAnimation)}",
-            "Live wallpaper ${if (LiveWallpaper.isActive(this)) "on" else "off"}",
         )
         for (b in bullets) {
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6f), 0, 0) }
@@ -288,13 +267,12 @@ class SettingsActivity : OneUiPage() {
 
     private fun heroWidth() = (resources.displayMetrics.widthPixels - dp(12f) * 2 - dp(10f)) / 2
 
-    /** Wallpaper and Icons, side by side and a third of the screen tall: the wallpaper itself, and four of your icons on it. */
+    /** Wallpaper and Icons, side by side and a third of the screen tall. */
     private fun heroes() {
         val h = minOf((resources.displayMetrics.heightPixels * 0.33f).toInt(), (heroWidth() * 1.9f).toInt())
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val blur = prefs.homeBlur
-        val live = LiveWallpaper.isActive(this)
-        val wallSummary = "Blur ${if (blur) "on" else "off"} · Live wallpaper ${if (live) "on" else "off"} · Colour palette"
+        val wallSummary = "Blur ${if (blur) "on" else "off"} · Colour palette"
         val wall = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageBitmap(wallBitmap) }
         row.addView(hero("Wallpaper", wallSummary, listOf(wall)) { startActivity(Intent(this, WallpaperStyleActivity::class.java)) },
             LinearLayout.LayoutParams(0, h, 1f).apply { marginEnd = dp(5f) })
@@ -307,7 +285,7 @@ class SettingsActivity : OneUiPage() {
         val icons = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; setImageBitmap(iconsBitmap) }
         wallViews = listOf(wall, iconsBg)
         iconsView = icons
-        val style = IconThemeActivity.STYLES[IconThemeActivity.style(prefs)]
+        val style = if (prefs.darkIcons) "Dark" else "Default"
         row.addView(hero("Icons", "$style · ${IconShape.name(prefs.iconShape)} · size ${prefs.iconScale}%", listOf(iconsBg, icons)) {
             startActivity(Intent(this, IconThemeActivity::class.java))
         }, LinearLayout.LayoutParams(0, h, 1f).apply { marginStart = dp(5f) })
@@ -379,12 +357,12 @@ class SettingsActivity : OneUiPage() {
         list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f) })
     }
 
-    /** The wallpaper, four of your icons in your theme (clear, over the blurred wallpaper) and the small Home. */
+    /** The wallpaper, four of your icons and the small Home. */
     private fun drawPreviews() {
         if (isDestroyed) return
         preview.wallpaper()?.let { b -> wallBitmap = b; wallViews.forEach { it.setImageBitmap(b) } }
         val w = heroWidth()
-        preview.themeTiles(listOf(StylePreview.Look.of(prefs)), w, w, clear = true) { _, b -> iconsBitmap = b; iconsView?.setImageBitmap(b) }
+        preview.iconTile(StylePreview.Look.of(prefs), w, w) { b -> iconsBitmap = b; iconsView?.setImageBitmap(b) }
         val mini = dp(76f)
         preview.render(StylePreview.Look.of(prefs), mini * 2, mini) { home, _ -> homeBitmap = home; homeView?.bitmap = home }
     }
@@ -429,13 +407,5 @@ class SettingsActivity : OneUiPage() {
             }
         }
         return out
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == AppBubbles.REQUEST_NOTIFICATIONS) {
-            AppBubbles.onPermissionResult(this, grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
-            build()
-        }
     }
 }
