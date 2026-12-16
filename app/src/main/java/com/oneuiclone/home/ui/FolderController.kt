@@ -76,7 +76,7 @@ class FolderController(
         const val POPUP_MAX_COLS = 4
         const val POPUP_MAX_ROWS = 3
         /** Pixel Launcher (recording 6748): an open pop-up dims the whole screen 20 % (status bar and dock too) and
-         *  shrinks all of Home (workspace, page dots, Search, dock) to 97.5 % about the screen centre, both eased
+         *  shrinks all of Home (workspace, Search, dock) to 97.5 % about the screen centre, both eased
          *  over 350 ms without a bounce. The wallpaper doesn't move. */
         const val POPUP_DIM = 0.2f
         const val POPUP_HOME_SCALE = 0.975f
@@ -261,7 +261,7 @@ class FolderController(
         source?.let { s ->
             val key = dragged.appInfo?.key
             if (s is LargeFolderIconView) s.apps = s.apps.filter { (it.second as? AppInfo)?.key != key }
-            else s.previews = p.gridIcons().filter { it !== dragged }.mapNotNull { it.appInfo?.previewIcon ?: it.icon }
+            else s.previews = p.gridIcons().filter { it !== dragged }.mapNotNull { it.icon }
             s.previewAlpha = 1f; s.containerAlpha = 1f
         }
         val home = homeContent()
@@ -392,7 +392,7 @@ class FolderController(
             previewRect.offset(iconRect.left.toFloat(), iconRect.top.toFloat())
             val to = RectF(p.iconRectInPanel(target))
             // (with the see-through themes the closed 1×1 folder shows the symbol alone; large folders show full icons)
-            val fly = FlyingIcon(context, target.icon, if (large != null) null else target.appInfo?.previewIcon)
+            val fly = FlyingIcon(context, target.icon, if (large != null) null else target.appInfo?.icon)
             overlay.addView(fly, FrameLayout.LayoutParams(dp.iconSizePx, dp.iconSizePx))
             fliers += Flier(fly, RectF(previewRect), to)
             target.iconVisible = false
@@ -573,7 +573,7 @@ class FolderController(
     }
 }
 
-/** Full-screen folder content: title, option buttons, 4×4 paged grid, page indicator. */
+/** Full-screen folder content: title, option buttons, 4×4 paged grid. */
 @SuppressLint("ViewConstructor")
 class FolderPanel(
     context: Context,
@@ -612,7 +612,6 @@ class FolderPanel(
     private var ink = if (popup && !night) 0xFF1D1D1F.toInt() else 0xFFFAFAFA.toInt()
     private val title = EditText(context)
     private val pager = PagedView(context)
-    private val indicator = PageIndicator(context, dp.indicatorSlotPx, dp.indicatorDotPx)
     private val icons = ArrayList<IconView>()
     /** The grid's columns and apps per page (set while it's built, in init: declared before it). */
     private var gridCols = 1
@@ -670,8 +669,6 @@ class FolderPanel(
                 cl.addCell(v, idx % cols, idx / cols)
             }
         }
-        indicator.count = pages
-        pager.listener = object : PagedView.Listener { override fun onPageChanged(page: Int) = indicator.setPage(page) }
         return pages
     }
 
@@ -689,7 +686,6 @@ class FolderPanel(
         val margin = dp.dpi(8f)
         val padTop = dp.dpi(16f)                                      // folder_content_padding_top
         val padBottom = padTop                                        // no footer: the pop-up shows only the apps
-        val dots = if (multiPage) dp.dpi(14f) else 0
         val cellH = dp.iconSizePx + dp.dpi(12f) + labelBlock()        // icon + 2 × folder_cell_y_padding + label
         // icons as far apart across as down, so the icons make a square grid (the labels hang below them)
         val cellW = minOf(cellH, (w - 2 * margin) / cols)
@@ -698,7 +694,7 @@ class FolderPanel(
         val padX = (inset - (cellW - dp.iconSizePx) / 2).coerceIn(0, maxOf(0, (w - 2 * margin - cols * cellW) / 2))
         val cardW = cols * cellW + 2 * padX
         val gridW = cols * cellW
-        val cardH = padTop + rows * cellH + dots + padBottom
+        val cardH = padTop + rows * cellH + padBottom
         // Folder.centerAboutIcon: centred on the icon, bounded by the screen
         val minTop = dp.insets.top + margin
         val left = (anchor.x - cardW / 2f).roundToInt().coerceIn(margin, maxOf(margin, w - margin - cardW))
@@ -717,10 +713,6 @@ class FolderPanel(
 
         c.addView(pager, LayoutParams(gridW, rows * cellH).apply { leftMargin = (cardW - gridW) / 2; topMargin = padTop })
         val pages = fillPages(apps, cols, rows, 0, 0, 0, onLaunch, configure)
-        if (pages > 1) {
-            indicator.darkDots = !night
-            c.addView(indicator, LayoutParams(cardW, dots).apply { topMargin = padTop + rows * cellH })
-        }
 
         // no footer (name, add, options): those are on the folder's long-press menu
         folderGlass?.let { inkForFolderGlass(it, tray) }
@@ -944,9 +936,6 @@ class FolderPanel(
         addView(pager, LayoutParams(trayW, trayH).apply { leftMargin = tray.left; topMargin = tray.top })
         fillPages(apps, FolderController.COLS, FolderController.ROWS, padH, padT, padB, onLaunch, configure)
         pager.onEmptyTap = { _, _ -> onDismiss() }
-        addView(indicator, LayoutParams(LayoutParams.MATCH_PARENT, (h * 0.043f).roundToInt()).apply {
-            topMargin = (h * 0.937f).roundToInt() - (h * 0.043f).roundToInt() / 2  // page_indicator_margin_top
-        })
         return tray
     }
 
@@ -1112,7 +1101,7 @@ class FolderPanel(
 
     /** Title/buttons/labels alpha during the morph (icons fly separately). */
     fun contentAlpha(a: Float, iconsFlying: Boolean) {
-        title.alpha = a; addBtn.alpha = a; settingBtn.alpha = a; indicator.alpha = a
+        title.alpha = a; addBtn.alpha = a; settingBtn.alpha = a
         icons.forEach { if (it !== placeholder) it.labelAlpha = a }
         // the apps that don't fly from the folder icon (past its preview: Pixel's fifth on) come and go with the rest
         icons.forEach { if (it !== placeholder) it.iconAlpha = if (iconsFlying) a else 1f }

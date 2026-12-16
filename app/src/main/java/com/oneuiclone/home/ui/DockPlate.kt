@@ -2,12 +2,10 @@ package com.oneuiclone.home.ui
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.view.View
 import android.view.ViewTreeObserver
 import com.oneuiclone.home.device.DeviceProfile
@@ -18,28 +16,18 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * The Home dock's background: an iOS-style continuous-corner (smooth, not circular) plate in the Apps screen
- * search bar's frosted glass: blurred wallpaper, tint, 1 dp stroke and a top-lit rim.
+ * The Home dock's background: an iOS-style continuous-corner (smooth, not circular) plate of liquid glass
+ * ([LiquidGlass]): the blurred wallpaper bent at the edge, a tint, then the rim, reflection and shadow.
  */
 class DockPlate(context: Context, private val dp: DeviceProfile, private val glass: WidgetGlass?) : View(context) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = dp.dp(1f); color = 0x14FFFFFF
-    }
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp.dp(1f) }
-    private val rimMatrix = Matrix()
-    private val glassPaint = GlassPaint()
-    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() }
+    private val surface = GlassSurface()
     private val body = Path()
-    private val rimPath = Path()
     private val at = Matrix()
     private val now = Matrix()
         /** Corner radius in px; the Launcher sets it for the strict grid. */
     var cornerPx = dp.dp(CORNER_DP)
-    /** Strength (0..100) of the 45° light edge. */
-    var contour = 60
-        set(v) { field = v; buildRim(); invalidate() }
     /** Plate transparency, 0..100 %. */
     var transparency = 0
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -51,9 +39,6 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
 
     init {
         setLayerType(LAYER_TYPE_HARDWARE, null)
-        val c = SearchColors.of(context)
-        rim.shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(c.frostStroke, 0x0DFFFFFF, 0x1AFFFFFF),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
     }
 
     override fun onAttachedToWindow() {
@@ -70,25 +55,11 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val radius = cornerPx
-        val s = border.strokeWidth
-        squircle(body, s / 2f, s / 2f, w - s / 2f, h - s / 2f, radius)
-        squircle(rimPath, s, s, w - s, h - s, radius - s / 2f)
-        buildRim()
+        squircle(body, 0f, 0f, w.toFloat(), h.toFloat(), cornerPx)
+        bounds.set(0f, 0f, w.toFloat(), h.toFloat())
     }
 
-    /** The light edge runs at 45°: bright at the top-left and bottom-right corners, fading out between them. */
-    private fun buildRim() {
-        val w = width.toFloat(); val h = height.toFloat()
-        if (w <= 0f) return
-        val k = (w + h) / 4f
-        val cx = w / 2f; val cy = h / 2f
-        val a = contour / 100f
-        fun white(al: Float) = ((255 * al.coerceIn(0f, 1f)).toInt() shl 24) or 0xFFFFFF
-        rim.shader = LinearGradient(cx - k, cy - k, cx + k, cy + k,
-            intArrayOf(white(0.85f * a), white(0.10f * a), white(0.06f * a), white(0.60f * a)),
-            floatArrayOf(0f, 0.30f, 0.70f, 1f), Shader.TileMode.CLAMP)
-    }
+    private val bounds = RectF()
 
     override fun onDraw(canvas: Canvas) {
         val c = SearchColors.of(context)
@@ -96,18 +67,9 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         val base = if (glass?.bitmap != null) c.frost else c.frostBare
         fill.color = (base and 0xFFFFFF) or ((android.graphics.Color.alpha(base) * k).toInt() shl 24)
         at.reset(); transformMatrixToGlobal(at)
-        val g = glass
-        if (g != null && glassPaint.aim(g, at)) {
-            glassPaint.paint.alpha = (255 * k).toInt()
-            canvas.drawPath(body, glassPaint.paint)
-            if (DOCK_DIM > 0f) {
-                dimPaint.alpha = (DOCK_DIM * 255 * k).toInt()
-                canvas.drawPath(body, dimPaint)
-            }
-        }
+        surface.paintBase(canvas, this, glass, body, bounds, cornerPx, k)
         canvas.drawPath(body, fill)
-        canvas.drawPath(body, border)
-        canvas.drawPath(rimPath, rim)
+        surface.paintOverlay(canvas, body, bounds, cornerPx, k)
     }
 
     /** A rounded rectangle with iOS continuous corners (the Figma "corner smoothing 60 %" construction). */
@@ -150,7 +112,5 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     companion object {
         const val CORNER_DP = 28f       // the plate's corner radius
         const val SMOOTHING = 0.6f      // 0.6 = iOS
-        /** The Apps screen's dim over the glass: 0 matches Home's own glass pills; AppsSearch.FROST_DIM matches the drawer exactly. */
-        const val DOCK_DIM = 0f
     }
 }

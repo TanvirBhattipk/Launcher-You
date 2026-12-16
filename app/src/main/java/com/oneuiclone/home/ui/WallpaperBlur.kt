@@ -84,7 +84,6 @@ object WallpaperBlur {
 
     private fun run(context: Context, level: Float, onlyIfReplaced: Boolean): Result {
         // just turned on, Launchii's live wallpaper shows the same (maybe blurred) picture under a new id
-        WallpaperLayer.adoptLiveId(context)
         val wm = WallpaperManager.getInstance(context)
         val prefs = context.getSharedPreferences(WallpaperLayer.PREFS, Context.MODE_PRIVATE)
         val current = wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM)
@@ -144,13 +143,13 @@ object WallpaperBlur {
     /** The current Home wallpaper at display size: the launcher's own copy (a wallpaper set elsewhere can't be read). */
     private fun readCurrent(context: Context, prefs: android.content.SharedPreferences, current: Int): Bitmap? {
         val own = File(context.filesDir, WallpaperLayer.OWN_FILE)
-        val shown = prefs.getInt(WallpaperLayer.KEY_SYSTEM_ID, -1) == current || LiveWallpaper.isActive(context)
+        val shown = prefs.getInt(WallpaperLayer.KEY_SYSTEM_ID, -1) == current
         return if (shown && own.exists()) BitmapFactory.decodeFile(own.path) else null
     }
 
     /**
      * Sets [bmp] as the Home wallpaper only (the picture Launchii's live wallpaper draws, while it's on) and records it
-     * as the launcher's exact copy (for the open/close zoom).
+     * as the launcher's exact copy (for blur).
      */
     private fun setHome(context: Context, bmp: Bitmap): Int = WallpaperLayer.setHomeBitmap(context, bmp)
 

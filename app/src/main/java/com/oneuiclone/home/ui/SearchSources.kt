@@ -64,7 +64,11 @@ class SearchSources(
     /** What a search opening now shows. Main thread. */
     var snapshot = Snapshot(emptyMap(), emptyList()); private set
 
-    val contactsAllowed get() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+    /** Android's Contacts permission, whatever the Search setting says. */
+    val contactsPermitted get() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+    /** Contacts show in the app search: Settings › Search › Contacts is on and the permission is there. */
+    val contactsAllowed get() = contactsPermitted && com.oneuiclone.home.settings.Prefs(context).contactsSearch
 
     init {
         worker.execute {

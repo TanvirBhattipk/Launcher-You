@@ -21,8 +21,7 @@ import kotlin.math.roundToInt
 /**
  * Launcher-drawn copy of the (static) system wallpaper so we can reproduce what One UI does to it:
  *  - blur(progress × radius) + Samsung colour curve (wallpaper_view_blur_*: sat 0.25, minX 15, maxX 255 →
- *    minY 53.5, maxY 232) for Apps / Folder / Edit states,
- *  - zoom to 1.3× on app open (HighEndOpenParams.wallpaperScale) and back on close.
+ *    minY 53.5, maxY 232) for Apps / Folder / Edit states.
  *
  * The real system wallpaper stays visible behind the window; our copy only becomes visible while it is
  * transformed, so live wallpapers simply fall back to window blur.
@@ -36,20 +35,17 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
 
     /** Quarter-resolution, blurred & colour-graded copy. */
     private val blurView = BitmapView(context)
-    /** Full-resolution copy used for zoom. */
-    private val sharpView = BitmapView(context)
 
     var available = false; private set
     private var full: Bitmap? = null
     private var small: Bitmap? = null
     private var blurProgress = 0f
-    private var zoom = 1f
     var maxBlurRadiusPx = 0f
 
     /**
      * The system draws an image wallpaper scaled by config_wallpaperMaxScale (1.10 in AOSP) while no launcher
      * drives its zoom, which a third-party launcher can't. Our copy uses the same base scale so handing back to
-     * the real wallpaper after the open/close zoom is seamless.
+     * the real wallpaper is seamless.
      */
     private val systemScale = systemScale()
 
@@ -61,8 +57,6 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
         const val KEY_SYSTEM_ID = "system_id"
         /** Bumped each time the copy is rewritten: under Launchii's live wallpaper a new picture keeps the system id. */
         const val KEY_COPY_STAMP = "copy_stamp"
-        /** False once the user turned Launchii's live wallpaper off: wallpapers set here then stay image wallpapers. */
-        const val KEY_LIVE_WANTED = "live_wanted"
         const val LOCK_FILE = "wallpaper_lock.png"
         const val KEY_LOCK_ID = "lock_id"
         /** wallpaper_view_blur_saturation — interpreted as a +25 % saturation boost [INF]. */
@@ -80,13 +74,12 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
         } catch (_: Exception) { 1f }
 
         /**
-         * True while the system wallpaper is one the launcher set itself (so it has the exact copy for blur and zoom),
-         * or Launchii's live wallpaper, which draws that copy.
+         * True while the system wallpaper is one the launcher set itself (so it has the exact copy for blur),
          */
         fun hasOwnCopy(context: Context): Boolean = try {
             val id = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_SYSTEM_ID, -1)
             id > 0 && java.io.File(context.filesDir, OWN_FILE).exists() &&
-                (WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM) == id || LiveWallpaper.isActive(context))
+                (WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM) == id)
         } catch (_: Exception) { false }
 
         /**
@@ -105,29 +98,9 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
             return id
         }
 
-        /**
-         * Sets [bmp] as the Home wallpaper: while Launchii's live wallpaper is on, as the picture it draws (the live
-         * wallpaper stays), else as an image wallpaper. Records it as the copy. Slow: call off the main thread.
-         */
-        fun setHomeBitmap(context: Context, bmp: Bitmap): Int {
-            val wm = WallpaperManager.getInstance(context)
-            if (!LiveWallpaper.isActive(context)) return recordOwnCopy(context, bmp) { wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM) }
-            return recordOwnCopy(context, bmp) { wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.also { LiveWallpaper.contentChanged() }
-        }
-
-        /**
-         * Turning Launchii's live wallpaper on gives Home a new system wallpaper id. The copy (and a blur baked into
-         * it) is the same picture, so it moves over to the new id.
-         */
-        @Synchronized fun adoptLiveId(context: Context) {
-            if (!LiveWallpaper.isActive(context)) return
-            val id = WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM)
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val old = prefs.getInt(KEY_SYSTEM_ID, -1)
-            if (id <= 0 || old < 0 || old == id) return
-            val e = prefs.edit().putInt(KEY_SYSTEM_ID, id)
-            if (prefs.getInt(WallpaperBlur.KEY_BLURRED_ID, -1) == old) e.putInt(WallpaperBlur.KEY_BLURRED_ID, id)
-            e.commit()
+        /** Sets [bmp] as the Home wallpaper and records it as the copy. Slow: call off the main thread. */
+        fun setHomeBitmap(context: Context, bmp: Bitmap): Int = recordOwnCopy(context, bmp) {
+            WallpaperManager.getInstance(context).setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM)
         }
 
         /**
@@ -137,11 +110,6 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
         fun setDisplayBitmap(context: Context, bmp: Bitmap, which: Int) {
             val wm = WallpaperManager.getInstance(context)
             when {
-                // Launchii's live wallpaper stays on Home with the new picture; a lock screen gets its own image
-                which and WallpaperManager.FLAG_SYSTEM != 0 && LiveWallpaper.isActive(context) -> {
-                    setHomeBitmap(context, bmp)
-                    if (which and WallpaperManager.FLAG_LOCK != 0) wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_LOCK)
-                }
                 which and WallpaperManager.FLAG_SYSTEM != 0 -> recordOwnCopy(context, bmp) { wm.setBitmap(bmp, null, true, which) }
                 else -> wm.setBitmap(bmp, null, true, which)
             }
@@ -207,9 +175,7 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
 
     init {
         clipChildren = false
-        addView(sharpView)
         addView(blurView)
-        sharpView.visibility = INVISIBLE
         blurView.visibility = INVISIBLE
         blurView.pivotX = 0f
         blurView.pivotY = 0f
@@ -221,14 +187,12 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
-        sharpView.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
         blurView.measure(MeasureSpec.makeMeasureSpec(max(1, w / DOWNSCALE), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(max(1, h / DOWNSCALE), MeasureSpec.EXACTLY))
         setMeasuredDimension(w, h)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        sharpView.layout(0, 0, r - l, b - t)
         blurView.layout(0, 0, blurView.measuredWidth, blurView.measuredHeight)
     }
 
@@ -258,7 +222,7 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
 
     private fun ownWallpaper(): Bitmap? = try {
         val id = ownPrefs.getInt(KEY_SYSTEM_ID, -1)
-        if (id < 0 || !ownFile.exists() || (wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) != id && !LiveWallpaper.isActive(context))) null
+        if (id < 0 || !ownFile.exists() || wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) != id) null
         else android.graphics.BitmapFactory.decodeFile(ownFile.path)
     } catch (_: Exception) { null }
 
@@ -294,7 +258,6 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
             main.post {
                 if (destroyed) return@post
                 full = f; small = s
-                sharpView.bitmap = f
                 blurView.bitmap = s
                 available = true
                 updateViews()
@@ -309,44 +272,14 @@ class WallpaperLayer(context: Context) : android.view.ViewGroup(context) {
         updateViews()
     }
 
-    /** Fades the copy over / off the real wallpaper so hand-overs dissolve instead of cutting. */
-    var copyAlpha = 1f
-        set(v) { field = v; sharpView.alpha = v }
-
-    /** Keeps the (un-zoomed) copy on screen while it fades out after a zoom. */
-    var holdCopy = false
-        set(v) { field = v; updateViews() }
-
-    /**
-     * The copy stands in for the real wallpaper, which the system is keeping hidden (a Home-button close): shown at
-     * the current zoom whatever else is going on, live wallpaper included.
-     */
-    var cover = false
-        set(v) { field = v; updateViews() }
-
-    /** Home's layer: its zoom also drives Launchii's live wallpaper, when that's the wallpaper. */
-    var drivesLive = false
-
-    /** Wallpaper zoom (1 = none, 1.3 = HighEndOpenParams). */
-    fun setZoom(z: Float) {
-        zoom = z
-        if (drivesLive) LiveWallpaper.setZoom(z)
-        updateViews()
-    }
-
     private var lastRadius = -1f
 
     private fun updateViews() {
         if (!available) {
-            blurView.visibility = INVISIBLE; sharpView.visibility = INVISIBLE
+            blurView.visibility = INVISIBLE
             return
         }
-        val zoomed = zoom != 1f
-        // Launchii's live wallpaper zooms itself: the copy would only cross-dissolve with it
-        val live = drivesLive && LiveWallpaper.drives
-        sharpView.visibility = if (((zoomed || holdCopy) && !live || cover) && blurProgress < 1f) VISIBLE else INVISIBLE
-        val z = zoom * systemScale
-        sharpView.scaleX = z; sharpView.scaleY = z
+        val z = systemScale
         if (blurProgress > 0f) {
             blurView.visibility = VISIBLE
             // BackgroundManager: bgAlpha = 765 × progress (opaque by p≈0.33), radius = progress × max

@@ -78,8 +78,6 @@ class WidgetGlass(
             main.removeCallbacks(fadeTimeout)
             choreographer.removeFrameCallback(fadeFrame)
             choreographer.postFrameCallback(fadeFrame)
-            // the wallpaper was holding its crossfade for this: both start now
-            LiveWallpaper.startCrossfade()
             stepFade()
             return
         }
@@ -87,10 +85,9 @@ class WidgetGlass(
         bitmap = b; scale = s
         crystalBitmap = c; crystalScale = cs
         views.forEach { it.invalidate() }
-        if (armed) LiveWallpaper.startCrossfade()
     }
 
-    // ---- Crossfade to a picked recent wallpaper (0.267): old glass → new on the wallpaper's own clock ----
+    // ---- Crossfade to a picked recent wallpaper (0.267): old glass → new  ----
 
     /** Uptime [armFade] was called, 0 when not armed. */
     private var fadeArmedAt = 0L
@@ -108,11 +105,12 @@ class WidgetGlass(
     private val fadeFrame: android.view.Choreographer.FrameCallback = object : android.view.Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) { if (stepFade()) choreographer.postFrameCallback(this) }
     }
+    private val CROSSFADE_MS = 600f
     private val fadeTimeout = Runnable { fadeArmedAt = 0L }
 
     /**
-     * Main thread: the next rebuild (a recent wallpaper just picked) fades from the current glass to the new one
-     * in step with the live wallpaper's crossfade, instead of switching at once.
+     * Main thread: the next rebuild (a recent wallpaper just picked) crossfades from the current glass to the new one
+     * instead of switching at once.
      */
     fun armFade() {
         fadeArmedAt = android.os.SystemClock.uptimeMillis()
@@ -125,16 +123,8 @@ class WidgetGlass(
         val to = fadeTo ?: return false
         val from = fadeFrom
         val now = android.os.SystemClock.uptimeMillis()
-        val liveAt = LiveWallpaper.crossfadeStartedAt
-        val start = when {
-            // the live wallpaper's crossfade: the same clock
-            liveAt >= fadeArmedAt && fadeArmedAt != 0L -> liveAt
-            // it hasn't started yet: hold the old look a while for it, then go on our own
-            LiveWallpaper.drives -> if (now - fadePublishedAt < LIVE_WAIT_MS) now else fadePublishedAt + LIVE_WAIT_MS
-            // an image wallpaper (the system changes it): from when the new glass arrived
-            else -> fadePublishedAt
-        }
-        val p = ((now - start) / LiveWallpaper.CROSSFADE_MS.toFloat()).coerceIn(0f, 1f)
+        val start = fadePublishedAt
+        val p = ((now - start) / CROSSFADE_MS).coerceIn(0f, 1f)
         if (p >= 1f || from == null) {
             bitmap = to; crystalBitmap = fadeToCrystal
             endFade()
@@ -149,7 +139,7 @@ class WidgetGlass(
         return true
     }
 
-    /** [to] with [from] fading off it (1 − [e]), as the live wallpaper draws its crossfade, into a reused bitmap. */
+    /** [to] with [from] fading off it (1 − [e]), into a reused bitmap. */
     private fun mix(pool: Array<Bitmap?>, from: Bitmap, to: Bitmap, e: Float): Bitmap {
         val m = pool[mixIndex]?.takeIf { it.width == to.width && it.height == to.height }
             ?: Bitmap.createBitmap(to.width, to.height, Bitmap.Config.ARGB_8888).also { pool[mixIndex] = it }
@@ -181,7 +171,6 @@ class WidgetGlass(
         /** How long after a pick a rebuild still counts as the picked wallpaper's (decode, blur and save are slow). */
         private const val FADE_ARM_MS = 5000L
         /** Longest the glass holds its old look waiting for the wallpaper's crossfade to start. */
-        private const val LIVE_WAIT_MS = 700L
 
         /**
          * The glass for a [w]×[h] window whose wallpaper [draw] paints (false when it can't): quarter size, blurred

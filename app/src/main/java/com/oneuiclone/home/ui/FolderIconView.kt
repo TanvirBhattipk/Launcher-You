@@ -9,7 +9,6 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import com.oneuiclone.home.device.DeviceProfile
-import com.oneuiclone.home.icons.IconFactory
 import com.oneuiclone.home.icons.IconShape
 
 /**
@@ -307,7 +306,6 @@ open class FolderIconView(context: Context, dp: DeviceProfile) : IconView(contex
         shaped.draw(canvas, b, rect, bmpPaint)
     }
 
-    fun iconRectOnScreen(out: Rect) = iconBoundsOnScreen(out)
 
     /** While set (by [renderIcon]): icon → window for the glass, in place of where the icon is drawn now. */
     protected var glassFixed: Matrix? = null

@@ -23,7 +23,7 @@ import kotlin.math.min
  * One UI page edit (HomeScreen.Edit, PageEditStateInterpolator, spec §14):
  *  - pages scale to min(76 % W, 69 % H) with their top at 13.8 % H, 4.7 % W page spacing
  *  - enter spring 225 / 0.67, exit spring 360 / 0.99
- *  - dock alpha out 150 ms linear, panel translation 200 ms SINE_OUT_70, indicator 300 ms SINE_OUT_70
+ *  - dock alpha out 150 ms linear, panel translation 200 ms SINE_OUT_70
  *  - background: captured blur + 25 % dim
  */
 class EditModeController(
@@ -31,13 +31,12 @@ class EditModeController(
     private val dpProvider: () -> DeviceProfile,
     private val workspace: () -> PagedView,
     private val hotseat: () -> View,
-    private val indicator: () -> View,
     private val homeLayer: FrameLayout,
     private val background: BackgroundController,
     private val onAddPage: () -> Unit,
     private val buttons: List<Pair<String, () -> Unit>>,
     private val onDeletePage: (Int) -> Unit = {},
-    /** Home screen search button: hidden with the dock, the page dots re-centre. */
+    /** Home screen search button: hidden with the dock. */
     /** The Home screen's Search pill (and the Update pill beside it), hidden like the dock while editing. */
     private val homeButtons: () -> List<View> = { emptyList() },
 ) {
@@ -146,7 +145,6 @@ class EditModeController(
                     b.alpha = chrome
                     b.visibility = if (chrome > 0f) View.VISIBLE else View.INVISIBLE
                 }
-                if (buttons.isNotEmpty()) (indicator() as? PageIndicator)?.leadingShown = Easing.SINE_OUT_70.getInterpolation(chrome)
                 // cards: EnterCellLayoutAlpha 200 ms / Exit 100 ms
                 val cardA = if (entering) (ms / 200f).coerceIn(0f, 1f) else 1f - (ms / 100f).coerceIn(0f, 1f)
                 for (i in 0 until ws.childCount) (ws.getChildAt(i).background as? GradientDrawable)?.alpha = (255 * cardA).toInt()
@@ -160,11 +158,6 @@ class EditModeController(
                     pn.alpha = shown
                     pn.visibility = if (shown > 0f) View.VISIBLE else View.INVISIBLE
                 }
-                // indicator: moves under the scaled page (IndicatorTranslation 300 ms SINE_OUT_70)
-                val it2 = Easing.SINE_OUT_70.getInterpolation((ms / 300f).coerceIn(0f, 1f))
-                val shownI = if (entering) it2 else 1f - it2
-                val scaledBottom = dp.heightPx * 0.138f + dp.heightPx * targetScale
-                indicator().translationY = (scaledBottom + dp.heightPx * 0.012f - (dp.indicatorRect.top)) * shownI
             }
             start()
         }

@@ -32,7 +32,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
@@ -51,34 +50,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The Bubble and Split widgets' panel, after iOS 27's Search or Ask (the mockup's option A, "Island"): Home blurs and
- * darkens, and a glowing bar drops out of the camera cutout with the keyboard. Type an app, and the rest of the top
- * hit's name is filled in grey; Enter (or a tap on any result) opens it.
- *
- * Bubble: one bar; the app opens in a bubble ([onBubble]). Split: two bars, Top and Bottom, only the active one
- * glowing; Enter turns the top app into a chip in its bar and moves on to the bottom one, Backspace in the empty
- * bottom bar goes back, and Enter there opens both ([onSplit]). With nothing typed, the frosted card under the bars
- * shows 8 apps: those last used in a bubble or in split screen ([recent]), then the most used ([scores]); the app
- * already picked on top is left out of the bottom's, and those last split with it come first.
- *
- * Multi Bubble ([multi]): one bar that collects apps. Enter (or a tap) adds the app as an icon chip in the bar and
- * clears it for the next; Backspace with nothing typed, or a tap on a chip, takes one back out. Done (the bar's
- * button, or Enter with nothing typed) opens them all in bubbles ([onBubbles]), up to [MAX_BUBBLES].
- *
- * Nothing scrolls: the card shows what fits above the keyboard. A tap outside, a swipe down or Back closes it.
- *
- * On Home it comes out of the widget (the mockup's B, [origin]): the widget's tile lifts, flies up and stretches into
- * the bar, the card drops out of the bar and its apps pop in one after another; dismissed, the card folds back into
- * the bar and the bar flies back down into the widget ([flyBack]). Out of the 2×1 widget ([home]) Home shrinks and
- * fades out while the panel, a little bigger at first, shrinks into place and fades in; dismissed, the other way round
- * ([zoomOut]). Without either (another launcher's window) the bar drops from the camera cutout and the panel blurs
- * away ([blurOut]). The bars and card are frosted like Frosted
- * icons ([Frost]): the blurred wallpaper behind them under the icon plates' tint.
+ * The Split widget's panel: Home blurs and two bars, Top and Bottom, pick the apps to open in split screen. The grid
+ * shows 8 apps: those last used in split screen ([recent]), then the most used ([scores]); the app already picked on
+ * top is left out of the bottom's, and those last split with it come first.
  */
 @SuppressLint("ViewConstructor")
 class QuickOpenPanel(
     context: Context,
-    private val split: Boolean,
     apps: List<AppInfo>,
     private val scores: Map<AppKey, Double>,
     /** A picture of the whole window (at a quarter size) for the blurred backdrop; null where the window blurs what's behind it. */
@@ -89,7 +67,6 @@ class QuickOpenPanel(
     private val glass: WidgetGlass?,
     /** The frosted tint: the icon plates' colour at their see-through-ness. */
     private val frost: Int,
-    private val onBubble: (AppInfo) -> Unit,
     private val onSplit: (AppInfo, AppInfo) -> Unit,
     /** Gone; [animated] when it flew back into the widget (which then settles), not when an app opened over it. */
     private val onClosed: (animated: Boolean) -> Unit,
@@ -105,10 +82,7 @@ class QuickOpenPanel(
      * follow: the panel's own scrim fades in and out with the open and the dismiss.
      */
     private val onBackdrop: ((Float) -> Unit)? = null,
-    /** Multi Bubble: apps are collected until Done, then all open in bubbles ([onBubbles], in the order added). */
-    private val multi: Boolean = false,
-    private val onBubbles: (List<AppInfo>) -> Unit = {},
-    /** The apps last used in a bubble (Bubble, Multi Bubble) or in split screen (Split), which the grid shows first. */
+    /** The apps last used in split screen, which the grid shows first. */
     private val recent: QuickOpenRecents.Snapshot = QuickOpenRecents.Snapshot.EMPTY,
 ) : FrameLayout(context) {
 
@@ -130,9 +104,7 @@ class QuickOpenPanel(
 
     private val backdropView = ImageView(context)
     private val scrim = View(context)
-    /** Multi Bubble: the apps added so far (before the bars, whose hint reads it). */
-    private val picks = mutableListOf<AppInfo>()
-    private val bars = List(if (split) 2 else 1) { Bar(context, it) }
+    private val bars = List(2) { Bar(context, it) }
     private val card = object : FrameLayout(context) {
         private val glassy = Frost(this)
         private val outline = Path()
@@ -585,20 +557,19 @@ class QuickOpenPanel(
         val field = bars[i].field
         field.isCursorVisible = true
         field.requestFocus()
-        if (split) bars[1].field.hint = if (topPick == null) "" else "App below"
+        bars[1].field.hint = if (topPick == null) "" else "App below"
     }
 
     private fun query() = normalize(bars[focus].field.text.toString().trim())
 
     /** What the active bar can pick from: everything but the app already on top, or those already added. */
     private fun pool() = when {
-        split && focus == 1 -> index.filter { it.app.key != topPick?.key }
-        multi -> index.filter { e -> picks.none { it.key == e.app.key } }
+        focus == 1 -> index.filter { it.app.key != topPick?.key }
         else -> index
     }
 
     /**
-     * The grid with nothing typed: the apps last used in a bubble or in split screen ([recent]), newest first, in the
+     * The grid with nothing typed: the apps last used in split screen ([recent]), newest first, in the
      * bottom bar those last split with the app on top ahead of the rest; then the most used.
      */
     private fun suggested(): List<AppInfo> {
@@ -626,15 +597,6 @@ class QuickOpenPanel(
 
     private fun pick(app: AppInfo) {
         if (!isOpen || launched) return
-        if (multi) {
-            if (picks.size >= MAX_BUBBLES || picks.any { it.key == app.key }) return
-            picks += app
-            bars[0].setPicks(picks, added = app)
-            bars[0].field.text = null
-            render()
-            return
-        }
-        if (!split) { launched = true; onBubble(app); return }
         if (focus == 0) {
             topPick = app
             bars[0].chip = app
@@ -646,34 +608,10 @@ class QuickOpenPanel(
         }
     }
 
-    /** Multi Bubble: takes [app] back out (Backspace with nothing typed takes the last, a tap on a chip takes its own). */
-    private fun unpick(app: AppInfo) {
-        if (!isOpen || launched || !picks.remove(app)) return
-        bars[0].setPicks(picks)
-        bars[0].field.requestFocus()
-        render()
-    }
-
-    /** Multi Bubble: opens what's been added. */
-    private fun done() {
-        if (!isOpen || launched || picks.isEmpty()) return
-        launched = true
-        onBubbles(picks.toList())
-    }
-
-    /**
-     * Enter or the bar's button: opens (or, in Multi Bubble, adds) the top hit; in Multi Bubble with nothing typed,
-     * Done. The keyboard can deliver Enter twice (the key and its Go action), so a second one right after an add is
-     * dropped rather than taken for Done.
-     */
+    /** Enter or the bar's button: opens the top hit. */
     private fun enter() {
-        val now = SystemClock.uptimeMillis()
-        if (multi && now - lastAdd < DOUBLE_ENTER_MS) return
-        val app = hit
-        if (multi && (query().isEmpty() || picks.size >= MAX_BUBBLES)) { done(); return }
-        if (app != null) { if (multi) lastAdd = now; pick(app) }
+        hit?.let { pick(it) }
     }
-    private var lastAdd = 0L
 
     /** Back to choosing the top app (Backspace in the empty bottom bar, or a tap on the top one). */
     private fun unpickTop() {
@@ -688,17 +626,13 @@ class QuickOpenPanel(
         val q = query()
         list.removeAllViews()
         val space = cardSpace() - dpi(14f + CARD_PAD_DP) - dpi(CAPTION_DP)
-        if (multi && picks.size >= MAX_BUBBLES) {
-            hit = null
-            caption("$MAX_BUBBLES APPS ADDED · PRESS DONE")
-        } else if (q.isEmpty()) {
+        if (q.isEmpty()) {
             hit = null
             val rows = (space / dpi(GRID_ROW_DP)).coerceIn(1, MAX_SUGGESTED / GRID_COLS)
             val apps = suggested().take(rows * GRID_COLS)
             caption(when {
                 apps.none { recent.apps.containsKey(it.key.component.packageName) } -> "MOST USED"
-                split -> "RECENT IN SPLIT SCREEN"
-                else -> "RECENT BUBBLES"
+                else -> "RECENT IN SPLIT SCREEN"
             })
             grid(apps)
         } else {
@@ -716,11 +650,8 @@ class QuickOpenPanel(
         bars.forEachIndexed { i, b ->
             b.showEnter(when {
                 i != focus -> null
-                multi && (q.isEmpty() || picks.size >= MAX_BUBBLES) -> if (picks.isEmpty()) null else "Done"
                 hit == null -> null
-                multi -> "add"
-                split -> "split"
-                else -> "bubble"
+                else -> "split"
             })
         }
         updateGhost()
@@ -738,8 +669,6 @@ class QuickOpenPanel(
     }
 
     private fun subtitle(): String = when {
-        multi -> if (picks.isEmpty()) "Add as a bubble" else "Add as bubble ${picks.size + 1}"
-        !split -> "Open as a bubble"
         focus == 0 -> "Top half"
         else -> "Bottom half · ${topPick?.label} on top"
     }
@@ -918,16 +847,11 @@ class QuickOpenPanel(
         private val chipView = LinearLayout(context)
         private val chipIcon = ImageView(context)
         private val chipName = TextView(context)
-        /** Multi Bubble: the apps added so far, as icons. */
-        private val picksView = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = GONE
-        }
         private val ghost = TextView(context)
         val field = object : EditText(context) {
-            // Backspace with nothing typed in the bottom bar goes back to the top app; in Multi Bubble it takes the last one out
+            // Backspace with nothing typed in the bottom bar goes back to the top app
             override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-                if (split && slot == 1 && keyCode == KeyEvent.KEYCODE_DEL && text.isEmpty()) { unpickTop(); return true }
-                if (multi && keyCode == KeyEvent.KEYCODE_DEL && text.isEmpty() && picks.isNotEmpty()) { unpick(picks.last()); return true }
+                if (slot == 1 && keyCode == KeyEvent.KEYCODE_DEL && text.isEmpty()) { unpickTop(); return true }
                 return super.onKeyDown(keyCode, event)
             }
         }
@@ -956,29 +880,8 @@ class QuickOpenPanel(
             }
 
         private fun hintText() = when {
-            multi -> when { picks.isEmpty() -> "Add apps to bubble"; picks.size < MAX_BUBBLES -> "Add more"; else -> "" }
-            !split -> "Open as a bubble"
             slot == 0 -> "App on top"
             else -> ""
-        }
-
-        /** Multi Bubble: shows [apps] as icon chips (a tap takes one out), [added] popping in. */
-        fun setPicks(apps: List<AppInfo>, added: AppInfo? = null) {
-            picksView.removeAllViews()
-            apps.forEachIndexed { i, app ->
-                val chip = ImageView(context).apply {
-                    setImageDrawable(com.oneuiclone.home.icons.ShapedIconDrawable(iconOf(app)))
-                    contentDescription = "Remove ${app.label}"
-                    setOnClickListener { unpick(app) }
-                }
-                picksView.addView(chip, LinearLayout.LayoutParams(dpi(PICK_DP), dpi(PICK_DP)).apply { if (i > 0) leftMargin = dpi(6f) })
-                if (app == added) {
-                    chip.scaleX = 0.4f; chip.scaleY = 0.4f; chip.alpha = 0f
-                    chip.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(POP_MS).setInterpolator(DECEL).start()
-                }
-            }
-            picksView.visibility = if (apps.isEmpty()) GONE else VISIBLE
-            field.hint = hintText()
         }
 
         init {
@@ -989,9 +892,9 @@ class QuickOpenPanel(
             addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { setMargins(p, p, p, p) })
             body.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-            row.addView(ImageView(context).apply { setImageDrawable(when { split -> SplitGlyph(0xBFFFFFFF.toInt()); multi -> MultiBubbleGlyph(0xBFFFFFFF.toInt()); else -> BubbleGlyph(0xBFFFFFFF.toInt()) }) },
+            row.addView(ImageView(context).apply { setImageDrawable(SplitGlyph(0xBFFFFFFF.toInt())) },
                 LinearLayout.LayoutParams(dpi(22f), dpi(22f)).apply { leftMargin = dpi(18f) })
-            if (split) row.addView(TextView(context).apply {
+            row.addView(TextView(context).apply {
                 text = if (slot == 0) "Top" else "Bottom"
                 setTextColor(0xB3FFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); typeface = Fonts.ui(context, 600)
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = dpi(12f) })
@@ -1008,7 +911,6 @@ class QuickOpenPanel(
                 visibility = GONE
             }
             row.addView(chipView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dpi(34f)).apply { leftMargin = dpi(12f) })
-            row.addView(picksView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT).apply { leftMargin = dpi(12f) })
 
             // the grey completion sits under the field, laid out exactly like it, its typed part see-through
             val box = FrameLayout(context)
@@ -1028,7 +930,7 @@ class QuickOpenPanel(
                 setHintTextColor(0x99FFFFFF.toInt())
                 hint = hintText()
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_FILTER or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                imeOptions = (if (split && slot == 0) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_GO) or
+                imeOptions = (if (slot == 0) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_GO) or
                     EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
                 isCursorVisible = false
                 addTextChangedListener(object : TextWatcher {
@@ -1048,7 +950,7 @@ class QuickOpenPanel(
             row.addView(box, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dpi(12f) })
 
             enter.apply {
-                text = if (split) "split" else "bubble"
+                text = "split"
                 setTextColor(0xD9FFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); typeface = Fonts.ui(context, 600)
                 gravity = Gravity.CENTER_VERTICAL
                 background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(0x29FFFFFF) }
@@ -1068,7 +970,7 @@ class QuickOpenPanel(
          * choosing (its chip is cleared), and the bottom one only takes over once there's a top app.
          */
         fun tapped(): Boolean {
-            if (!split || slot == focus) return true
+            if (slot == focus) return true
             if (slot == 0) { unpickTop(); return true }
             if (topPick == null) return false
             setFocus(1); render()
@@ -1186,11 +1088,6 @@ class QuickOpenPanel(
         private const val ROW_DP = 56f
         private const val MAX_SUGGESTED = 8
         private const val MAX_MORE = 3
-        /** Multi Bubble: as many apps as the bubble stack shows (BubblesWidget.MAX), and their chips' size. */
-        private const val MAX_BUBBLES = com.oneuiclone.home.widgets.BubblesWidget.MAX
-        private const val PICK_DP = 30f
-        /** An Enter this soon after one that added an app is the same press, delivered twice. */
-        private const val DOUBLE_ENTER_MS = 250L
         /** Search or Ask's glow: orange, pink, violet, blue, cyan, round again. */
         private val GLOW = intArrayOf(0xFFFF9A3C.toInt(), 0xFFFF4F9A.toInt(), 0xFFB45CFF.toInt(), 0xFF4D8DFF.toInt(), 0xFF36D8FF.toInt(), 0xFFFF9A3C.toInt())
         private val MARKS = Regex("\\p{Mn}+")
@@ -1215,20 +1112,6 @@ internal abstract class Glyph(color: Int) : Drawable() {
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
     override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
     @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
-}
-
-/** A bubble with a small one beside it (the Bubble widget). */
-internal class BubbleGlyph(color: Int) : Glyph(color) {
-    override fun Canvas.glyph() { drawCircle(10.5f, 10.5f, 7.5f, paint); drawCircle(10.5f, 10.5f, 3.2f, paint); drawCircle(18.8f, 18.8f, 2.6f, paint) }
-}
-
-/** A bubble with a plus in it and a small one beside it (the Multi Bubble widget). */
-internal class MultiBubbleGlyph(color: Int) : Glyph(color) {
-    override fun Canvas.glyph() {
-        drawCircle(10.5f, 10.5f, 7.5f, paint)
-        drawLine(10.5f, 7.3f, 10.5f, 13.7f, paint); drawLine(7.3f, 10.5f, 13.7f, 10.5f, paint)
-        drawCircle(18.8f, 18.8f, 2.6f, paint)
-    }
 }
 
 /** Two windows, one above the other (the Split widget). */

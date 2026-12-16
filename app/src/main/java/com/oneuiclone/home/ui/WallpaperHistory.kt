@@ -26,10 +26,9 @@ object WallpaperHistory {
     private const val THUMB_W = 270
 
     /**
-     * [file] and [thumb] are names in [DIR]; [which] is WallpaperManager's FLAG_SYSTEM / FLAG_LOCK as first set;
-     * [accent] is the last observed Android `system_accent1_400` while this wallpaper was active (0 if unknown).
+     * [file] and [thumb] are names in [DIR]; [which] is WallpaperManager's FLAG_SYSTEM / FLAG_LOCK as first set.
      */
-    class Entry(val file: String, val thumb: String, val which: Int, val hash: String, val accent: Int = 0)
+    class Entry(val file: String, val thumb: String, val which: Int, val hash: String)
 
     /** Thumbnail + precomputed glass & wallpaper colours for [HomeMenu] tiles. */
     class LoadedTile(
@@ -38,7 +37,6 @@ object WallpaperHistory {
         val glass: Bitmap?,
         val crystal: Bitmap?,
         val bright: Boolean,
-        val accent: Int,
     )
 
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "wallpaper-history").apply { priority = Thread.NORM_PRIORITY - 1 } }
@@ -46,8 +44,8 @@ object WallpaperHistory {
     private val thumbs = android.util.LruCache<String, Bitmap>(MAX + 2)
     /** Cached (standard, crystal) blurred glass bitmaps per thumbnail key + screen size. */
     private val glasses = android.util.LruCache<String, Pair<Bitmap, Bitmap>>(MAX + 2)
-    /** Cached (bright, estimatedAccent) from WallpaperColors.fromBitmap per thumbnail key. */
-    private val colorInfo = android.util.LruCache<String, Pair<Boolean, Int>>(MAX + 2)
+    /** Cached brightness from WallpaperColors.fromBitmap per thumbnail key. */
+    private val colorInfo = android.util.LruCache<String, Boolean>(MAX + 2)
 
     private fun dir(context: Context) = File(context.filesDir, DIR).apply { mkdirs() }
 
@@ -56,7 +54,7 @@ object WallpaperHistory {
         return try {
             val a = JSONArray(raw)
             (0 until a.length()).map { a.getJSONObject(it) }.map {
-                Entry(it.getString("f"), it.getString("t"), it.getInt("w"), it.getString("h"), it.optInt("a", 0))
+                Entry(it.getString("f"), it.getString("t"), it.getInt("w"), it.getString("h"))
             }.filter { File(dir(context), it.file).exists() }
         } catch (_: Exception) { emptyList() }
     }
@@ -64,27 +62,9 @@ object WallpaperHistory {
     private fun save(context: Context, list: List<Entry>) {
         val a = JSONArray()
         list.forEach {
-            val o = JSONObject().put("f", it.file).put("t", it.thumb).put("w", it.which).put("h", it.hash)
-            if (it.accent != 0) o.put("a", it.accent)
-            a.put(o)
+            a.put(JSONObject().put("f", it.file).put("t", it.thumb).put("w", it.which).put("h", it.hash))
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).commit()
-    }
-
-    /** Records Android's real `system_accent1_400` on the newest entry while Launchii's own wallpaper copy is active. */
-    fun recordCurrentAccent(context: Context, accent: Int) {
-        if (accent == 0) return
-        val app = context.applicationContext
-        io.execute {
-            if (!WallpaperLayer.hasOwnCopy(app)) return@execute
-            synchronized(this) {
-                val list = entries(app).toMutableList()
-                val first = list.firstOrNull() ?: return@synchronized
-                if (first.accent == accent) return@synchronized
-                list[0] = Entry(first.file, first.thumb, first.which, first.hash, accent)
-                save(app, list)
-            }
-        }
     }
 
     /** A fingerprint of the picture: 16×16, 4 bits a channel. Near-identical pictures (a re-encode) match. */
@@ -108,7 +88,7 @@ object WallpaperHistory {
         val same = list.firstOrNull { it.hash == h }
         if (same != null) {
             list.remove(same)
-            list.add(0, Entry(same.file, same.thumb, which, h, same.accent))
+            list.add(0, Entry(same.file, same.thumb, which, h))
         } else {
             val name = "w_${System.currentTimeMillis()}"
             val d = dir(context)
@@ -137,14 +117,13 @@ object WallpaperHistory {
 
     /**
      * The entries (seeded on first use), their thumbnails, cached blurred glass pairs (for non-current tiles), and
-     * wallpaper colour info (brightness + saved/estimated Material accent), handed to [done] on the main thread.
+     * wallpaper brightness, handed to [done] on the main thread.
      */
     fun loadForMenu(
         context: Context,
         screenW: Int,
         screenH: Int,
         skipFirstGlass: Boolean,
-        extraWork: ((List<LoadedTile>) -> Unit)? = null,
         done: (List<LoadedTile>) -> Unit,
     ) {
         val app = context.applicationContext
@@ -157,18 +136,14 @@ object WallpaperHistory {
                     val gk = "${e.thumb}@${screenW}x$screenH"
                     glasses.get(gk) ?: WidgetGlass.blurredPairFromThumb(th, screenW, screenH)?.also { glasses.put(gk, it) }
                 } else null
-                val info = if (th != null) {
+                val bright = if (th != null) {
                     colorInfo.get(e.thumb) ?: try {
                         val wc = android.app.WallpaperColors.fromBitmap(th)
-                        val light = (wc.colorHints and android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
-                        val est = com.oneuiclone.home.icons.IconFactory.estimateAccent(wc)
-                        (light to est).also { colorInfo.put(e.thumb, it) }
-                    } catch (_: Exception) { false to 0 }
-                } else false to 0
-                val accent = if (e.accent != 0) e.accent else info.second
-                LoadedTile(e, th, pair?.first, pair?.second, info.first, accent)
+                        ((wc.colorHints and android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0).also { colorInfo.put(e.thumb, it) }
+                    } catch (_: Exception) { false }
+                } else false
+                LoadedTile(e, th, pair?.first, pair?.second, bright)
             }
-            try { extraWork?.invoke(out) } catch (_: Exception) {}
             main.post { done(out) }
         }
     }
@@ -186,15 +161,13 @@ object WallpaperHistory {
     }
 
     /**
-     * Puts [e] back as the wallpaper, on the screens it was set on, blurred at Blur wallpaper's level, in one change
-     * (Launchii's live wallpaper crossfades to it). [done] (main thread) gets whether it worked.
+     * Puts [e] back as the wallpaper, on the screens it was set on, blurred at Blur wallpaper's level, in one change. [done] (main thread) gets whether it worked.
      */
     fun pick(context: Context, e: Entry, blurLevel: Float, done: (Boolean) -> Unit) {
         val app = context.applicationContext
         io.execute {
             val ok = try {
                 val bmp = BitmapFactory.decodeFile(File(dir(app), e.file).path) ?: throw IllegalStateException("unreadable")
-                LiveWallpaper.crossfadeNext = true
                 WallpaperBlur.setPicture(app, bmp, e.which, blurLevel)
                 synchronized(this) {
                     val list = entries(app).toMutableList()
@@ -204,7 +177,6 @@ object WallpaperHistory {
                 true
             } catch (ex: Exception) {
                 android.util.Log.w("OneUiHome", "wallpaper history: pick failed", ex)
-                LiveWallpaper.crossfadeNext = false
                 false
             }
             main.post { done(ok) }

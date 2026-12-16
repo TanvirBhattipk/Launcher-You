@@ -21,7 +21,6 @@ class HomeSearchButton(
     context: Context,
     private val dp: DeviceProfile,
     label: String,
-    private val icon: ((Canvas, Float, Float, Float, Paint) -> Unit)? = MagnifierView::draw,
 ) : View(context) {
 
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -29,10 +28,6 @@ class HomeSearchButton(
         typeface = Fonts.ui(context, 400)
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = dp.dp(1f)
-    }
     private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -62,7 +57,7 @@ class HomeSearchButton(
         val base = if (night) NIGHT_GLASS_BG else FolderIconView.DEFAULT_BG
         return (base and 0x00FFFFFF) or ((android.graphics.Color.alpha(base) * (1f - glassTransparency)).toInt() shl 24)
     }
-    private val glassPaint = GlassPaint()
+    private val surface = GlassSurface()
     private val toWindow = android.graphics.Matrix()
     private val drawnAt = android.graphics.Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
@@ -88,18 +83,13 @@ class HomeSearchButton(
     val pillHeight = dp.dpi(32f)
     private val glyphLeft = dp.dp(12f)
     private val glyphBox = dp.dp(16f)
-    /** After the glyph, or as far in as the end padding when there is none, so the label sits centred. */
-    private val textStart = if (icon != null) glyphLeft + glyphBox + dp.dp(6f) else dp.dp(14f)
+    /** After the glyph. */
+    private val textStart = glyphLeft + glyphBox + dp.dp(6f)
     var label = label
         set(v) { if (field != v) { field = v; contentDescription = v; invalidate() } }
     /** The width [label] needs; the owner resizes the view to it. */
     val pillWidth get() = pillWidth(label)
     fun pillWidth(label: String) = (textStart + text.measureText(label) + dp.dp(14f)).toInt()
-    /** 0..1 fills the pill from the left (a download), or < 0 for none. */
-    var progress = -1f
-        set(v) { if (field != v) { field = v; invalidate() } }
-    private val progressFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
-
     init {
         isClickable = true
         contentDescription = label
@@ -109,11 +99,18 @@ class HomeSearchButton(
     private fun applyColors() {
         val c = SearchColors.of(context)
         fill.color = if (glass != null) glassFill() else c.homePill
-        border.color = c.stroke
         // on the glass the hint reads like the Home screen's labels: white
         text.color = if (glass != null) GLASS_INK else c.hint
         glyph.color = text.color
     }
+
+    /** The bar this button grows into when tapped, from where its top-left sits at ([x], [y]) in root coordinates. */
+    fun origin(x: Float, y: Float, fade: Boolean = false) = AppsSearch.Origin(
+        rect = android.graphics.RectF(x, y, x + width, y + height),
+        fill = fill.color,
+        glyphLeft = glyphLeft, glyphBox = glyphBox, textStart = textStart, textSizePx = text.textSize,
+        glass = glass, ink = text.color, fade = fade, glassOpacity = 1f,
+    )
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -128,20 +125,13 @@ class HomeSearchButton(
     }
 
     override fun onDraw(canvas: Canvas) {
-        val inset = dp.dp(0.5f)
-        rect.set(inset, inset, width - inset, height - inset)
+        rect.set(0f, 0f, width.toFloat(), height.toFloat())
         val r = rect.height() / 2f
         drawnAt.reset(); transformMatrixToGlobal(drawnAt)
-        if (glassPaint.aim(glass, drawnAt)) canvas.drawRoundRect(rect, r, r, glassPaint.paint)
+        surface.paintBase(canvas, this, glass, null, rect, r, 1f)
         canvas.drawRoundRect(rect, r, r, fill)
-        if (progress >= 0f) {
-            canvas.save()
-            canvas.clipRect(rect.left, rect.top, rect.left + rect.width() * progress, rect.bottom)
-            canvas.drawRoundRect(rect, r, r, progressFill)
-            canvas.restore()
-        }
-        canvas.drawRoundRect(rect, r, r, border)
-        icon?.invoke(canvas, glyphLeft, (height - glyphBox) / 2f, glyphBox, glyph)
+        surface.paintOverlay(canvas, null, rect, r, if (glass != null) 1f else 0.6f)
+        MagnifierView.draw(canvas, glyphLeft, (height - glyphBox) / 2f, glyphBox, glyph)
         val fm = text.fontMetrics
         canvas.drawText(label, textStart, height / 2f - (fm.ascent + fm.descent) / 2f, text)
     }

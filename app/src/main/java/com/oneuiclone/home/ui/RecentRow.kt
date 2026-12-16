@@ -2,9 +2,6 @@ package com.oneuiclone.home.ui
 
 import android.content.Context
 import android.graphics.Color
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.TextView
 import com.oneuiclone.home.model.AppInfo
 import com.oneuiclone.home.model.AppKey
 
@@ -46,21 +43,20 @@ class RecentRow(context: Context) {
         private const val KEY = "keys"
         /** Space above the row (under the search bar), added to the list's own 10 dp gap. */
         const val GAP_ABOVE_DP = 14f
-        /** Nothing extra under the row: the "All apps" title carries the gap itself. */
+        /** Nothing extra under the row: the divider carries the gap itself. */
         const val GAP_BELOW_DP = 0f
-        /** Gap from the row's labels to the "All apps" text, and from it to the list: both equal the 24 dp from the search bar to the row. */
+        /** Gap from the row's labels to the divider line, and from it to the list: both equal the 24 dp from the search bar to the row. */
         private const val TITLE_ABOVE_DP = 24f
         private const val TITLE_BELOW_DP = 18f      // + the list's own 6 dp
 
-        /** The small centred "All apps" title under the row. */
-        fun allApps(context: Context): TextView = TextView(context).apply {
+        /** The thin line under the row that sets the list of all apps apart (it replaces an "All apps" title). */
+        fun divider(context: Context): android.view.View {
             val d = context.resources.displayMetrics.density
-            text = "All apps"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(Color.argb(204, 255, 255, 255))
-            typeface = Fonts.ui(context, 500)
-            gravity = Gravity.CENTER
-            setPadding(0, (TITLE_ABOVE_DP * d).toInt(), 0, (TITLE_BELOW_DP * d).toInt())
+            return android.widget.FrameLayout(context).apply {
+                setPadding((24 * d).toInt(), (TITLE_ABOVE_DP * d).toInt(), (24 * d).toInt(), (TITLE_BELOW_DP * d).toInt())
+                addView(android.view.View(context).apply { setBackgroundColor(Color.argb(56, 255, 255, 255)) },
+                    android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, d.toInt())))
+            }
         }
     }
 }

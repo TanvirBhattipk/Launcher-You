@@ -123,8 +123,6 @@ class AppsSearch(
     class Origin(
         val rect: RectF,
         val fill: Int,
-        val stroke: Int,
-        val elevation: Float,
         val glyphLeft: Float,
         val glyphBox: Float,
         val textStart: Float,
@@ -135,8 +133,6 @@ class AppsSearch(
         val ink: Int? = null,
         /** The pill isn't on screen: the bar stays where it rests and fades with the results instead of morphing. */
         val fade: Boolean = false,
-        /** How much of the Apps screen's dim ([FROST_DIM]) the pill's glass already has (0..1); the bar brings it to 1 as it opens. */
-        val dim: Float = 0f,
         /** How much of the pill's glass shows (0..1): below 1 for a see-through Apps search bar. */
         val glassOpacity: Float = 1f,
     )
@@ -204,74 +200,34 @@ class AppsSearch(
     private var pillGlass: WidgetGlass? = null
     /** How much of [pillGlass] shows (0..1): a pill without glass gains it as it grows into the frosted bar. */
     private var glassAlpha = 0f
-    /** The frosted bar's top-lit rim (0..1), coming in with the morph. */
+    /** How far the pill has become the open bar (0..1): the glass's rim, reflection and shadow come in with it. */
     private var sheen = 0f
-    /**
-     * How much of the Apps screen's dim ([FROST_DIM]) lies over the glass (0..1): it comes and goes with the morph,
-     * so a pill landing on Home's (whose glass has no dim) matches it exactly. 0.215–0.225 dimmed Home-glass pills all the
-     * way down, and the bar snapped 16 % lighter as Home's own pill took over (user video 6924).
-     */
-    private var frostDim = 0f
     /** The frosted bar's ink ([pickFrostInk]): its hint and glyph, and the typed text. */
     private var frostHint = colors.hint
     private var frostText = colors.text
-    /** Where the pill was last drawn on screen: the glass is fixed to the window, so moving means redrawing. */
-    private val pillAt = android.graphics.Matrix()
-    private val pillNow = android.graphics.Matrix()
 
     /**
-     * The pill's background: [pillGlass] (fixed to the window, like the Home pill it grows from) in the pill's shape,
-     * then the fill and stroke, then a rim lit from above that makes the open bar read as a pane of frosted glass.
+     * The pill's background: [pillGlass] (fixed to the window, like the Home pill it grows from) as liquid glass in the
+     * pill's shape, then the fill, then the glass's rim, reflection and shadow on top ([LiquidGlass]).
      */
     private inner class GlassPill : android.graphics.drawable.DrawableWrapper(pillBg) {
-        private val glassPaint = GlassPaint()
-        private val underPaint = GlassPaint()
+        private val surface = GlassSurface()
+        private val under = GlassSurface()
         private val rect = RectF()
-        private val rimMatrix = android.graphics.Matrix()
-        private val dim = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() }
-        /** A unit-tall gradient, stretched to the pill each frame (its height changes all through the morph). */
-        private val rim = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE
-            strokeWidth = dp.dp(1f)
-            shader = android.graphics.LinearGradient(0f, 0f, 0f, 1f, intArrayOf(colors.frostStroke, 0x0DFFFFFF, 0x1AFFFFFF),
-                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        }
         override fun draw(canvas: android.graphics.Canvas) {
             val r = pillBg.cornerRadius
-            pillAt.reset(); pill.transformMatrixToGlobal(pillAt)
             val g = pillGlass
             // the pill it grows from may have its own blur and transparency: cross from those to the bar's
             val t = sheen
             val o = if (::origin.isInitialized) origin else null
             val from = if (o?.glass != null) o.glassOpacity else glassShare(barTransparency)
             val a = glassAlpha * lerp(from, glassShare(barTransparency), t)
-            val under = o?.glass?.takeIf { it !== g }
-            var drawn = false
+            val other = o?.glass?.takeIf { it !== g }
             rect.set(bounds)
-            if (under != null && underPaint.aim(under, pillAt)) {
-                underPaint.paint.alpha = (a * 255).roundToInt()
-                canvas.drawRoundRect(rect, r, r, underPaint.paint)
-                drawn = true
-            }
-            if (g != null && a > 0f && glassPaint.aim(g, pillAt)) {
-                glassPaint.paint.alpha = (a * (if (under != null) t else 1f) * 255).roundToInt()
-                canvas.drawRoundRect(rect, r, r, glassPaint.paint)
-                drawn = true
-            }
-            if (drawn) {
-                // the Apps screen's dim, so the frost sits on the same scene as the blur around it
-                dim.alpha = (frostDim * FROST_DIM * a * 255).roundToInt()
-                canvas.drawRoundRect(rect, r, r, dim)
-            }
+            if (other != null) under.paintBase(canvas, pill, other, null, rect, r, a)
+            if (g != null && a > 0f) surface.paintBase(canvas, pill, g, null, rect, r, a * (if (other != null) t else 1f))
             super.draw(canvas)
-            if (sheen > 0f) {
-                val half = rim.strokeWidth / 2f
-                rect.set(bounds); rect.inset(half, half)
-                rimMatrix.setScale(1f, rect.height()); rimMatrix.postTranslate(0f, rect.top)
-                rim.shader.setLocalMatrix(rimMatrix)
-                rim.alpha = (sheen * 255).roundToInt()
-                canvas.drawRoundRect(rect, r - half, r - half, rim)
-            }
+            surface.paintOverlay(canvas, null, rect, r, if (o?.glass != null) 1f else a.coerceAtLeast(sheen))
         }
     }
 
@@ -319,7 +275,7 @@ class AppsSearch(
     }
     private var inkAnim: ValueAnimator? = null
 
-    /** Relative luminance (0..1) of the frost where the bar comes to rest ([kbTarget]): the glass there, dimmed, under [frostTint]. */
+    /** Relative luminance (0..1) of the frost where the bar comes to rest ([kbTarget]): the glass there under [frostTint]. */
     private fun frostLuminance(): Float {
         val gl = glass ?: return 0f
         val b = gl.bitmap ?: return 0f                            // no glass: the frost is over the apps screen's dimmed blur
@@ -341,7 +297,7 @@ class AppsSearch(
             while (x < x1) {
                 val p = b.getPixel(x, y)
                 // the dim and the tint over the glass, then to linear light
-                val k = (1 - FROST_DIM) * (1 - a)
+                val k = 1 - a
                 val r = lin(android.graphics.Color.red(p) / 255f * k + tr * a)
                 val g = lin(android.graphics.Color.green(p) / 255f * k + tg * a)
                 val bl = lin(android.graphics.Color.blue(p) / 255f * k + tb * a)
@@ -525,7 +481,7 @@ class AppsSearch(
         field.setOnEditorActionListener { _, action, ev ->
             if (action == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) {
                 val target = enterTarget
-                if (target != null) target.performClick() else field.text.toString().trim().takeIf { it.isNotEmpty() }?.let { webSearch(it) }
+                if (target != null) target.performClick() else if (com.oneuiclone.home.settings.Prefs(context).webSuggestions) field.text.toString().trim().takeIf { it.isNotEmpty() }?.let { webSearch(it) }
                 true
             } else false
         }
@@ -662,7 +618,7 @@ class AppsSearch(
         val left = space() - results.layoutParams.height - (if (line) dp.dpi(SECTION_GAP_DP) + recentLine.layoutParams.height else 0)
         val gap = dp.dpi(SECTION_GAP_DP)
         val chipGap = dp.dpi(CHIP_GAP_DP)
-        val invite = !sources.contactsAllowed && !searchPrefs.getBoolean(KEY_CONTACTS_DECLINED, false)
+        val invite = com.oneuiclone.home.settings.Prefs(context).contactsSearch && !sources.contactsPermitted && !searchPrefs.getBoolean(KEY_CONTACTS_DECLINED, false)
         if (field.text.isNullOrBlank()) {
             val chip = ((left - gap - (SUGGESTED_ROWS - 1) * chipGap) / SUGGESTED_ROWS).coerceIn(dp.dpi(CHIP_DP), dp.dpi(CHIP_MAX_DP))
             val rows = ((left - gap + chipGap) / (chip + chipGap)).coerceIn(0, SUGGESTED_ROWS)
@@ -685,7 +641,7 @@ class AppsSearch(
             var rows = if (invite) 1 else (contactsList.size + 1) / 2
             while (rows > 0 && webFits(room - height(rows)) < 1) rows--
             showContacts(if (invite) emptyList() else contactsList.take(rows * 2), invite && rows > 0, chip)
-            showWeb(webList.take(webFits(room - height(rows)).coerceAtLeast(1)))
+            showWeb(if (com.oneuiclone.home.settings.Prefs(context).webSuggestions) webList.take(webFits(room - height(rows)).coerceAtLeast(1)) else emptyList())
         }
         updateEnterTarget()
     }
@@ -825,7 +781,6 @@ class AppsSearch(
         if (list.isEmpty()) return
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(0x1FFFFFFF) }
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
             clipToOutline = true
         }
@@ -925,7 +880,6 @@ class AppsSearch(
         if (a == null) return
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(0x1FFFFFFF) }
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
             clipToOutline = true
         }
@@ -952,7 +906,6 @@ class AppsSearch(
         if (c == null) return
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(0x1FFFFFFF) }
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
             clipToOutline = true
         }
@@ -1305,19 +1258,16 @@ class AppsSearch(
         // frosted glass: a pill with its own glass (Home's) keeps it all the way; one without (the Apps screen's) has
         // the glass come up under its fill as the fill thins, so it's solid where it lands and frosted when open
         pillBg.setColor(argb.evaluate(g, o.fill, frostTint()) as Int)
-        pillBg.setStroke(dp.dpi(1f), argb.evaluate(g, o.stroke, 0x14FFFFFF) as Int)
         pillGlass = glass ?: o.glass   // the search bar's own blur, over the pill's while they differ
         glassAlpha = if (o.glass != null) 1f else g
-        frostDim = lerp(o.dim, 1f, g)
         sheen = g
         val ink = argb.evaluate(g, o.ink ?: colors.hint, frostHint) as Int
         glyph.color = ink
         field.setHintTextColor(ink)
         // the glass is fixed to the window: wherever the pill moves (keyboard, bounce, lift), it's redrawn there
-        pillNow.reset(); pill.transformMatrixToGlobal(pillNow)
-        if (pillNow != pillAt) pill.invalidate()
-        // search_bar_elevation; a fading bar's shadow (drawn sharp, never blurred) comes in only as the bar sharpens
-        pill.elevation = lerp(o.elevation, dp.dp(8f), g) * q
+        pill.invalidate()
+        // no drop shadow: the bar is the drawer's bar, so it neither lifts nor changes as it opens
+        pill.elevation = 0f
         val gs = lerp(o.glyphBox, openGlyphBox, g) / openGlyphBox
         glyph.scaleX = gs; glyph.scaleY = gs
         glyph.translationX = lerp(o.glyphLeft, openGlyphLeft, g) - openGlyphLeft
@@ -1821,8 +1771,6 @@ class AppsSearch(
         private const val FROST_DARK_INK_ABOVE = 0.30f
         /** A drag counts as a swipe up / down when its height is over this much of its width (about 50° off vertical). */
         private const val SWIPE_SLANT = 0.8f
-        /** The Apps screen's dim (#A6000000 at 25 %) laid over the frost's glass. */
-        const val FROST_DIM = 0.16f
         private const val FROST_HINT = 0xD9FFFFFF.toInt()
         private const val FROST_TEXT = 0xFFFFFFFF.toInt()
         private const val FROST_HINT_DARK = 0xFF48484D.toInt()

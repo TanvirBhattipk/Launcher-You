@@ -425,11 +425,10 @@ open class IconView(context: Context, protected val dp: DeviceProfile) : View(co
         private var deep = 0xFF4A2A1B.toInt()
 
         /**
-         * The Matched badge's number: the Icon colour (Prefs.themeColor, else the colour palette's accent, as the icons
-         * use) at the same hue, saturation at most 0.6, lightness 0.2 (the mockup's DEEP). Cached per accent.
+         * The Matched badge's number: the Icon colour (the system's accent) at the same hue, saturation at most 0.6, lightness 0.2 (the mockup's DEEP). Cached per accent.
          */
         fun deepShade(context: Context): Int {
-            val a = com.oneuiclone.home.icons.IconFactory.themeAccent(context)
+            val a = try { context.getColor(android.R.color.system_accent1_500) } catch (_: Exception) { 0xFF6750A4.toInt() }
             if (a != deepFrom) {
                 val hsl = FloatArray(3)
                 androidx.core.graphics.ColorUtils.colorToHSL(a, hsl)

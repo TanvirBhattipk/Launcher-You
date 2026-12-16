@@ -11,11 +11,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.TextView
 import com.oneuiclone.home.device.DeviceProfile
 import com.oneuiclone.home.model.AppInfo
 import com.oneuiclone.home.model.Container

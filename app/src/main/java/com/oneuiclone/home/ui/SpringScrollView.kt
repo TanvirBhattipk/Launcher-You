@@ -8,7 +8,6 @@ import android.view.ViewConfiguration
 import android.widget.ScrollView
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
 import kotlin.math.abs
 
 /**
