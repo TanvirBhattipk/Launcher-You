@@ -186,7 +186,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     /** Drops the glasses no slider asks for any more. */
     private fun pruneGlasses() {
-        val used = setOf(prefs.appsBlurAmount, prefs.dockBlur)
+        val used = setOf(prefs.appsBlurAmount, prefs.searchBlurAmount, prefs.dockBlur)
         blurGlasses.entries.removeAll { e -> (e.key !in used).also { if (it) e.value.destroy() } }
     }
 
@@ -640,7 +640,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         appsScroll.addView(appsContent, FrameLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         recentRow.onChanged = { bindRecent() }
         // the sheet itself: first child, so everything on the drawer draws over it
-        appsLayer.addView(com.oneuiclone.home.ui.DrawerSheet(activity, dp, glassAt(prefs.appsBlurAmount)).apply {
+        appsLayer.addView(com.oneuiclone.home.ui.DrawerSheet(activity, dp, glassAt(prefs.appsBlurAmount),
+            prefs.drawerTint / 100f, prefs.drawerRim / 100f, prefs.drawerRefraction / 100f).apply {
             onTapOutside = {
                 if (search == null && state.state == StateController.State.APPS) state.goTo(StateController.State.HOME)
             }
@@ -661,8 +662,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 gravity = android.view.Gravity.END; topMargin = top.toInt()
             })
         }
-        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint),
-            transparency = prefs.appsBarTransparency)
+        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = glassAt(prefs.appsBlurAmount))
         searchPill.setOnClickListener { openSearch() }
         // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
         appsLayer.addView(searchPill, FrameLayout.LayoutParams(dp.appsBarWidth, dp.searchBarHeight).apply {
@@ -2749,7 +2749,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             sources = searchSources,
             firstPage = { model?.firstPageApps() ?: emptySet() },
             recent = recentRow,
-            barTransparency = prefs.searchBarTransparency,
+            glass = glassAt(prefs.searchBlurAmount),
             onOpenIntent = { v, intent ->
                 closeSearch(toHome = false)
                 launchFrom(v) { _, opts -> activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), opts) }
@@ -2764,10 +2764,10 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             onDismiss = { closeSearch() },
         ) {
             // the bar has landed exactly on its pill: swap them in the same frame
-            searchPill.animate().cancel(); searchPill.alpha = 1f
             searchPill.visibility = View.VISIBLE
             if (!searchRowHidden) homeSearch.visibility = View.VISIBLE
             removeSearch(s)
+            applyTextMode()                               // the status bar icons go back to the screen's own
             if (search === s) { search = null; shareSearchBackground(0f, animate = false) }
             if (state.state == StateController.State.HOME && !state.isTransitioning) restoreAppsChrome()
         }
@@ -2775,10 +2775,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         root.addView(s, root.indexOfChild(overlay), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         search = s
         searchFromHome = fromHome
-        // the drawer's bar fades out while the search bar slides in above the keyboard
-        searchPill.animate().cancel()
-        if (fromHome) searchPill.visibility = View.INVISIBLE
-        else searchPill.animate().alpha(0f).setDuration(150).withEndAction { searchPill.visibility = View.INVISIBLE }.start()
+        searchPill.visibility = View.INVISIBLE
+        if (!com.oneuiclone.home.ui.SheetStyle.night(activity)) {
+            // dark status bar icons over search's light backdrop
+            @Suppress("DEPRECATION")
+            activity.window.decorView.systemUiVisibility = activity.window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
         shareSearchBackground(1f, animate = !fromHome)
         if (fromHome) {
             homeSearch.visibility = View.INVISIBLE
@@ -2966,9 +2968,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 state.goTo(StateController.State.HOME, com.oneuiclone.home.ui.AppsSearch.MORPH_MS)
         } else {
             appsScroll.animate().alpha(1f).setDuration(200).start()
-            searchPill.animate().cancel()
-            searchPill.visibility = View.VISIBLE
-            searchPill.animate().alpha(1f).setDuration(200).start()
             shareSearchBackground(0f)
             s.close(drawerSearchOrigin(), lift)
         }
