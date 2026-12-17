@@ -186,7 +186,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     /** Drops the glasses no slider asks for any more. */
     private fun pruneGlasses() {
-        val used = setOf(prefs.appsBarBlur, prefs.searchBarBlur, prefs.dockBlur)
+        val used = setOf(prefs.appsBlurAmount, prefs.dockBlur)
         blurGlasses.entries.removeAll { e -> (e.key !in used).also { if (it) e.value.destroy() } }
     }
 
@@ -639,6 +639,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
         appsScroll.addView(appsContent, FrameLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         recentRow.onChanged = { bindRecent() }
+        // the sheet itself: first child, so everything on the drawer draws over it
+        appsLayer.addView(com.oneuiclone.home.ui.DrawerSheet(activity, dp, glassAt(prefs.appsBlurAmount)).apply {
+            onTapOutside = {
+                if (search == null && state.state == StateController.State.APPS) state.goTo(StateController.State.HOME)
+            }
+        }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         // the list ends just above the floating search pill
         // Pixel (Android 17): the search bar sits at the top of the drawer and the list scrolls under it, to the bottom
         val barTop = dp.appsBarTop                // just under the status bar (DeviceProfile)
@@ -655,7 +661,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 gravity = android.view.Gravity.END; topMargin = top.toInt()
             })
         }
-        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint), glass = glassAt(prefs.appsBarBlur),
+        searchPill = SearchPill(activity, dp, activity.getString(R.string.search_hint),
             transparency = prefs.appsBarTransparency)
         searchPill.setOnClickListener { openSearch() }
         // the bar is as wide as the icon grid (and the search screen's bar is the same), no menu button beside it
@@ -1380,6 +1386,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 contentDescription = app.label
                 appInfo = app
                 showLabel = prefs.appsLabels
+                darkText = !com.oneuiclone.home.ui.SheetStyle.night(activity)
                 setOnClickListener { launch(this, app) }
                 attachItem(this, null, app, true)
             }, i % dp.appsCols, i / dp.appsCols)
@@ -1400,6 +1407,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 contentDescription = app.label
                 appInfo = app
                 showLabel = prefs.appsLabels
+                darkText = !com.oneuiclone.home.ui.SheetStyle.night(activity)
                 setOnClickListener { launch(this, app) }
                 attachItem(this, null, app, true)
             }, i, 0)
@@ -2474,6 +2482,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         // widgets re-inflate in the new mode (their own day/night resources and colours)
         widgets.clearViews()
         bindWorkspace()
+        if (::appsScroll.isInitialized) bindApps()        // drawer labels follow light / dark
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -2732,11 +2741,14 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         lateinit var s: com.oneuiclone.home.ui.AppsSearch
         s = com.oneuiclone.home.ui.AppsSearch(activity, dp, { repo?.apps ?: emptyList() },
             onLaunch = { v, a -> closeSearch(toHome = false); launch(v, a) },
-            configureIcon = { v, a -> v.icon = a.icon; v.appInfo = a; attachItem(v, null, a, true) },
+            configureIcon = { v, a ->
+                v.icon = a.icon; v.appInfo = a
+                v.darkText = !com.oneuiclone.home.ui.SheetStyle.night(activity)
+                attachItem(v, null, a, true)
+            },
             sources = searchSources,
             firstPage = { model?.firstPageApps() ?: emptySet() },
             recent = recentRow,
-            glass = glassAt(prefs.searchBarBlur),
             barTransparency = prefs.searchBarTransparency,
             onOpenIntent = { v, intent ->
                 closeSearch(toHome = false)
@@ -2752,6 +2764,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             onDismiss = { closeSearch() },
         ) {
             // the bar has landed exactly on its pill: swap them in the same frame
+            searchPill.animate().cancel(); searchPill.alpha = 1f
             searchPill.visibility = View.VISIBLE
             if (!searchRowHidden) homeSearch.visibility = View.VISIBLE
             removeSearch(s)
@@ -2762,7 +2775,10 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         root.addView(s, root.indexOfChild(overlay), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         search = s
         searchFromHome = fromHome
-        searchPill.visibility = View.INVISIBLE
+        // the drawer's bar fades out while the search bar slides in above the keyboard
+        searchPill.animate().cancel()
+        if (fromHome) searchPill.visibility = View.INVISIBLE
+        else searchPill.animate().alpha(0f).setDuration(150).withEndAction { searchPill.visibility = View.INVISIBLE }.start()
         shareSearchBackground(1f, animate = !fromHome)
         if (fromHome) {
             homeSearch.visibility = View.INVISIBLE
@@ -2950,6 +2966,9 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 state.goTo(StateController.State.HOME, com.oneuiclone.home.ui.AppsSearch.MORPH_MS)
         } else {
             appsScroll.animate().alpha(1f).setDuration(200).start()
+            searchPill.animate().cancel()
+            searchPill.visibility = View.VISIBLE
+            searchPill.animate().alpha(1f).setDuration(200).start()
             shareSearchBackground(0f)
             s.close(drawerSearchOrigin(), lift)
         }
