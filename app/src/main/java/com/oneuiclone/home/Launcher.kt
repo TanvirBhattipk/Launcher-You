@@ -167,7 +167,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     var model: WorkspaceModel? = null; private set
     private val launcherApps = activity.getSystemService(LauncherApps::class.java)
     private val usage = com.oneuiclone.home.model.AppUsage(activity)
-    private val quickOpenRecents = com.oneuiclone.home.model.QuickOpenRecents(activity)
     /** Search suggestions, worked out while search isn't on screen (see [SearchSources.refresh]). */
     private val searchSources = com.oneuiclone.home.ui.SearchSources(activity, usage) { repo?.apps ?: emptyList() }
 
@@ -498,7 +497,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             stPlateInsetDp = prefs.stPlateInset.toFloat(), stDockSpacingDp = prefs.stDockSpacing.toFloat(),
             stPlateBottomDp = prefs.stPlateBottom.toFloat())
         com.oneuiclone.home.ui.LiquidGlass.configure(activity.resources.displayMetrics.density,
-            prefs.glassRefraction / 100f, prefs.glassReflection / 100f, prefs.glassRim / 100f, prefs.glassShadow / 100f)
+            prefs.glassRefraction / 100f, prefs.glassReflection / 100f, prefs.glassShadow / 100f,
+            prefs.glassRimDrawer / 100f, prefs.glassRimSearch / 100f, prefs.glassRimHome / 100f, prefs.glassRimDock / 100f)
         val iconChanged = !::dp.isInitialized || dp.iconSizePx != newDp.iconSizePx
         dp = newDp
         buildViews()
@@ -554,10 +554,13 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             val r = android.graphics.Rect(dp.hotseatRect).apply { offset(0, dp.dpi(prefs.dockIconLift.toFloat())) }
             plate.transparency = prefs.dockTransparency
             val strict = prefs.iosGrid
-            val l = if (strict) dp.plateSide else maxOf(dp.dpi(8f), r.left - dp.dpi(8f))
-            val rt = if (strict) dp.widthPx - dp.plateSide else minOf(dp.widthPx - dp.dpi(8f), r.right + dp.dpi(8f))
-            val t = if (strict) r.top else r.top - dp.dpi(4f)
-            val b = if (strict) r.bottom else r.bottom + dp.dpi(4f)
+            // Customization › Dock card's width and height sliders work in both layouts (strict: DeviceProfile does it)
+            val narrower = if (strict) 0 else dp.dpi(prefs.stPlateInset.toFloat())
+            val taller = if (strict) 0 else dp.dpi(prefs.stPlateH.toFloat())
+            val l = if (strict) dp.plateSide else maxOf(dp.dpi(8f), r.left - dp.dpi(8f)) + narrower
+            val rt = (if (strict) dp.widthPx - dp.plateSide else minOf(dp.widthPx - dp.dpi(8f), r.right + dp.dpi(8f)) - narrower).coerceAtLeast(l + dp.dpi(48f))
+            val t = if (strict) r.top else r.top - dp.dpi(4f) - taller / 2
+            val b = (if (strict) r.bottom else r.bottom + dp.dpi(4f) + (taller - taller / 2)).coerceAtLeast(t + dp.dpi(40f))
             if (strict) plate.cornerPx = dp.iconSizePx * 0.53f
             homeLayer.addView(plate, FrameLayout.LayoutParams(rt - l, b - t).apply { leftMargin = l; topMargin = t })
         }
@@ -846,9 +849,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         for (item in m.items) {
             if (item is HomeItem.Widget) {
                 if (item.container != Container.WORKSPACE) continue
-                val split = com.oneuiclone.home.widgets.QuickOpenWidget.isSplit(activity, item.provider)
-                val hv = (if (split) quickOpenView()
-                    else widgets.createView(activity, item.appWidgetId, dp, item.sx, item.sy)) ?: continue
+                val hv = widgets.createView(activity, item.appWidgetId, dp, item.sx, item.sy) ?: continue
                 val wc = com.oneuiclone.home.ui.WidgetContainer(activity, item, hv, dp.widgetPaddingPx)
                 applyWidgetStyle(wc)
                 applyWidgetAlign(wc)
@@ -884,14 +885,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         popup?.dismiss()
         val m = model ?: return
         val info = widgets.appWidgetManager.getAppWidgetInfo(wc.item.appWidgetId)
-        val iconLike = com.oneuiclone.home.widgets.QuickOpenWidget.isSplit(activity, wc.item.provider)
         val opts = arrayListOf(
             com.oneuiclone.home.ui.QuickOption("Remove", com.oneuiclone.home.ui.QuickOption.REMOVE) {
                 m.items.remove(wc.item); widgets.delete(wc.item.appWidgetId); m.save(); bindWorkspace()
             },
         )
-        // the Split widget is drawn as an icon, so they follow the icon style instead of having their own
-        if (!iconLike) opts += com.oneuiclone.home.ui.QuickOption("Style", com.oneuiclone.home.ui.QuickOption.STYLE) { showWidgetStyle(wc) }
+        opts += com.oneuiclone.home.ui.QuickOption("Style", com.oneuiclone.home.ui.QuickOption.STYLE) { showWidgetStyle(wc) }
         // centred in its rows, or level with the icons beside it
         run {
             val styles = com.oneuiclone.home.widgets.WidgetStyles
@@ -930,93 +929,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     private fun configureWidget(appWidgetId: Int) {
         try { widgets.host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, 0, null) } catch (_: Exception) {}
-    }
-
-    private var quickOpen: com.oneuiclone.home.ui.QuickOpenPanel? = null
-
-    /** The Split widget's tile, in the folders' and widgets' shape. */
-    private fun quickOpenTile() = com.oneuiclone.home.widgets.QuickOpenWidget.tile(dp.iconSizePx,
-        com.oneuiclone.home.widgets.QuickOpenWidget.FROST,
-        mask = com.oneuiclone.home.icons.IconShape.path(dp.iconSizePx.toFloat(), com.oneuiclone.home.icons.IconShape.container))
-
-    /** The Split widget on Home: its tile alone (no name), centred in its cell; a tap opens its panel ([openQuickOpen]). */
-    private fun quickOpenView(): IconView =
-        IconView(activity, dp).apply {
-            // a see-through plate over the blurred wallpaper
-            icon = quickOpenTile()
-            containerShape = true
-            plateGlass = widgetGlass
-            label = com.oneuiclone.home.widgets.QuickOpenWidget.label(activity)
-            contentDescription = label
-            showLabel = false                             // no name: the icon sits centred in its cell
-            isLongClickable = false                       // the widget container owns the long-press
-            val icon = this
-            setOnClickListener { openQuickOpen(QuickOpenSource(
-                bounds = { Rect().also { icon.iconBoundsOnScreen(it) } },
-                look = { icon.displayedIcon() ?: quickOpenTile() },
-                // and its shadow
-                hole = { Rect().also { icon.iconBoundsOnScreen(it) }.apply { inset(-width() / 8, -height() / 8) } },
-                hide = { icon.iconVisible = !it })) }
-        }
-
-    /**
-     * What a 1×1 widget's panel comes out of on Home: its icon. [bounds] in window coordinates; [look] as it shows
-     * (glass included); [hole] what Home's blurred picture leaves out; [hide] takes it off Home while the panel
-     * stands for it.
-     */
-    private class QuickOpenSource(val bounds: () -> Rect, val look: () -> android.graphics.Bitmap,
-                                  val hole: () -> Rect, val hide: (Boolean) -> Unit)
-
-    /**
-     * The Split panel over Home: Home blurred behind it, the bar out of the widget ([src]).
-     */
-    private fun openQuickOpen(src: QuickOpenSource) {
-        val r = repo ?: return
-        if (quickOpen != null || quickOpenPending || search != null || edit.isActive || folders.isOpen || drag.isDragging || popup != null) return
-        // Home's picture first (a frame or two), so the blur fades in with the bar instead of popping in after it
-        quickOpenPending = true
-        // the widget's icon flies off as the bar, so Home's blurred picture is taken without it
-        val icon = src.hole()
-        val loc = IntArray(2); root.getLocationInWindow(loc)
-        icon.offset(-loc[0], -loc[1])
-        snapshotBehind(Rect(0, 0, root.width, root.height), { shot ->
-            quickOpenPending = false
-            if (quickOpen == null && search == null && !edit.isActive && !folders.isOpen) showQuickOpen(r, shot, src)
-        }, holes = listOf(icon))
-        root.postDelayed({ quickOpenPending = false }, 500)          // PixelCopy turned down: let the next tap try again
-    }
-
-    private var quickOpenPending = false
-
-    private fun showQuickOpen(r: com.oneuiclone.home.model.AppRepository, shot: android.graphics.Bitmap?, src: QuickOpenSource) {
-        val qo = com.oneuiclone.home.widgets.QuickOpenWidget
-        lateinit var p: com.oneuiclone.home.ui.QuickOpenPanel
-        p = com.oneuiclone.home.ui.QuickOpenPanel(activity, qo.candidates(r.apps), searchSources.snapshot.scores,
-            backdrop = shot,
-            // the icon as it shows (its plate with the glass in it), for the bar to leave and land back as
-            origin = com.oneuiclone.home.ui.QuickOpenPanel.Origin(src.bounds(), src.look()),
-            glass = widgetGlass,
-            frost = qo.FROST,
-            onSplit = { top, bottom ->
-                usage.launched(top.key); usage.launched(bottom.key)
-                quickOpenRecents.split(top, bottom)
-                // the panel stays up until the apps cover Home (onStop closes it), so Home never flashes in between
-                com.oneuiclone.home.widgets.SplitLaunch.fromHome(activity, top, bottom)
-                root.postDelayed({ p.close(animate = false) }, 2000)
-            },
-            onClosed = { _ ->
-                overlay.removeView(p)
-                if (quickOpen === p) quickOpen = null
-                // the bar has landed exactly as the icon, so it simply takes over (no bounce)
-                src.hide(false)
-            },
-            iconOf = { a -> a.icon },
-            recent = quickOpenRecents.splits())
-        overlay.addView(p, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        quickOpen = p
-        p.requestApplyInsets()
-        p.open()
-        src.hide(true)                                  // the bar is the widget now, until it lands back
     }
 
     /** The widget's saved style: Original, or Blur (its background faded by the transparency over [widgetGlass]). */
@@ -1364,7 +1276,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      * frame on the GPU instead of redrawing the whole screen in software on the main thread (8–60 ms per
      * long-press); the window is translucent, so the wallpaper copy is composited underneath off-thread.
      */
-    fun snapshotBehind(rect: Rect, done: (android.graphics.Bitmap) -> Unit, scale: Float = 0.25f, holes: List<Rect> = emptyList()) {
+    fun snapshotBehind(rect: Rect, done: (android.graphics.Bitmap) -> Unit, scale: Float = 0.25f) {
         if (rect.isEmpty) return
         val r = Rect(rect).apply { intersect(0, 0, root.width, root.height) }
         if (r.isEmpty) return
@@ -1382,16 +1294,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 if (!wallpaper.drawSnapshot(c)) c.drawColor(0xFF2A2A30.toInt())
                 c.restore()
                 c.drawBitmap(shot, 0f, 0f, null)
-                // [holes] (window coords) show the wallpaper alone: what's there is about to leave (the Bubble /
-                // Split widget's icon turns into the panel's bar), so the picture mustn't keep a copy of it
-                for (hole in holes) {
-                    c.save()
-                    c.scale(w / r.width().toFloat(), h / r.height().toFloat())
-                    c.translate(-r.left.toFloat(), -r.top.toFloat())
-                    c.clipRect(hole)
-                    if (!wallpaper.drawSnapshot(c)) c.drawColor(0xFF2A2A30.toInt())
-                    c.restore()
-                }
                 root.post { done(out) }
             }, backdropHandler)
         } catch (_: Exception) {}
@@ -2168,9 +2070,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         returnFrameAt = 0L
         drawnOnce = true
         stoppedSinceResume = true
-        com.oneuiclone.home.widgets.SplitLaunch.homeStopped()   // a split's top app covers Home: the bottom one can go
         searchSources.refresh(done = { bindRecent() })
-        quickOpen?.close(animate = false)
         if (pendingLaunch != null) AnimLog.log("stopped with a held launch: dropped")
         pendingLaunch = null
         root.removeCallbacks(launchFallback)
@@ -2222,7 +2122,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         centerWallpaper()
         BadgeService.addListener(badgeListener)
         updateBadges()
-        Thread { quickOpenRecents.scan(usage) }.start()   // back from split screen: its pair is ready for the Split panel
         if (::dp.isInitialized && prefsSnapshot.isNotEmpty() && snapshot() != prefsSnapshot) {
             edit.reset()
             setupProfile(root.width, root.height)
@@ -2326,7 +2225,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         homeMenu?.dismiss()
         resizeFrame?.dismiss()
         drag.cancel()
-        quickOpen?.close(animate = alreadyOnHome)
         // A swipe up on the nav bar over search: the system's swipe-up gesture holds the window focus while it runs,
         // so anything but a quick flick arrives as not "already on Home". Home was still in front if no app stopped it.
         if (search?.isOpen == true && (alreadyOnHome || !stoppedSinceResume)) {
@@ -2556,7 +2454,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     }
 
     fun onBack(): Boolean {
-        quickOpen?.takeIf { it.isOpen }?.let { it.close(); return true }
         if (search?.isOpen == true) { closeSearch(); return true }
         popup?.let { it.dismiss(); return true }
         homeMenu?.let { it.dismiss(); return true }
@@ -2614,7 +2511,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                     return false
                 }
                 // sheets/popups own their vertical gestures (the widget list scrolls, resize handles drag)
-                if (folders.isOpen || edit.isActive || search != null || picker != null || popup != null || homeMenu != null || quickOpen != null ||
+                if (folders.isOpen || edit.isActive || search != null || picker != null || popup != null || homeMenu != null ||
                     resizeFrame != null || drag.isDragging) return false
                 if (ev.pointerCount >= 2) return checkPinch(ev)
                 val dx = ev.x - downX
