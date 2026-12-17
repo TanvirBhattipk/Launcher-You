@@ -104,7 +104,7 @@ class DeviceProfile(
     /** Space (dp) between the drawer's search bar and the first row. */
     private val barGapDp = 16f
     /** Top of the drawer's search bar. */
-    val appsBarTop = insets.top + dpi(28f)        // 8 dp to the sheet's top edge, 20 dp inside it
+    val appsBarTop = insets.top + dpi(38f)        // 8 dp to the sheet's top edge, 30 dp inside it (below the grabber)
     /** The drawer's search bar spans from the outer edge of the first icon to the outer edge of the last one in a row. */
     /** Top edge of the drawer's modal sheet. */
     val sheetTop = insets.top + dpi(8f)
