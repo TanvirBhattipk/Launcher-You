@@ -57,7 +57,7 @@ class HomeSearchButton(
         val base = if (night) NIGHT_GLASS_BG else FolderIconView.DEFAULT_BG
         return (base and 0x00FFFFFF) or ((android.graphics.Color.alpha(base) * (1f - glassTransparency)).toInt() shl 24)
     }
-    private val surface = GlassSurface()
+    private val surface = GlassSurface(GlassKind.HOME_BUTTON)
     private val toWindow = android.graphics.Matrix()
     private val drawnAt = android.graphics.Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
@@ -109,7 +109,7 @@ class HomeSearchButton(
         rect = android.graphics.RectF(x, y, x + width, y + height),
         fill = fill.color,
         glyphLeft = glyphLeft, glyphBox = glyphBox, textStart = textStart, textSizePx = text.textSize,
-        glass = glass, ink = text.color, fade = fade, glassOpacity = 1f,
+        glass = glass, ink = text.color, fade = fade, glassOpacity = 1f, kind = GlassKind.HOME_BUTTON,
     )
 
     override fun onConfigurationChanged(newConfig: Configuration) {

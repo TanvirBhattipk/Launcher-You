@@ -36,7 +36,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     private val rect = RectF()
 
     // the glass is fixed to the window: wherever the pill moves, its layer is redrawn there
-    private val surface = GlassSurface()
+    private val surface = GlassSurface(GlassKind.DRAWER_BAR)
     private val at = Matrix()
     private val now = Matrix()
     private val moveWatch = ViewTreeObserver.OnPreDrawListener {

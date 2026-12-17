@@ -135,6 +135,8 @@ class AppsSearch(
         val fade: Boolean = false,
         /** How much of the pill's glass shows (0..1): below 1 for a see-through Apps search bar. */
         val glassOpacity: Float = 1f,
+        /** Which glass the pill is, for its rim strength (it blends into the open bar's as it grows). */
+        val kind: GlassKind = GlassKind.DRAWER_BAR,
     )
 
     private val field = EditText(context)
@@ -172,6 +174,7 @@ class AppsSearch(
     /** The snapshot this search opened with. */
     private var scores: Map<AppKey, Double> = emptyMap()
     private var suggested: List<SearchSources.Contact> = emptyList()
+    private val settings = com.oneuiclone.home.settings.Prefs(context)
     /** What earlier searches learned (taken as the search opens): picks per query, search use, just-used apps. */
     private var picks = SearchSources.Picks(emptyMap(), emptyMap(), emptySet())
     private var answer: Answer? = null
@@ -211,8 +214,8 @@ class AppsSearch(
      * pill's shape, then the fill, then the glass's rim, reflection and shadow on top ([LiquidGlass]).
      */
     private inner class GlassPill : android.graphics.drawable.DrawableWrapper(pillBg) {
-        private val surface = GlassSurface()
-        private val under = GlassSurface()
+        private val surface = GlassSurface(GlassKind.SEARCH_BAR)
+        private val under = GlassSurface(GlassKind.DRAWER_BAR)
         private val rect = RectF()
         override fun draw(canvas: android.graphics.Canvas) {
             val r = pillBg.cornerRadius
@@ -227,7 +230,8 @@ class AppsSearch(
             if (other != null) under.paintBase(canvas, pill, other, null, rect, r, a)
             if (g != null && a > 0f) surface.paintBase(canvas, pill, g, null, rect, r, a * (if (other != null) t else 1f))
             super.draw(canvas)
-            surface.paintOverlay(canvas, null, rect, r, if (o?.glass != null) 1f else a.coerceAtLeast(sheen))
+            val rim = lerp(LiquidGlass.rimOf(o?.kind ?: GlassKind.SEARCH_BAR), LiquidGlass.rimOf(GlassKind.SEARCH_BAR), t)
+            surface.paintOverlay(canvas, null, rect, r, if (o?.glass != null) 1f else a.coerceAtLeast(sheen), rim)
         }
     }
 
@@ -481,7 +485,7 @@ class AppsSearch(
         field.setOnEditorActionListener { _, action, ev ->
             if (action == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) {
                 val target = enterTarget
-                if (target != null) target.performClick() else if (com.oneuiclone.home.settings.Prefs(context).webSuggestions) field.text.toString().trim().takeIf { it.isNotEmpty() }?.let { webSearch(it) }
+                if (target != null) target.performClick() else if (settings.webSuggestions) field.text.toString().trim().takeIf { it.isNotEmpty() }?.let { webSearch(it) }
                 true
             } else false
         }
@@ -520,8 +524,9 @@ class AppsSearch(
             pendingPlay?.let { main.removeCallbacks(it) }
             pendingSources?.let { main.removeCallbacks(it) }
             setAutoCorrect(false)
-            appsList = mostUsed()
-            contactsList = suggested
+            // Settings › Search: the suggested apps and the recent contacts can each be turned off
+            appsList = if (settings.suggestedApps) mostUsed() else emptyList()
+            contactsList = if (settings.contactsSearch) suggested else emptyList()
             webList = emptyList()
             answer = null
             playAnswer = null
@@ -618,7 +623,7 @@ class AppsSearch(
         val left = space() - results.layoutParams.height - (if (line) dp.dpi(SECTION_GAP_DP) + recentLine.layoutParams.height else 0)
         val gap = dp.dpi(SECTION_GAP_DP)
         val chipGap = dp.dpi(CHIP_GAP_DP)
-        val invite = com.oneuiclone.home.settings.Prefs(context).contactsSearch && !sources.contactsPermitted && !searchPrefs.getBoolean(KEY_CONTACTS_DECLINED, false)
+        val invite = settings.contactsSearch && !sources.contactsPermitted && !searchPrefs.getBoolean(KEY_CONTACTS_DECLINED, false)
         if (field.text.isNullOrBlank()) {
             val chip = ((left - gap - (SUGGESTED_ROWS - 1) * chipGap) / SUGGESTED_ROWS).coerceIn(dp.dpi(CHIP_DP), dp.dpi(CHIP_MAX_DP))
             val rows = ((left - gap + chipGap) / (chip + chipGap)).coerceIn(0, SUGGESTED_ROWS)
@@ -641,7 +646,7 @@ class AppsSearch(
             var rows = if (invite) 1 else (contactsList.size + 1) / 2
             while (rows > 0 && webFits(room - height(rows)) < 1) rows--
             showContacts(if (invite) emptyList() else contactsList.take(rows * 2), invite && rows > 0, chip)
-            showWeb(if (com.oneuiclone.home.settings.Prefs(context).webSuggestions) webList.take(webFits(room - height(rows)).coerceAtLeast(1)) else emptyList())
+            showWeb(if (settings.webSuggestions) webList.take(webFits(room - height(rows)).coerceAtLeast(1)) else emptyList())
         }
         updateEnterTarget()
     }
@@ -686,7 +691,7 @@ class AppsSearch(
 
     private fun fetchSuggestions(q: String, query: String) {
         pendingFetch?.let { main.removeCallbacks(it) }
-        if (q.isEmpty() || !com.oneuiclone.home.settings.Prefs(context).webSuggestions) return
+        if (q.isEmpty() || !settings.webSuggestions) return
         val r = Runnable {
             net.execute {
                 if (!isOpen) return@execute
@@ -713,7 +718,7 @@ class AppsSearch(
         pendingPlay?.let { main.removeCallbacks(it) }
         if (appsList.isNotEmpty() || answer != null) return
         if (!SearchAnswers.mayBeApp(raw, query) || query in playCache) return
-        if (!com.oneuiclone.home.settings.Prefs(context).webSuggestions || playIcon() == null) return
+        if (!settings.webSuggestions || playIcon() == null) return
         val r = Runnable {
             playNet.execute {
                 if (!isOpen) return@execute
@@ -782,6 +787,7 @@ class AppsSearch(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
+            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(0x1FFFFFFF) }
             clipToOutline = true
         }
         list.forEachIndexed { i, s ->
@@ -881,6 +887,7 @@ class AppsSearch(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
+            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(0x1FFFFFFF) }
             clipToOutline = true
         }
         val leading: View = if (a.icon != null) ImageView(context).apply { setImageDrawable(a.icon) } else TextView(context).apply {
@@ -907,6 +914,7 @@ class AppsSearch(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
+            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(0x1FFFFFFF) }
             clipToOutline = true
         }
         val r = row(ContactAvatar(context, c.photo, c.name, avatarColor(c.name)), 36f, c.name, "Contact", true) {
@@ -1044,7 +1052,7 @@ class AppsSearch(
         // asked for from this search: its suggestions may come in now
         if (granted) sources.refresh(force = true) {
             suggested = sources.snapshot.contacts
-            if (isOpen && field.text.isNullOrBlank()) { contactsList = suggested; render() }
+            if (isOpen && field.text.isNullOrBlank()) { contactsList = if (settings.contactsSearch) suggested else emptyList(); render() }
         }
         if (raw.isNotEmpty()) querySources(raw)
         field.requestFocus()

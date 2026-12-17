@@ -16,7 +16,7 @@ import android.graphics.Shader
  * The strengths come from Settings › Customization › Glass ([configure]); blur is the blurred wallpaper's own
  * ([WidgetGlass]), set per surface by the blur sliders.
  */
-class LiquidGlass {
+class LiquidGlass(private val kind: GlassKind) {
 
     private val base = RuntimeShader(SOURCE)
     private val overlay = RuntimeShader(SOURCE)
@@ -26,14 +26,14 @@ class LiquidGlass {
         android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
 
     /** Sets the shader's geometry for a [w]×[h] surface at ([x], [y]) in the canvas; [radius] in px. */
-    private fun geometry(s: RuntimeShader, x: Float, y: Float, w: Float, h: Float, radius: Float, isOverlay: Boolean) {
-        val edge = (minOf(w, h) * REFRACTION_RATIO).coerceAtMost(MAX_EDGE_DP * density).coerceAtLeast(1f)
+    private fun geometry(s: RuntimeShader, x: Float, y: Float, w: Float, h: Float, radius: Float, rim: Float, isOverlay: Boolean) {
+        val edge = (minOf(w, h) * EDGE_RATIO).coerceAtMost(MAX_EDGE_DP * density).coerceAtLeast(1f)
         val r = radius.coerceIn(0f, minOf(w, h) / 2f)
         s.setFloatUniform("origin", x, y)
         s.setFloatUniform("size", w, h)
         s.setFloatUniform("radii", r, r, r, r)
-        s.setFloatUniform("refraction", edge * refraction)
         s.setFloatUniform("edge", edge)
+        s.setFloatUniform("lens", refraction)
         s.setFloatUniform("dispersion", DISPERSION)
         s.setFloatUniform("rim", rim)
         s.setFloatUniform("rimWidth", (RIM_WIDTH_DP * density).coerceAtLeast(1f))
@@ -45,59 +45,67 @@ class LiquidGlass {
     }
 
     /**
-     * The refracted wallpaper: [wallpaper] is the blurred wallpaper as a shader already placed in the canvas (see
-     * [GlassPaint.shader]). [alpha] 0..1; [path] is the shape, [x], [y], [w], [h] its box and [radius] its corner.
+     * The refracted wallpaper: [soft] is the blurred wallpaper and [crisp] its lightly blurred copy, both already placed
+     * in the canvas (see [GlassPaint.paint]). The middle shows [soft]; towards the edge the glass bends [crisp]
+     * (refraction), so the strength slider is the difference you see. [alpha] 0..1; [path] is the shape (null for a
+     * rounded rectangle), [rect] its box and [radius] its corner.
      */
-    fun paintBase(canvas: Canvas, wallpaper: Shader, path: Path?, rect: RectF, radius: Float, alpha: Float) {
-        geometry(base, rect.left, rect.top, rect.width(), rect.height(), radius, false)
-        base.setInputShader("image", wallpaper)
+    fun paintBase(canvas: Canvas, soft: Shader, crisp: Shader, path: Path?, rect: RectF, radius: Float, alpha: Float) {
+        geometry(base, rect.left, rect.top, rect.width(), rect.height(), radius, 0f, false)
+        base.setInputShader("image", soft)
+        base.setInputShader("crisp", crisp)
         basePaint.shader = base
         basePaint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (path != null) canvas.drawPath(path, basePaint) else canvas.drawRoundRect(rect, radius, radius, basePaint)
     }
 
-    /** The rim, reflection and shadow over everything else, [alpha] 0..1. */
-    fun paintOverlay(canvas: Canvas, path: Path?, rect: RectF, radius: Float, alpha: Float) {
+    /** The rim, reflection and shadow over everything else, [alpha] 0..1; [rim] is this surface's strength (0..1). */
+    fun paintOverlay(canvas: Canvas, path: Path?, rect: RectF, radius: Float, alpha: Float, rim: Float = rimOf(kind)) {
         if (alpha <= 0f || (rim <= 0f && reflection <= 0f && shadow <= 0f)) return
-        geometry(overlay, rect.left, rect.top, rect.width(), rect.height(), radius, true)
+        geometry(overlay, rect.left, rect.top, rect.width(), rect.height(), radius, rim, true)
         overlay.setInputShader("image", clear)
+        overlay.setInputShader("crisp", clear)
         overlayPaint.shader = overlay
         overlayPaint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
         if (path != null) canvas.drawPath(path, overlayPaint) else canvas.drawRoundRect(rect, radius, radius, overlayPaint)
     }
 
     companion object {
-        private const val REFRACTION_RATIO = 0.18f
-        private const val MAX_EDGE_DP = 20f
-        private const val DISPERSION = 0.06f
+        private const val EDGE_RATIO = 0.30f
+        private const val MAX_EDGE_DP = 22f
+        private const val DISPERSION = 0.08f
         private const val SATURATION = 1.15f
         private const val RIM_WIDTH_DP = 1.5f
         private const val LIGHT_X = -0.5f
         private const val LIGHT_Y = -0.85f
 
         @Volatile private var density = 1f
-        /** Strengths, 0..1 (Customization › Glass); 1 is the reference project's full strength. */
+        /** Strengths, 0..1 (Customization › Glass). */
         @Volatile private var refraction = 0.5f
         @Volatile private var reflection = 0.5f
-        @Volatile private var rim = 0.6f
         @Volatile private var shadow = 0.4f
+        private val rims = FloatArray(GlassKind.entries.size) { 0.6f }
 
-        fun configure(density: Float, refraction: Float, reflection: Float, rim: Float, shadow: Float) {
+        /** [rims] are in [GlassKind] order. */
+        fun configure(density: Float, refraction: Float, reflection: Float, shadow: Float, vararg rims: Float) {
             this.density = density
             this.refraction = refraction.coerceIn(0f, 1f)
-            // the shader's scale: its defaults are about 1.0 reflection, 2.0 rim, 3.0 shadow at full strength
-            this.reflection = reflection.coerceIn(0f, 1f) * 2f
-            this.rim = rim.coerceIn(0f, 1f) * 2f
-            this.shadow = shadow.coerceIn(0f, 1f) * 4f
+            this.reflection = reflection.coerceIn(0f, 1f)
+            this.shadow = shadow.coerceIn(0f, 1f)
+            rims.forEachIndexed { i, v -> if (i < this.rims.size) this.rims[i] = v.coerceIn(0f, 1f) }
         }
 
-        private const val SOURCE = """
+        /** The rim strength (0..1) set for [kind] in Customization › Glass. */
+        fun rimOf(kind: GlassKind): Float = rims[kind.ordinal]
+
+        const val SOURCE = """
         uniform shader image;
+        uniform shader crisp;
         uniform float2 origin;
         uniform float2 size;
         uniform float4 radii;
-        uniform float refraction;
         uniform float edge;
+        uniform float lens;
         uniform float dispersion;
         uniform float rim;
         uniform float rimWidth;
@@ -137,24 +145,32 @@ class LiquidGlass {
             normal = normal / max(length(normal), 0.0001);
 
             float band = clamp(1.0 + d / max(edge, 1.0), 0.0, 1.0);
-            float bend = band * band * band;
-            float2 offset = -normal * refraction * bend;
-            float rimBand = smoothstep(-rimWidth, 0.0, d);
+            float bend = band * band;
             float light = clamp(dot(normal, lightDir), 0.0, 1.0);
-            float shade = clamp(dot(normal, normalize(float2(0.5, 0.85))), 0.0, 1.0);
-
-            half lit = half(clamp(rim * rimBand * (0.18 + 0.5 * light) + reflection * bend * 0.12 * light, 0.0, 1.0));
-            half dark = half(clamp(shadow * bend * 0.06 * shade, 0.0, 1.0));
+            float shade = clamp(dot(normal, -lightDir), 0.0, 1.0);
 
             if (overlay > 0.5) {
-                return half4(lit, lit, lit, clamp(lit + dark, 0.0, 1.0));
+                float rimBand = smoothstep(-rimWidth, 0.0, d);
+                float top = 1.0 - clamp((coord.y - origin.y) / max(size.y, 1.0), 0.0, 1.0);
+                float lit = rim * rimBand * (0.30 + 0.70 * light)
+                    + reflection * (0.55 * light * light * bend + 0.16 * top * top);
+                float dark = shadow * (0.55 * shade * bend + 0.12 * (1.0 - top));
+                lit = clamp(lit, 0.0, 1.0);
+                dark = clamp(dark, 0.0, 0.85);
+                return half4(half3(lit), half(clamp(lit + dark * (1.0 - lit), 0.0, 1.0)));
             }
 
-            half4 color;
-            color.r = image.eval(coord + offset * (1.0 + dispersion)).r;
-            color.g = image.eval(coord + offset).g;
-            color.b = image.eval(coord + offset * (1.0 - dispersion)).b;
-            color.a = image.eval(coord + offset).a;
+            // refraction: towards the edge the glass bends the lightly blurred wallpaper (pulled in from further
+            // inside, a little differently per colour) over the soft one
+            float2 offset = -normal * edge * (0.25 + 1.35 * lens) * bend;
+            float amount = clamp(lens * 1.6, 0.0, 1.0) * clamp(bend * 1.5, 0.0, 1.0);
+            half4 soft = image.eval(coord);
+            half4 bent;
+            bent.r = crisp.eval(coord + offset * (1.0 + dispersion)).r;
+            bent.g = crisp.eval(coord + offset).g;
+            bent.b = crisp.eval(coord + offset * (1.0 - dispersion)).b;
+            bent.a = crisp.eval(coord + offset).a;
+            half4 color = mix(soft, bent, half(amount));
             half luma = dot(color.rgb, half3(0.2126, 0.7152, 0.0722));
             color.rgb = clamp(mix(half3(luma), color.rgb, half(saturation)), 0.0, 1.0);
             return color;
@@ -163,31 +179,36 @@ class LiquidGlass {
     }
 }
 
+/** The glass surfaces with their own rim strength (Customization › Glass). */
+enum class GlassKind { DRAWER_BAR, SEARCH_BAR, HOME_BUTTON, DOCK }
+
 /**
- * A pill's or plate's glass: [GlassPaint]'s wallpaper aimed at the view, drawn through [LiquidGlass]. Software
+ * A pill's or plate's glass: [GlassPaint]'s wallpapers aimed at the view, drawn through [LiquidGlass]. Software
  * canvases (a capture) fall back to the plain blurred wallpaper.
  */
-class GlassSurface {
-    private val aimed = GlassPaint()
-    private val liquid = LiquidGlass()
+class GlassSurface(val kind: GlassKind) {
+    private val soft = GlassPaint()
+    private val crisp = GlassPaint()
+    private val liquid = LiquidGlass(kind)
     private val toWindow = android.graphics.Matrix()
 
     /** The refracted wallpaper at [alpha] (0..1); false when there is no glass to draw. [view] gives the window mapping. */
     fun paintBase(canvas: Canvas, view: android.view.View, glass: WidgetGlass?, path: Path?, rect: RectF, radius: Float, alpha: Float): Boolean {
         toWindow.reset(); view.transformMatrixToGlobal(toWindow)
-        if (!aimed.aim(glass, toWindow)) return false
-        val wallpaper = aimed.paint.shader ?: return false
+        if (!soft.aim(glass, toWindow)) return false
+        val blurred = soft.paint.shader ?: return false
         if (canvas.isHardwareAccelerated) {
-            liquid.paintBase(canvas, wallpaper, path, rect, radius, alpha)
+            val sharp = if (crisp.aimCrystal(glass, toWindow)) crisp.paint.shader ?: blurred else blurred
+            liquid.paintBase(canvas, blurred, sharp, path, rect, radius, alpha)
         } else {
-            aimed.paint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
-            if (path != null) canvas.drawPath(path, aimed.paint) else canvas.drawRoundRect(rect, radius, radius, aimed.paint)
+            soft.paint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
+            if (path != null) canvas.drawPath(path, soft.paint) else canvas.drawRoundRect(rect, radius, radius, soft.paint)
         }
         return true
     }
 
-    /** The rim, reflection and shadow, to go over the tint. */
-    fun paintOverlay(canvas: Canvas, path: Path?, rect: RectF, radius: Float, alpha: Float) {
-        if (canvas.isHardwareAccelerated) liquid.paintOverlay(canvas, path, rect, radius, alpha)
+    /** The rim, reflection and shadow, to go over the tint; [rim] 0..1 overrides this surface's own strength. */
+    fun paintOverlay(canvas: Canvas, path: Path?, rect: RectF, radius: Float, alpha: Float, rim: Float = LiquidGlass.rimOf(kind)) {
+        if (canvas.isHardwareAccelerated) liquid.paintOverlay(canvas, path, rect, radius, alpha, rim)
     }
 }

@@ -22,7 +22,7 @@ import kotlin.math.tan
 class DockPlate(context: Context, private val dp: DeviceProfile, private val glass: WidgetGlass?) : View(context) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val surface = GlassSurface()
+    private val surface = GlassSurface(GlassKind.DOCK)
     private val body = Path()
     private val at = Matrix()
     private val now = Matrix()
