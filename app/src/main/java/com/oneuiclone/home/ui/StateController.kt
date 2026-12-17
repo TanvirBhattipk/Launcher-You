@@ -211,12 +211,21 @@ class StateController(
         liftCompanion?.let { it.scaleX = s; it.scaleY = s; it.setRenderEffect(null) }
     }
 
-    /** Search from Home: the sheet fades in under the search bar while Home sinks. */
+    /** Search from Home (Lift-Off): Home grows toward the viewer, blurs and fades; search brings its own backdrop. */
     private fun applyLift(g: Float) {
-        sinkHome(g)
+        val e = 1f - (1f - g).pow(2.2f)
+        home.scaleX = 1f + LIFT_SCALE * e; home.scaleY = home.scaleX
+        home.translationY = 0f
+        home.alpha = 1f - ((g - 0.12f) / 0.63f).coerceIn(0f, 1f)
+        val r = liftBlur * e
+        home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        liftCompanion?.let { c ->
+            c.scaleX = home.scaleX; c.scaleY = home.scaleX
+            c.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        }
         apps.scaleX = 1f; apps.scaleY = 1f; apps.translationY = 0f
-        apps.alpha = g
-        background.set(BackgroundController.Kind.APPS, g)
+        apps.alpha = 0f
+        background.set(BackgroundController.Kind.APPS, e)
     }
 
     companion object {

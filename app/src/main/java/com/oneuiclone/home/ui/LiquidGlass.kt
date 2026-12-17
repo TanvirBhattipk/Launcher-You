@@ -18,6 +18,9 @@ import android.graphics.Shader
  */
 class LiquidGlass(private val kind: GlassKind) {
 
+    /** This surface's own refraction (0..1); null follows Customization › Glass. */
+    var lens: Float? = null
+
     private val base = RuntimeShader(SOURCE)
     private val overlay = RuntimeShader(SOURCE)
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -33,7 +36,7 @@ class LiquidGlass(private val kind: GlassKind) {
         s.setFloatUniform("size", w, h)
         s.setFloatUniform("radii", r, r, r, r)
         s.setFloatUniform("edge", edge)
-        s.setFloatUniform("lens", refraction)
+        s.setFloatUniform("lens", lens ?: refraction)
         s.setFloatUniform("dispersion", DISPERSION)
         s.setFloatUniform("rim", rim)
         s.setFloatUniform("rimWidth", (RIM_WIDTH_DP * density).coerceAtLeast(1f))
@@ -191,6 +194,11 @@ class GlassSurface(val kind: GlassKind) {
     private val crisp = GlassPaint()
     private val liquid = LiquidGlass(kind)
     private val toWindow = android.graphics.Matrix()
+
+    /** Refraction for this surface only (0..1). */
+    var lens: Float?
+        get() = liquid.lens
+        set(v) { liquid.lens = v }
 
     /** The refracted wallpaper at [alpha] (0..1); false when there is no glass to draw. [view] gives the window mapping. */
     fun paintBase(canvas: Canvas, view: android.view.View, glass: WidgetGlass?, path: Path?, rect: RectF, radius: Float, alpha: Float): Boolean {

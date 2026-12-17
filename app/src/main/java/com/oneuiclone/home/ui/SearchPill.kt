@@ -17,8 +17,8 @@ import com.oneuiclone.home.device.DeviceProfile
  * 24dp magnifier, 16dp text start padding, 15sp hint (search_bar_* dimens).
  */
 class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false,
-    /** 0..100 see-through tint; -1 keeps the theme's own. */
-    private val transparency: Int = -1,
+    /** The blurred wallpaper the bar refracts. */
+    private val glass: WidgetGlass? = null,
 ) : View(context) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -32,17 +32,37 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
         strokeCap = Paint.Cap.ROUND
     }
     private val rect = RectF()
-    private val rim = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bar = BarPainter()
+    private val look = com.oneuiclone.home.settings.Prefs(context)
+    private val at = Matrix()
+    private val now = Matrix()
+    private val moveWatch = ViewTreeObserver.OnPreDrawListener {
+        now.reset(); transformMatrixToGlobal(now)
+        if (now != at) invalidate()
+        true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        glass?.views?.add(this)
+        viewTreeObserver.addOnPreDrawListener(moveWatch)
+    }
+
+    override fun onDetachedFromWindow() {
+        glass?.views?.remove(this)
+        viewTreeObserver.removeOnPreDrawListener(moveWatch)
+        super.onDetachedFromWindow()
+    }
 
     init {
         isClickable = true
-        SheetStyle.lift(this, dp.dp(6f))
+        SheetStyle.lift(this, look.drawerBarShadow / 100f)
         applyColors()
     }
 
     private fun applyColors() {
         val s = SheetStyle.of(context)
-        fill.color = seeThrough(s.button, transparency)
+        fill.color = s.alpha(s.button, look.drawerBarOpacity / 100f)
         text.color = s.hint
         glyph.color = s.hint
     }
@@ -53,7 +73,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
         fill = fill.color,
         glyphLeft = dp.dp(16f), glyphBox = dp.dp(24f), textStart = dp.dp(16f) + dp.dp(24f) + dp.dp(6f),
         textSizePx = text.textSize,
-        fade = fade,
+        ink = text.color, fade = fade,
     )
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -64,8 +84,8 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
 
     override fun onDraw(canvas: Canvas) {
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
-        val r = rect.height() / 2f                              // a full pill, like the open bar
-        SheetStyle.button(canvas, rect, r, fill, rim, dp.dp(1f))
+        at.reset(); transformMatrixToGlobal(at)
+        bar.draw(canvas, this, glass, rect, fill.color, look.drawerBarRefraction / 100f, look.drawerBarRim / 100f)
         if (circle) {
             // ⋮ more button (SupportFloatingMoreMenu)
             val cx = width / 2f; val cy = height / 2f

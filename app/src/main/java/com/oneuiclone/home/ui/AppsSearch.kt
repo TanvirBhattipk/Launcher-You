@@ -2,6 +2,7 @@ package com.oneuiclone.home.ui
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.ArgbEvaluator
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -101,7 +102,8 @@ class AppsSearch(
     private val firstPage: () -> Set<AppKey>,
         /** The Recent row (shared with the Apps screen). */
     private val recent: RecentRow,
-    private val barTransparency: Int = 0,
+    /** The blurred wallpaper behind the full-screen search, also refracted by the bar. */
+    private val glass: WidgetGlass? = null,
     /** Contacts: the launcher starts [Intent] with its open animation. */
     private val onOpenIntent: (View, Intent) -> Unit,
     private val onRequestContacts: () -> Unit,
@@ -137,14 +139,17 @@ class AppsSearch(
 
     private val field = EditText(context)
     private val style = SheetStyle.of(context)
+    private val look = com.oneuiclone.home.settings.Prefs(context)
+    private val backdrop = DrawerSheet(context, dp, glass, look.searchTint / 100f, 0f, look.searchRefraction / 100f, fullScreen = true)
+    /** The bar's fill and rim while it morphs from the tapped pill's to its own. */
+    private var barFill = 0
+    private var barRim = 0f
     private val pill = object : FrameLayout(context) {
-        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val rim = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val painter = BarPainter()
         private val box = RectF()
         override fun dispatchDraw(canvas: android.graphics.Canvas) {
             box.set(0f, 0f, width.toFloat(), height.toFloat())
-            fill.color = seeThrough(style.button, barTransparency)
-            SheetStyle.button(canvas, box, height / 2f, fill, rim, dp.dp(1f))
+            painter.draw(canvas, this, glass, box, barFill, look.searchBarRefraction / 100f, barRim)
             super.dispatchDraw(canvas)
         }
     }
@@ -246,6 +251,7 @@ class AppsSearch(
     private var ime = 0
     private var imeAnimating = false
 
+    private val argb = ArgbEvaluator()
     private val openGlyphLeft = dp.dp(16f)
     private val openGlyphBox = dp.dp(24f)
     private val openTextStart = dp.dp(16f + 24f + 6f)
@@ -319,7 +325,9 @@ class AppsSearch(
 
     init {
         isClickable = true
-        SheetStyle.lift(pill, dp.dp(6f))
+        SheetStyle.lift(pill, look.searchBarShadow / 100f)
+        clipChildren = false
+        addView(backdrop, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         pill.setWillNotDraw(false)
         field.apply {
             background = null
@@ -673,7 +681,7 @@ class AppsSearch(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
-            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(style.card) }
+            background = SmoothDrawable(style.card, dp.dp(26f))
             clipToOutline = true
         }
         list.forEachIndexed { i, s ->
@@ -773,7 +781,7 @@ class AppsSearch(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
-            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(style.card) }
+            background = SmoothDrawable(style.card, dp.dp(26f))
             clipToOutline = true
         }
         val leading: View = if (a.icon != null) ImageView(context).apply { setImageDrawable(a.icon) } else TextView(context).apply {
@@ -800,7 +808,7 @@ class AppsSearch(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
-            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(style.card) }
+            background = SmoothDrawable(style.card, dp.dp(26f))
             clipToOutline = true
         }
         val r = row(ContactAvatar(context, c.photo, c.name, avatarColor(c.name)), 36f, c.name, "Contact", true) {
@@ -1124,18 +1132,33 @@ class AppsSearch(
     private fun layoutPill() {
         if (!::origin.isInitialized) return
         val o = origin
-        val h = dp.searchBarHeight
+        val r = o.rect
+        // Lift-Off: it reads as the bar early on (size and colour lead), while its height follows the finger
+        val g = if (o.fade) 1f else if (isLifting) 1f - (1f - minOf(1f, f * 1.12f)).pow(2.2f) else f
+        val h = lerp(r.height(), dp.searchBarHeight.toFloat(), g)
+        val w = lerp(r.width(), dp.appsBarWidth.toFloat(), g)
+        var top = lerp(r.top, barTop(kb, dp.searchBarHeight.toFloat()), if (o.fade) 1f else if (riseDriven) rise else f)
+        // never behind a keyboard that is on screen
+        if (ime > 0 && g >= 1f) top = minOf(top, barTop(ime.toFloat(), dp.searchBarHeight.toFloat()))
         val lp = pill.layoutParams
-        if (lp.width != dp.appsBarWidth || lp.height != h) {
-            lp.width = dp.appsBarWidth; lp.height = h
+        if (lp.width != w.roundToInt() || lp.height != h.roundToInt()) {
+            lp.width = w.roundToInt(); lp.height = h.roundToInt()
             pill.layoutParams = lp
         }
-        pill.x = dp.appsBarSide.toFloat()
-        // it slides up from below the screen, on the keyboard's curve when the keyboard brings it
-        val p = if (o.fade) 1f else if (riseDriven) rise else f
-        var top = lerp(dp.heightPx.toFloat(), barTop(kb, h.toFloat()), p)
-        // never behind a keyboard that is on screen
-        if (ime > 0 && p >= 1f) top = minOf(top, barTop(ime.toFloat(), h.toFloat()))
+        pill.x = lerp(r.left, dp.appsBarSide.toFloat(), g)
+        backdrop.alpha = f
+        barFill = argb.evaluate(g, o.fill, style.alpha(style.button, look.searchBarOpacity / 100f)) as Int
+        barRim = lerp(look.drawerBarRim / 100f, look.searchBarRim / 100f, g)
+        val ink = argb.evaluate(g, o.ink ?: style.hint, style.hint) as Int
+        glyph.color = ink
+        field.setHintTextColor(ink)
+        val gs = lerp(o.glyphBox, openGlyphBox, g) / openGlyphBox
+        glyph.scaleX = gs; glyph.scaleY = gs
+        glyph.translationX = lerp(o.glyphLeft, openGlyphLeft, g) - openGlyphLeft
+        val ts = lerp(o.textSizePx, openTextSize, g) / openTextSize
+        field.scaleX = ts; field.scaleY = ts
+        field.pivotY = h / 2f
+        field.translationX = lerp(o.textStart, openTextStart, g) - openTextStart * ts
         // a fading bar comes and goes with the results: in Lift-Off it rises (or drops), grows, sharpens and fades in
         // exactly as they do; otherwise it fades with the morph's progress
         val q = if (o.fade && isLifting) liftFocus(f) else 1f

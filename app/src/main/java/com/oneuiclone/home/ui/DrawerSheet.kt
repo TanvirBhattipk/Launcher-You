@@ -6,6 +6,10 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Outline
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.ColorFilter
+import android.graphics.drawable.Drawable
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.MotionEvent
@@ -19,14 +23,17 @@ class SheetStyle private constructor(
     val tint: Int, val solid: Int, val button: Int, val rim: Int, val ink: Int, val hint: Int,
     val card: Int, val divider: Int, val press: Int,
 ) {
+    /** [color] at [amount] (0..1) opacity. */
+    fun alpha(color: Int, amount: Float) = (color and 0x00FFFFFF) or ((amount.coerceIn(0f, 1f) * 255).toInt() shl 24)
+
     companion object {
         private val LIGHT = SheetStyle(
-            tint = 0xA6F2F2F7.toInt(), solid = 0xF5F2F2F7.toInt(), button = 0xF2FFFFFF.toInt(), rim = 0xFFFFFFFF.toInt(),
+            tint = 0xFFF2F2F7.toInt(), solid = 0xF5F2F2F7.toInt(), button = 0xFFFFFFFF.toInt(), rim = 0xFFFFFFFF.toInt(),
             ink = 0xFF1C1C1E.toInt(), hint = 0xFF5C5C61.toInt(), card = 0xCCFFFFFF.toInt(),
             divider = 0x2E3C3C43, press = 0x1F000000,
         )
         private val DARK = SheetStyle(
-            tint = 0x991C1C1E.toInt(), solid = 0xF51C1C1E.toInt(), button = 0xF23A3A3C.toInt(), rim = 0x4DFFFFFF,
+            tint = 0xFF1C1C1E.toInt(), solid = 0xF51C1C1E.toInt(), button = 0xFF3A3A3C.toInt(), rim = 0x80FFFFFF.toInt(),
             ink = 0xFFFAFAFA.toInt(), hint = 0xFFB0B0B6.toInt(), card = 0x17FFFFFF,
             divider = 0x38FFFFFF, press = 0x33FFFFFF,
         )
@@ -36,47 +43,112 @@ class SheetStyle private constructor(
 
         fun of(context: Context) = if (night(context)) DARK else LIGHT
 
-        /** The sheet button: a capsule with a defined rim. [fill] already has its colour; [rim] is reused. */
-        fun button(canvas: Canvas, box: RectF, radius: Float, fill: Paint, rim: Paint, width: Float) {
-            canvas.drawRoundRect(box, radius, radius, fill)
-            // the rim follows the theme of the fill: bright on light, faint on dark
-            val light = android.graphics.Color.red(fill.color) > 128
-            rim.style = Paint.Style.STROKE
-            rim.strokeWidth = width
-            rim.color = if (light) LIGHT.rim else DARK.rim
-            val half = width / 2f
-            canvas.drawRoundRect(box.left + half, box.top + half, box.right - half, box.bottom - half,
-                radius - half, radius - half, rim)
-        }
-
-        /** A soft capsule shadow under [view]. */
-        fun lift(view: View, elevation: Float) {
+        /** A soft capsule shadow under [view]; [strength] 0..1. */
+        fun lift(view: View, strength: Float) {
+            val s = strength.coerceIn(0f, 1f)
             view.outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, outline: Outline) {
                     outline.setRoundRect(0, 0, v.width, v.height, v.height / 2f)
-                    outline.alpha = 0.6f
+                    outline.alpha = s
                 }
             }
-            view.elevation = elevation
-            view.outlineSpotShadowColor = 0x80000000.toInt()
-            view.outlineAmbientShadowColor = 0x66000000
+            view.elevation = 16f * s * view.resources.displayMetrics.density
+            view.outlineSpotShadowColor = 0x99000000.toInt()
+            view.outlineAmbientShadowColor = 0x80000000.toInt()
         }
     }
 }
 
+/** iOS-style continuous corners: the curve starts earlier than a circle's and eases into the straight edge. */
+object SmoothCorners {
+    private const val EXTENT = 1.528665f
+
+    fun path(out: Path, box: RectF, radius: Float): Path {
+        val r = minOf(radius, minOf(box.width(), box.height()) / 2f / EXTENT)
+        val l = box.left; val t = box.top; val rt = box.right; val b = box.bottom
+        val e = EXTENT * r
+        val c1 = 1.08849f * r; val c2 = 0.86840f * r; val c3 = 0.63149f * r
+        val c4 = 0.37282f * r; val c5 = 0.16906f * r; val c6 = 0.07491f * r
+        out.reset()
+        out.moveTo(l, t + e)
+        out.cubicTo(l, t + c1, l, t + c2, l + c6, t + c3)
+        out.cubicTo(l + c5, t + c4, l + c4, t + c5, l + c3, t + c6)
+        out.cubicTo(l + c2, t, l + c1, t, l + e, t)
+        out.lineTo(rt - e, t)
+        out.cubicTo(rt - c1, t, rt - c2, t, rt - c3, t + c6)
+        out.cubicTo(rt - c4, t + c5, rt - c5, t + c4, rt - c6, t + c3)
+        out.cubicTo(rt, t + c2, rt, t + c1, rt, t + e)
+        out.lineTo(rt, b - e)
+        out.cubicTo(rt, b - c1, rt, b - c2, rt - c6, b - c3)
+        out.cubicTo(rt - c5, b - c4, rt - c4, b - c5, rt - c3, b - c6)
+        out.cubicTo(rt - c2, b, rt - c1, b, rt - e, b)
+        out.lineTo(l + e, b)
+        out.cubicTo(l + c1, b, l + c2, b, l + c3, b - c6)
+        out.cubicTo(l + c4, b - c5, l + c5, b - c4, l + c6, b - c3)
+        out.cubicTo(l, b - c2, l, b - c1, l, b - e)
+        out.close()
+        return out
+    }
+}
+
+/** A card with [SmoothCorners]. */
+class SmoothDrawable(color: Int, private val radius: Float) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    private val path = Path()
+
+    override fun onBoundsChange(bounds: android.graphics.Rect) {
+        SmoothCorners.path(path, RectF(bounds), radius)
+    }
+
+    override fun draw(canvas: Canvas) = canvas.drawPath(path, paint)
+    override fun getOutline(outline: Outline) = outline.setRoundRect(bounds, radius)
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** A search bar: refracting glass, a fill over it and a rim. No reflection. */
+class BarPainter {
+    private val surface = GlassSurface(GlassKind.DRAWER_BAR)
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    /** [fill] carries the bar's opacity; [refraction] and [rim] are 0..1. */
+    fun draw(canvas: Canvas, view: View, glass: WidgetGlass?, box: RectF, fill: Int, refraction: Float, rim: Float) {
+        val radius = box.height() / 2f
+        surface.lens = refraction
+        surface.paintBase(canvas, view, glass, null, box, radius, 1f)
+        fillPaint.color = fill
+        canvas.drawRoundRect(box, radius, radius, fillPaint)
+        val s = SheetStyle.of(view.context)
+        val width = view.resources.displayMetrics.density
+        rimPaint.strokeWidth = width
+        rimPaint.color = s.alpha(s.rim, (s.rim ushr 24) / 255f * rim)
+        val half = width / 2f
+        canvas.drawRoundRect(box.left + half, box.top + half, box.right - half, box.bottom - half,
+            radius - half, radius - half, rimPaint)
+    }
+}
+
 /**
- * The drawer's modal sheet: rounded top corners, a shadow above it, and liquid glass (the blurred wallpaper, refracted
- * at the edge) under a light or dark tint. Only the sheet is blurred. Without a wallpaper copy it is nearly solid.
+ * Liquid glass (the blurred wallpaper, refracted at the edge) under a light or dark tint, without reflections.
+ * As the drawer it is a modal sheet with continuous top corners and a shadow; [fullScreen] is App search's backdrop.
+ * [tint], [rim] and [refraction] are 0..1. Without a wallpaper copy it is nearly solid.
  */
 @SuppressLint("ViewConstructor")
-class DrawerSheet(context: Context, private val dp: DeviceProfile, private val glass: WidgetGlass?) : View(context) {
+class DrawerSheet(
+    context: Context, private val dp: DeviceProfile, private val glass: WidgetGlass?,
+    private val tint: Float, private val rim: Float, refraction: Float, private val fullScreen: Boolean = false,
+) : View(context) {
 
     /** A tap on the dimmed strip above the sheet. */
     var onTapOutside: (() -> Unit)? = null
 
-    private val surface = GlassSurface(GlassKind.DRAWER_BAR)
+    private val surface = GlassSurface(GlassKind.DRAWER_BAR).also { it.lens = refraction }
     private val rect = RectF()
-    private val radius = dp.dp(36f)
+    private val path = Path()
+    private val radius = dp.dp(38f)
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val at = Matrix()
@@ -90,7 +162,7 @@ class DrawerSheet(context: Context, private val dp: DeviceProfile, private val g
         true
     }
 
-    init { isClickable = true }
+    init { isClickable = !fullScreen }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -112,22 +184,31 @@ class DrawerSheet(context: Context, private val dp: DeviceProfile, private val g
     override fun onDraw(canvas: Canvas) {
         val s = SheetStyle.of(context)
         at.reset(); transformMatrixToGlobal(at)
-        // the bottom corners are pushed off screen
-        rect.set(0f, dp.sheetTop.toFloat(), width.toFloat(), height + radius * 2f)
-        shadow.color = s.solid
-        shadow.setShadowLayer(dp.dp(24f), 0f, -dp.dp(2f), 0x55000000)
-        canvas.drawRoundRect(rect, radius, radius, shadow)
-        if (surface.paintBase(canvas, this, glass, null, rect, radius, 1f)) {
-            paint.style = Paint.Style.FILL
-            paint.color = s.tint
-            canvas.drawRoundRect(rect, radius, radius, paint)
+        if (fullScreen) {
+            rect.set(0f, 0f, width.toFloat(), height.toFloat())
+            path.reset(); path.addRect(rect, Path.Direction.CW)
+        } else {
+            // the bottom corners are pushed off screen
+            rect.set(0f, dp.sheetTop.toFloat(), width.toFloat(), height + radius * 2f)
+            SmoothCorners.path(path, rect, radius)
+            shadow.color = s.solid
+            shadow.setShadowLayer(dp.dp(24f), 0f, -dp.dp(2f), 0x55000000)
+            canvas.drawPath(path, shadow)
         }
-        surface.paintOverlay(canvas, null, rect, radius, 0.8f)
-        // defined top rim
+        paint.style = Paint.Style.FILL
+        if (surface.paintBase(canvas, this, glass, path, rect, if (fullScreen) 0f else radius, 1f)) {
+            paint.color = s.alpha(s.tint, tint)
+            canvas.drawPath(path, paint)
+        } else if (fullScreen) {
+            paint.color = s.solid
+            canvas.drawPath(path, paint)
+        }
+        if (fullScreen) return
+        // the rim
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = dp.dp(1f)
-        paint.color = s.rim
-        canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.color = s.alpha(s.rim, (s.rim ushr 24) / 255f * rim)
+        canvas.drawPath(path, paint)
         // grabber
         paint.style = Paint.Style.FILL
         paint.color = s.divider
@@ -138,6 +219,7 @@ class DrawerSheet(context: Context, private val dp: DeviceProfile, private val g
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (fullScreen) return false
         if (event.actionMasked == MotionEvent.ACTION_DOWN) downY = event.y
         if (event.actionMasked == MotionEvent.ACTION_UP && downY < dp.sheetTop && event.y < dp.sheetTop) onTapOutside?.invoke()
         return true
