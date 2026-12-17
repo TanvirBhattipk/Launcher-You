@@ -53,9 +53,9 @@ class StateController(
      */
     var liftCompanion: View? = null
 
-    /** No blur on low-RAM (Go) phones: Home only grows and fades there. */
+    /** Blur for [liftLook] (single views only); none on low-RAM phones. */
     private val liftBlur = if (home.context.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice) 0f
-        else home.resources.displayMetrics.density * LIFT_BLUR_DP
+        else home.resources.displayMetrics.density * 15f
 
     fun begin(towardApps: Boolean) {
         anim?.cancel()
@@ -65,7 +65,6 @@ class StateController(
         home.visibility = View.VISIBLE
         // composite cached layers while scaling/fading (no per-frame redraw of every icon)
         home.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        apps.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         onTransitionStart?.invoke(towardApps)
     }
 
@@ -164,11 +163,11 @@ class StateController(
         home.setLayerType(View.LAYER_TYPE_NONE, null)
         apps.setLayerType(View.LAYER_TYPE_NONE, null)
         home.setRenderEffect(null)
-        liftCompanion?.let { it.scaleX = 1f; it.scaleY = 1f; it.setRenderEffect(null) }
+        liftCompanion?.setRenderEffect(null)
         liftHome = false
         // settle exactly
         setScreen(apps, showApps)
-        setScreen(home, !showApps)
+        setHomeBehind(showApps)
         background.set(BackgroundController.Kind.APPS, if (showApps) 1f else 0f)
         f = 0f
         if (newState != state) {
@@ -183,59 +182,49 @@ class StateController(
         v.visibility = if (shown) View.VISIBLE else View.INVISIBLE
     }
 
+    /** Home stays on screen, sharp and slightly sunk, behind the open sheet. */
+    private fun setHomeBehind(covered: Boolean) {
+        setScreen(home, true)
+        val s = if (covered) 1f - SINK_SCALE else 1f
+        home.scaleX = s; home.scaleY = s
+        liftCompanion?.let { it.scaleX = s; it.scaleY = s }
+    }
+
     private fun apply(progress: Float) {
         f = progress
         if (liftHome) { applyLift(if (toApps) f else 1f - f); return }
-        // Pixel Launcher (Android 17): the Apps screen is a sheet that rides up from the bottom edge with all of its
-        // content, no fade and no scaling, while Home blurs and sinks behind it. [g]: 0 = Home, 1 = sheet fully open.
+        // iOS-style modal sheet: it rides up from the bottom; Home stays sharp, sinks a little and dims behind it
         val g = if (toApps) f else 1f - f
         apps.scaleX = 1f; apps.scaleY = 1f; apps.alpha = 1f
         apps.translationY = apps.height * (1f - g)
-        // Home: blur comes in over the first 60 % of the way up, then it fades out once the sheet has mostly covered it
-        val blurE = (g / BLUR_DONE_AT).coerceAtMost(1f)
-        val sink = 1f - SINK_SCALE * g
-        home.scaleX = sink; home.scaleY = sink
-        home.translationY = 0f
-        home.alpha = 1f - ((g - FADE_FROM) / (FADE_TO - FADE_FROM)).coerceIn(0f, 1f)
-        val r = liftBlur * SHEET_BLUR_X * blurE
-        home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-        liftCompanion?.let { c ->
-            c.scaleX = sink; c.scaleY = sink
-            c.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-        }
+        sinkHome(g)
         background.set(BackgroundController.Kind.APPS, g)
     }
 
-    /** Lift-Off at [g] (0 = Home, 1 = gone): most of the growth and blur early, the fade over 12–75%. */
-    private fun applyLift(g: Float) {
-        val e = 1f - (1f - g).pow(2.2f)
-        home.scaleX = 1f + LIFT_SCALE * e; home.scaleY = home.scaleX
+    /** Home behind the sheet at [g] (0 = full size, 1 = sunk); never blurred or faded. */
+    private fun sinkHome(g: Float) {
+        val s = 1f - SINK_SCALE * g
+        home.scaleX = s; home.scaleY = s
         home.translationY = 0f
-        home.alpha = 1f - ((g - 0.12f) / 0.63f).coerceIn(0f, 1f)
-        val r = liftBlur * e
-        home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-        liftCompanion?.let { c ->
-            c.scaleX = home.scaleX; c.scaleY = home.scaleX
-            c.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-        }
-        // the Apps screen only lends its background here (its grid stays hidden under the search)
+        home.alpha = 1f
+        home.setRenderEffect(null)
+        liftCompanion?.let { it.scaleX = s; it.scaleY = s; it.setRenderEffect(null) }
+    }
+
+    /** Search from Home: the sheet fades in under the search bar while Home sinks. */
+    private fun applyLift(g: Float) {
+        sinkHome(g)
         apps.scaleX = 1f; apps.scaleY = 1f; apps.translationY = 0f
         apps.alpha = g
-        background.set(BackgroundController.Kind.APPS, e)
+        background.set(BackgroundController.Kind.APPS, g)
     }
 
     companion object {
         const val APPS_OPEN_MS = 320L
         /** The landing lift starts when the sheet is this far open (0..1). */
         const val LAND_TRIGGER = 0.97f
-        /** Home behind the Apps sheet: blur reaches full by this share of the way, fades out between the next two. */
-        const val BLUR_DONE_AT = 0.6f
-        const val FADE_FROM = 0.45f
-        const val FADE_TO = 0.85f
-        /** The sheet's blur on Home, in multiples of the Lift-Off blur, and how far Home sinks (share of its size). */
-        const val SHEET_BLUR_X = 1.6f
-        const val SINK_SCALE = 0.04f
+        /** How far Home sinks behind the sheet (share of its size). */
+        const val SINK_SCALE = 0.06f
         const val LIFT_SCALE = 0.1f
-        const val LIFT_BLUR_DP = 15f
     }
 }

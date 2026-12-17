@@ -2,7 +2,6 @@ package com.oneuiclone.home.ui
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
-import android.animation.ArgbEvaluator
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -65,7 +64,6 @@ import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sqrt
 import kotlin.math.roundToInt
-import android.graphics.Color
 
 /**
  * Apps-screen search (One UI 8.5 floating search bar → Finder-style results).
@@ -103,8 +101,6 @@ class AppsSearch(
     private val firstPage: () -> Set<AppKey>,
         /** The Recent row (shared with the Apps screen). */
     private val recent: RecentRow,
-    /** The blurred wallpaper the open bar is frosted with (fixed to the window); null for a plain translucent bar. */
-    private val glass: WidgetGlass? = null,
     private val barTransparency: Int = 0,
     /** Contacts: the launcher starts [Intent] with its open animation. */
     private val onOpenIntent: (View, Intent) -> Unit,
@@ -140,15 +136,24 @@ class AppsSearch(
     )
 
     private val field = EditText(context)
-    private val pill = FrameLayout(context)
-    private val pillBg = GradientDrawable()
-    private val colors = SearchColors.of(context)
-    private val glyph = MagnifierView(context, colors.hint)
+    private val style = SheetStyle.of(context)
+    private val pill = object : FrameLayout(context) {
+        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val rim = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val box = RectF()
+        override fun dispatchDraw(canvas: android.graphics.Canvas) {
+            box.set(0f, 0f, width.toFloat(), height.toFloat())
+            fill.color = seeThrough(style.button, barTransparency)
+            SheetStyle.button(canvas, box, height / 2f, fill, rim, dp.dp(1f))
+            super.dispatchDraw(canvas)
+        }
+    }
+    private val glyph = MagnifierView(context, style.hint)
     private val results = CellLayout(context, dp.appsCols, 2)
     /** The drawer's own cell height, used only for the idle Recent row so its icons sit where they do in the Apps screen. */
     private val drawerCellH get() = dp.appsGrid.height() / dp.appsRows
     /** Thin separator under the Recent row (only while nothing is typed). */
-    private val recentLine = View(context).apply { setBackgroundColor(Color.argb(45, 255, 255, 255)) }
+    private val recentLine = View(context).apply { setBackgroundColor(style.divider) }
     private val contactsBox = LinearLayout(context)
     /** Play Store app card (0.286): sits above web results and never steals Enter/highlight from web search. */
     private val playBox = LinearLayout(context)
@@ -199,122 +204,7 @@ class AppsSearch(
     private lateinit var origin: Origin
     /** The bar carries a blur ([layoutPill], a fading bar in Lift-Off). */
     private var pillBlurred = false
-    /** Glass drawn under the pill's fill: the pill's own ([Origin.glass]), else the bar's frost ([glass]). */
-    private var pillGlass: WidgetGlass? = null
-    /** How much of [pillGlass] shows (0..1): a pill without glass gains it as it grows into the frosted bar. */
-    private var glassAlpha = 0f
-    /** How far the pill has become the open bar (0..1): the glass's rim, reflection and shadow come in with it. */
-    private var sheen = 0f
-    /** The frosted bar's ink ([pickFrostInk]): its hint and glyph, and the typed text. */
-    private var frostHint = colors.hint
-    private var frostText = colors.text
 
-    /**
-     * The pill's background: [pillGlass] (fixed to the window, like the Home pill it grows from) as liquid glass in the
-     * pill's shape, then the fill, then the glass's rim, reflection and shadow on top ([LiquidGlass]).
-     */
-    private inner class GlassPill : android.graphics.drawable.DrawableWrapper(pillBg) {
-        private val surface = GlassSurface(GlassKind.SEARCH_BAR)
-        private val under = GlassSurface(GlassKind.DRAWER_BAR)
-        private val rect = RectF()
-        override fun draw(canvas: android.graphics.Canvas) {
-            val r = pillBg.cornerRadius
-            val g = pillGlass
-            // the pill it grows from may have its own blur and transparency: cross from those to the bar's
-            val t = sheen
-            val o = if (::origin.isInitialized) origin else null
-            val from = if (o?.glass != null) o.glassOpacity else glassShare(barTransparency)
-            val a = glassAlpha * lerp(from, glassShare(barTransparency), t)
-            val other = o?.glass?.takeIf { it !== g }
-            rect.set(bounds)
-            if (other != null) under.paintBase(canvas, pill, other, null, rect, r, a)
-            if (g != null && a > 0f) surface.paintBase(canvas, pill, g, null, rect, r, a * (if (other != null) t else 1f))
-            super.draw(canvas)
-            val rim = lerp(LiquidGlass.rimOf(o?.kind ?: GlassKind.SEARCH_BAR), LiquidGlass.rimOf(GlassKind.SEARCH_BAR), t)
-            surface.paintOverlay(canvas, null, rect, r, if (o?.glass != null) 1f else a.coerceAtLeast(sheen), rim)
-        }
-    }
-
-    // the glass redraws the views it lists when it's rebuilt (a new wallpaper)
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        glass?.views?.add(pill)
-    }
-
-    override fun onDetachedFromWindow() {
-        glass?.views?.remove(pill)
-        super.onDetachedFromWindow()
-    }
-
-    /**
-     * The frosted bar's ink for where it rests: white over most wallpapers, like the Home pill and the results; dark
-     * when the frost there comes out bright enough that white would wash out.
-     */
-    private fun pickFrostInk(animate: Boolean = false) {
-        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val light = !night && frostLuminance() > FROST_DARK_INK_ABOVE
-        val hint = if (light) FROST_HINT_DARK else FROST_HINT
-        val text = if (light) colors.text else FROST_TEXT
-        inkAnim?.cancel()
-        if (!animate || (hint == frostHint && text == frostText)) {
-            frostHint = hint; frostText = text
-            field.setTextColor(text)
-            return
-        }
-        // the bar settled somewhere else (no keyboard after all): its ink crossfades instead of flipping
-        val fromHint = frostHint; val fromText = frostText
-        inkAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = FADE_MS
-            interpolator = Easing.BASIC
-            addUpdateListener {
-                val t = it.animatedFraction
-                frostHint = argb.evaluate(t, fromHint, hint) as Int
-                frostText = argb.evaluate(t, fromText, text) as Int
-                field.setTextColor(frostText)
-                layoutPill()
-            }
-            start()
-        }
-    }
-    private var inkAnim: ValueAnimator? = null
-
-    /** Relative luminance (0..1) of the frost where the bar comes to rest ([kbTarget]): the glass there under [frostTint]. */
-    private fun frostLuminance(): Float {
-        val gl = glass ?: return 0f
-        val b = gl.bitmap ?: return 0f                            // no glass: the frost is over the apps screen's dimmed blur
-        val s = gl.scale
-        val top = barTop(kbTarget, dp.searchBarHeight.toFloat())
-        val x0 = (dp.appsBarSide / s).toInt().coerceIn(0, b.width - 1)
-        val x1 = ((dp.appsBarSide + dp.appsBarWidth) / s).toInt().coerceIn(x0 + 1, b.width)
-        val y0 = (top / s).toInt().coerceIn(0, b.height - 1)
-        val y1 = ((top + dp.searchBarHeight) / s).toInt().coerceIn(y0 + 1, b.height)
-        val tint = frostTint()
-        val a = android.graphics.Color.alpha(tint) / 255f
-        fun lin(c: Float) = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
-        val tr = android.graphics.Color.red(tint) / 255f; val tg = android.graphics.Color.green(tint) / 255f; val tb = android.graphics.Color.blue(tint) / 255f
-        var sum = 0f; var n = 0
-        val stepX = maxOf(1, (x1 - x0) / 24); val stepY = maxOf(1, (y1 - y0) / 4)
-        var y = y0
-        while (y < y1) {
-            var x = x0
-            while (x < x1) {
-                val p = b.getPixel(x, y)
-                // the dim and the tint over the glass, then to linear light
-                val k = 1 - a
-                val r = lin(android.graphics.Color.red(p) / 255f * k + tr * a)
-                val g = lin(android.graphics.Color.green(p) / 255f * k + tg * a)
-                val bl = lin(android.graphics.Color.blue(p) / 255f * k + tb * a)
-                sum += 0.2126f * r + 0.7152f * g + 0.0722f * bl; n++
-                x += stepX
-            }
-            y += stepY
-        }
-        return if (n == 0) 0f else sum / n
-    }
-
-    /** The open bar's tint: lighter over the glass, milkier without it. */
-    private fun frostTint() = faded(if (glass?.bitmap != null) colors.frost else colors.frostBare, barTransparency)
     var isOpen = false; private set
 
     /** Morph progress: 0 = [origin], 1 = full-width bar on the keyboard. */
@@ -360,7 +250,6 @@ class AppsSearch(
     private val openGlyphBox = dp.dp(24f)
     private val openTextStart = dp.dp(16f + 24f + 6f)
     private val openTextSize = 15f * resources.displayMetrics.scaledDensity     // search_bar_text_size
-    private val argb = ArgbEvaluator()
     /** The keyboard's learned, locked height (0.230); [legacyKeyboardKey] is where 0.229 and earlier kept the last one seen. */
     private val keyboardSpot = KeyboardSpot(context)
     private val legacyKeyboardKey = "ime_height_${dp.widthPx}x${dp.heightPx}"
@@ -430,12 +319,13 @@ class AppsSearch(
 
     init {
         isClickable = true
-        pill.background = GlassPill()
+        SheetStyle.lift(pill, dp.dp(6f))
+        pill.setWillNotDraw(false)
         field.apply {
             background = null
             hint = "Search"
-            setHintTextColor(colors.hint)
-            setTextColor(colors.text)
+            setHintTextColor(style.hint)
+            setTextColor(style.ink)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, openTextSize)
             typeface = Fonts.ui(context, 400)
             inputType = INPUT_PLAIN
@@ -455,25 +345,25 @@ class AppsSearch(
         glyph.pivotY = dp.dpi(24f) / 2f
         // top-down under the bar: apps right below it, then the answer rows, Google, contacts last; fitted, never scrolled
         content.orientation = LinearLayout.VERTICAL
-        content.gravity = Gravity.TOP
+        content.gravity = Gravity.BOTTOM
         content.clipChildren = false
         results.setPadding(dp.appsGrid.left, 0, dp.widthPx - dp.appsGrid.right, 0)
-        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
-        content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
-            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; topMargin = dp.dpi(SECTION_GAP_DP)
-        })
-        recentLine.visibility = GONE
-        for (box in listOf(contactRowBox, answerBox, web, playBox, contactsBox)) {
+        for (box in listOf(contactsBox, playBox, web, answerBox, contactRowBox)) {
             box.orientation = LinearLayout.VERTICAL
             box.clipChildren = false
             content.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); topMargin = dp.dpi(SECTION_GAP_DP)
+                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); bottomMargin = dp.dpi(SECTION_GAP_DP)
             })
             box.visibility = GONE
         }
+        content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
+            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; bottomMargin = dp.dpi(SECTION_GAP_DP)
+        })
+        recentLine.visibility = GONE
+        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
-            topMargin = barRest + dp.searchBarHeight + dp.dpi(8f)
-            bottomMargin = dp.insets.bottom + dp.dpi(8f)
+            topMargin = contentTop
+            bottomMargin = dp.insets.bottom + dp.searchBarHeight + dp.dpi(BAR_GAP_DP + 8f)
         })
         addView(pill, LayoutParams(dp.searchBarWidth, dp.searchBarHeight))
 
@@ -611,13 +501,9 @@ class AppsSearch(
     private fun render() {
         showApps(appsList)
         val idle = field.text.isNullOrBlank()
-        // the Recent row sits where it does in the Apps screen (the drawer's row is 24 dp under the bar, the content starts 8 dp under it)
-        val rowTop = if (idle && appsList.isNotEmpty())
-            (dp.appsListTop + dp.dpi(RecentRow.GAP_ABOVE_DP) - (content.layoutParams as LayoutParams).topMargin).coerceAtLeast(0)
-        else 0
-        results.setPadding(dp.appsSidePadding, rowTop, dp.appsSidePadding, 0)
+        results.setPadding(dp.appsSidePadding, 0, dp.appsSidePadding, 0)
         val rowH = if (idle) drawerCellH else dp.cellHeight
-        results.layoutParams = results.layoutParams.apply { height = if (appsList.isEmpty()) 0 else results.rows * rowH + rowTop }
+        results.layoutParams = results.layoutParams.apply { height = if (appsList.isEmpty()) 0 else results.rows * rowH }
         val line = idle && appsList.isNotEmpty()
         recentLine.visibility = if (line) VISIBLE else GONE
         val left = space() - results.layoutParams.height - (if (line) dp.dpi(SECTION_GAP_DP) + recentLine.layoutParams.height else 0)
@@ -787,11 +673,11 @@ class AppsSearch(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
-            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(0x1FFFFFFF) }
+            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(style.card) }
             clipToOutline = true
         }
         list.forEachIndexed { i, s ->
-            val r = row(MagnifierView(context, 0xCCFAFAFA.toInt()), 20f, s, null, true) { webSearch(s) }
+            val r = row(MagnifierView(context, style.hint), 20f, s, null, true) { webSearch(s) }
             card.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp.dpi(ROW_DP)))
             if (old.getOrNull(i) != s) reveal(r)
         }
@@ -887,7 +773,7 @@ class AppsSearch(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
-            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(0x1FFFFFFF) }
+            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(style.card) }
             clipToOutline = true
         }
         val leading: View = if (a.icon != null) ImageView(context).apply { setImageDrawable(a.icon) } else TextView(context).apply {
@@ -914,7 +800,7 @@ class AppsSearch(
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
-            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(0x1FFFFFFF) }
+            background = GradientDrawable().apply { cornerRadius = dp.dp(26f); setColor(style.card) }
             clipToOutline = true
         }
         val r = row(ContactAvatar(context, c.photo, c.name, avatarColor(c.name)), 36f, c.name, "Contact", true) {
@@ -929,9 +815,9 @@ class AppsSearch(
 
     /** The small → at the end of the contact row: the keyboard's "go" key, so it reads as what Enter opens. */
     private class GoBadge(context: Context) : View(context) {
-        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x38FFFFFF }
+        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x2E808080 }
         private val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFFFFFF.toInt(); style = android.graphics.Paint.Style.STROKE
+            color = 0xFF8E8E93.toInt(); style = android.graphics.Paint.Style.STROKE
             strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
         }
         private val path = android.graphics.Path()
@@ -1030,7 +916,7 @@ class AppsSearch(
             addView(avatar, LinearLayout.LayoutParams(dp.dpi(32f), dp.dpi(32f)))
             addView(TextView(context).apply {
                 text = name
-                setTextColor(0xFFFAFAFA.toInt())
+                setTextColor(style.ink)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Fonts.ui(context, 400)
                 isSingleLine = true
@@ -1039,8 +925,8 @@ class AppsSearch(
         }
 
     private fun chipBackground(h: Int): android.graphics.drawable.Drawable {
-        val glass = GradientDrawable().apply { cornerRadius = h / 2f; setColor(0x1FFFFFFF) }
-        return android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), glass, glass)
+        val glass = GradientDrawable().apply { cornerRadius = h / 2f; setColor(style.card) }
+        return android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(style.press), glass, glass)
     }
 
     /** After the READ_CONTACTS prompt: search again with the answer, and bring the keyboard back. */
@@ -1076,7 +962,7 @@ class AppsSearch(
             val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             texts.addView(TextView(context).apply {
                 text = title
-                setTextColor(0xFFFAFAFA.toInt())
+                setTextColor(style.ink)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 typeface = Fonts.ui(context, 400)
                 isSingleLine = true
@@ -1084,7 +970,7 @@ class AppsSearch(
             })
             if (subtitle != null) texts.addView(TextView(context).apply {
                 text = subtitle
-                setTextColor(0x99FAFAFA.toInt())
+                setTextColor(style.hint)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Fonts.ui(context, 400)
                 isSingleLine = true
@@ -1095,7 +981,7 @@ class AppsSearch(
             })
         }
 
-    private fun rowRipple() = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, null)
+    private fun rowRipple() = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(style.press), null, null)
 
     // ---------------------------------------------------------------------------------------------
     // enter target (Pixel launcher's highlighted first result)
@@ -1141,7 +1027,7 @@ class AppsSearch(
     /** Pixel's "go" highlight: a light fill under an icon, a chip or a row. */
     private fun highlight(target: View) {
         val mark = GradientDrawable().apply {
-            setColor(0x33FFFFFF)
+            setColor(style.press)
             cornerRadius = if (target is IconView) dp.dp(22f) else if (target.tag == CHIP) shownChipHeight / 2f else dp.dp(18f)
         }
         val inset = dp.dpi(if (target is IconView) 2f else 6f)
@@ -1228,29 +1114,28 @@ class AppsSearch(
 
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
-    /** Where the bar rests: at the top, exactly where the Apps screen's bar is (the keyboard no longer moves it). */
-    private val barRest get() = dp.appsBarTop
+    /** Where the results start: just inside the sheet's top edge. */
+    private val contentTop get() = dp.sheetTop + dp.dpi(16f)
 
-    @Suppress("UNUSED_PARAMETER")
-    private fun barTop(keyboard: Float, h: Float) = barRest.toFloat()
+    /** The bar rests just above a [keyboard] px tall (or the navigation bar). */
+    private fun barTop(keyboard: Float, h: Float) =
+        dp.heightPx - maxOf(keyboard, dp.insets.bottom.toFloat()) - dp.dp(BAR_GAP_DP) - h
 
     private fun layoutPill() {
         if (!::origin.isInitialized) return
         val o = origin
-        val r = o.rect
-        // Lift-Off: it reads as the bar early on (size and colour lead), while its height follows the finger
-        val g = if (o.fade) 1f else if (isLifting) 1f - (1f - minOf(1f, f * 1.12f)).pow(2.2f) else f
-        val h = lerp(r.height(), dp.searchBarHeight.toFloat(), g)
-        val margin = dp.appsBarSide.toFloat()
-        val w = lerp(r.width(), dp.appsBarWidth.toFloat(), g)
-        val own = lerp(r.top, barTop(kb, dp.searchBarHeight.toFloat()), if (o.fade) 1f else if (riseDriven) rise else f)
-        val top = own                                   // at the top: the keyboard never covers it
+        val h = dp.searchBarHeight
         val lp = pill.layoutParams
-        if (lp.width != w.roundToInt() || lp.height != h.roundToInt()) {
-            lp.width = w.roundToInt(); lp.height = h.roundToInt()
+        if (lp.width != dp.appsBarWidth || lp.height != h) {
+            lp.width = dp.appsBarWidth; lp.height = h
             pill.layoutParams = lp
         }
-        pill.x = lerp(r.left, margin, g)
+        pill.x = dp.appsBarSide.toFloat()
+        // it slides up from below the screen, on the keyboard's curve when the keyboard brings it
+        val p = if (o.fade) 1f else if (riseDriven) rise else f
+        var top = lerp(dp.heightPx.toFloat(), barTop(kb, h.toFloat()), p)
+        // never behind a keyboard that is on screen
+        if (ime > 0 && p >= 1f) top = minOf(top, barTop(ime.toFloat(), h.toFloat()))
         // a fading bar comes and goes with the results: in Lift-Off it rises (or drops), grows, sharpens and fades in
         // exactly as they do; otherwise it fades with the morph's progress
         val q = if (o.fade && isLifting) liftFocus(f) else 1f
@@ -1262,34 +1147,14 @@ class AppsSearch(
         // DECAL: past the pill's edge the blur fades to nothing (CLAMP smeared its edges out into a rectangle around it)
         if (blur >= 0.5f) { pill.setRenderEffect(RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL)); pillBlurred = true }
         else if (pillBlurred) { pill.setRenderEffect(null); pillBlurred = false }
-        pillBg.cornerRadius = h / 2f
-        // frosted glass: a pill with its own glass (Home's) keeps it all the way; one without (the Apps screen's) has
-        // the glass come up under its fill as the fill thins, so it's solid where it lands and frosted when open
-        pillBg.setColor(argb.evaluate(g, o.fill, frostTint()) as Int)
-        pillGlass = glass ?: o.glass   // the search bar's own blur, over the pill's while they differ
-        glassAlpha = if (o.glass != null) 1f else g
-        sheen = g
-        val ink = argb.evaluate(g, o.ink ?: colors.hint, frostHint) as Int
-        glyph.color = ink
-        field.setHintTextColor(ink)
-        // the glass is fixed to the window: wherever the pill moves (keyboard, bounce, lift), it's redrawn there
         pill.invalidate()
-        // no drop shadow: the bar is the drawer's bar, so it neither lifts nor changes as it opens
-        pill.elevation = 0f
-        val gs = lerp(o.glyphBox, openGlyphBox, g) / openGlyphBox
-        glyph.scaleX = gs; glyph.scaleY = gs
-        glyph.translationX = lerp(o.glyphLeft, openGlyphLeft, g) - openGlyphLeft
-        val ts = lerp(o.textSizePx, openTextSize, g) / openTextSize
-        field.scaleX = ts; field.scaleY = ts
-        field.pivotY = h / 2f
-        field.translationX = lerp(o.textStart, openTextStart, g) - openTextStart * ts
     }
 
     /** Results run from under the bar to just above the keyboard (or the navigation bar). */
     private fun updateContentInset() {
         val lp = content.layoutParams as LayoutParams
-        val top = barRest + dp.searchBarHeight + dp.dpi(8f)
-        val bottom = (maxOf(kbTarget, dp.insets.bottom.toFloat()) + dp.dp(8f)).roundToInt()
+        val top = contentTop
+        val bottom = (maxOf(kbTarget, dp.insets.bottom.toFloat()) + dp.searchBarHeight + dp.dp(BAR_GAP_DP + 8f)).roundToInt()
         if (lp.topMargin != top || lp.bottomMargin != bottom) { lp.topMargin = top; lp.bottomMargin = bottom; content.layoutParams = lp }
     }
 
@@ -1306,7 +1171,6 @@ class AppsSearch(
         kbTarget = h
         kbAnim?.cancel()
         updateContentInset()
-        if (isOpen) pickFrostInk(animate = true)          // it rests somewhere else now: the frost there may differ
         if (isOpen) render()                           // more or less room: refit
         if (duration <= 0L) { kb = h; layoutPill(); return }
         kbAnim = ValueAnimator.ofFloat(kb, h).apply {
@@ -1360,7 +1224,6 @@ class AppsSearch(
         riseDriven = !from.fade && ime == 0
         riseStarted = false; rise = 0f; riseAnim?.cancel(); riseAnim = null
         if (riseDriven) main.postDelayed(riseFallback, RISE_WAIT_MS)
-        pickFrostInk()
         f = 0f
         layoutPill()
         updateContentInset()
@@ -1370,22 +1233,9 @@ class AppsSearch(
         // everything at once: a fade and a slide (up, or down after a swipe down), with the bar's morph
         content.alpha = 0f
         val rise0 = dp.dp(OPEN_RISE_DP) * if (fromAbove) -1f else 1f
-        if (from.fade) {
-            content.alpha = 0f
-            content.translationY = rise0
-            content.animate().alpha(1f).translationY(0f).setDuration(OPEN_MS).setInterpolator(Easing.IME)
-                .withEndAction { showCursor() }.start()
-        } else {
-            // from the Apps screen's bar: the Recent row and its line are already there, so they stay put; the rest comes in
-            val rest = listOf(contactRowBox, answerBox, web, playBox, contactsBox)
-            content.alpha = 1f; content.translationY = 0f
-            rest.forEachIndexed { i, v ->
-                v.animate().cancel(); v.alpha = 0f; v.translationY = rise0
-                val a = v.animate().alpha(1f).translationY(0f).setDuration(OPEN_MS).setInterpolator(Easing.IME)
-                if (i == rest.lastIndex) a.withEndAction { showCursor() }
-                a.start()
-            }
-        }
+        content.translationY = rise0
+        content.animate().alpha(1f).translationY(0f).setDuration(OPEN_MS).setInterpolator(Easing.IME)
+            .withEndAction { showCursor() }.start()
         animateTo(1f) { showCursor() }
         field.isCursorVisible = false
         field.requestFocus()
@@ -1480,7 +1330,7 @@ class AppsSearch(
     // ---------------------------------------------------------------------------------------------
 
     /** How far the bar rises in Lift-Off: from its pill to where it rests on the keyboard. */
-    val liftTravel get() = if (::origin.isInitialized) origin.rect.top - barTop(kb, dp.searchBarHeight.toFloat()) else 0f
+    val liftTravel get() = dp.dp(260f)
 
     /**
      * Opens from Home's pill like [open], but nothing moves on its own: [setLift] places the bar, the results and the
@@ -1497,7 +1347,6 @@ class AppsSearch(
         liftSign = if (fromAbove) -1f else 1f
         visibility = VISIBLE
         kb = rememberedKeyboard(); kbTarget = kb
-        pickFrostInk()
         updateContentInset()
         opening = true
         filter("")
@@ -1763,6 +1612,8 @@ class AppsSearch(
         /** Lift-Off: how far the results rise into place, and how blurred they start. */
         private const val LIFT_RISE_DP = 38f
         private const val LIFT_BLUR_DP = 9f
+        /** Gap between the search bar and the keyboard. */
+        private const val BAR_GAP_DP = 10f
         /** Requests for the keyboard, 50 ms apart, before it is left to come up by itself. */
         private const val IME_CONTROL_TRIES = 12
         private const val IME_BLEND_MS = 180L

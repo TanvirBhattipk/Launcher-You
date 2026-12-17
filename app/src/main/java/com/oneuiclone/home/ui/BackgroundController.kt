@@ -68,10 +68,9 @@ class BackgroundController(
     private fun glass(k: Kind) = pixelDrawer && (k == Kind.APPS || k == Kind.SEARCH)
     private fun blurOf(k: Kind) = when {
         !glass(k) -> k.blurFactor
-        k == Kind.SEARCH -> searchBlur
-        else -> appsBlur + (searchBlur - appsBlur) * searchShare
+        else -> 0f                     // the sheet blurs itself; nothing behind it is blurred
     }
-    private fun dimOf(k: Kind) = if (glass(k)) 0f else k.dim
+    private fun dimOf(k: Kind) = if (glass(k)) SHEET_DIM else k.dim
     private fun curveOf(k: Kind) = if (glass(k)) 0f else k.blurFactor.coerceAtMost(1f)
 
     fun attach() {
@@ -126,12 +125,16 @@ class BackgroundController(
         }
         // tone curve only where One UI applies the wallpaper blur view
         scrim.curveAlpha = (p * curveOf(kind) + q * curveOf(from)) * 0.256f
-        val fallbackExtra = if (!blurEnabled) 0.2f else 0f
+        val fallbackExtra = if (!blurEnabled && !glass(kind)) 0.2f else 0f
         val shown = p + (if (from != Kind.NONE) q else 0f)
         scrim.dimAlpha = dim * 0xA6 / 255f + shown * fallbackExtra
         scrim.invalidate()
     }
 
+    private companion object {
+        /** Darkening behind the sheet (× 0.65 = about 26 % black). */
+        const val SHEET_DIM = 0.4f
+    }
 }
 
 /** Full-screen layer drawing the tone-curve grey and the dim. */

@@ -275,6 +275,7 @@ override fun onDrawForeground(canvas: Canvas) {
     canvas.drawRoundRect(bar, trackW / 2f, trackW / 2f, trackPaint)
     val top = trackTop + (trackH - thumbH) * (scrollY.toFloat() / range).coerceIn(0f, 1f)
     bar.set(right - thumbW, top, right, top + thumbH)
+    thumbPaint.color = if (SheetStyle.night(context)) 0xD9FFFFFF.toInt() else 0x8C3C3C43.toInt()
     canvas.drawRoundRect(bar, thumbW / 2f, thumbW / 2f, thumbPaint)
 }
 

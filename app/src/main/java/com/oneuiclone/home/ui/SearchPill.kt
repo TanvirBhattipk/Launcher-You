@@ -17,8 +17,6 @@ import com.oneuiclone.home.device.DeviceProfile
  * 24dp magnifier, 16dp text start padding, 15sp hint (search_bar_* dimens).
  */
 class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false,
-    /** The blurred wallpaper the open search bar is frosted with (the same one [AppsSearch] gets); null for a plain pill. */
-    private val glass: WidgetGlass? = null,
     /** 0..100 see-through tint; -1 keeps the theme's own. */
     private val transparency: Int = -1,
 ) : View(context) {
@@ -34,54 +32,28 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
         strokeCap = Paint.Cap.ROUND
     }
     private val rect = RectF()
-
-    // the glass is fixed to the window: wherever the pill moves, its layer is redrawn there
-    private val surface = GlassSurface(GlassKind.DRAWER_BAR)
-    private val at = Matrix()
-    private val now = Matrix()
-    private val moveWatch = ViewTreeObserver.OnPreDrawListener {
-        now.reset(); transformMatrixToGlobal(now)
-        if (now != at) invalidate()
-        true
-    }
-
-    /** The open bar's tint (AppsSearch's own rule): lighter over the glass, milkier without it. */
-    private fun frostTint(): Int {
-        val c = SearchColors.of(context)
-        return seeThrough(if (glass?.bitmap != null) c.frost else c.frostBare, transparency)
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        glass?.views?.add(this)           // the glass redraws this view when it's rebuilt (a new wallpaper)
-        viewTreeObserver.addOnPreDrawListener(moveWatch)
-    }
-
-    override fun onDetachedFromWindow() {
-        glass?.views?.remove(this)
-        viewTreeObserver.removeOnPreDrawListener(moveWatch)
-        super.onDetachedFromWindow()
-    }
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG)
 
     init {
         isClickable = true
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        SheetStyle.lift(this, dp.dp(6f))
         applyColors()
     }
 
     private fun applyColors() {
-        fill.color = frostTint()            // same tint the open search bar uses
-        text.color = FROST_HINT
-        glyph.color = FROST_HINT
+        val s = SheetStyle.of(context)
+        fill.color = seeThrough(s.button, transparency)
+        text.color = s.hint
+        glyph.color = s.hint
     }
 
     /** The bar this pill grows into when tapped, from where its top-left sits at ([x], [y]) in root coordinates. */
     fun origin(x: Float, y: Float, fade: Boolean = false) = AppsSearch.Origin(
         rect = RectF(x, y, x + width, y + height),
-        fill = frostTint(),
+        fill = fill.color,
         glyphLeft = dp.dp(16f), glyphBox = dp.dp(24f), textStart = dp.dp(16f) + dp.dp(24f) + dp.dp(6f),
         textSizePx = text.textSize,
-        glass = glass, ink = FROST_HINT, fade = fade, glassOpacity = glassShare(transparency),
+        fade = fade,
     )
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -93,11 +65,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     override fun onDraw(canvas: Canvas) {
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
         val r = rect.height() / 2f                              // a full pill, like the open bar
-        fill.color = frostTint()
-        at.reset(); transformMatrixToGlobal(at)
-        surface.paintBase(canvas, this, glass, null, rect, r, glassShare(transparency))
-        canvas.drawRoundRect(rect, r, r, fill)
-        surface.paintOverlay(canvas, null, rect, r, if (glass != null) glassShare(transparency) else 1f)
+        SheetStyle.button(canvas, rect, r, fill, rim, dp.dp(1f))
         if (circle) {
             // ⋮ more button (SupportFloatingMoreMenu)
             val cx = width / 2f; val cy = height / 2f

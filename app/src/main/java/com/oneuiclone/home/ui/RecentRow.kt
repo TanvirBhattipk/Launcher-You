@@ -54,7 +54,7 @@ class RecentRow(context: Context) {
             val d = context.resources.displayMetrics.density
             return android.widget.FrameLayout(context).apply {
                 setPadding((24 * d).toInt(), (TITLE_ABOVE_DP * d).toInt(), (24 * d).toInt(), (TITLE_BELOW_DP * d).toInt())
-                addView(android.view.View(context).apply { setBackgroundColor(Color.argb(56, 255, 255, 255)) },
+                addView(android.view.View(context).apply { setBackgroundColor(Color.argb(77, 128, 128, 128)) },
                     android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, d.toInt())))
             }
         }
