@@ -182,17 +182,24 @@ class SettingsSectionActivity : OneUiPage() {
         }
         groupHeader("Apps screen")
         card {
-            valueSlider("Icon padding inside Apps screen", prefs.appsIconPad, 0, 40, " dp") { prefs.appsIconPad = it }
+            valueSlider("Tint opacity", prefs.drawerTint, 0, 100, " %") { prefs.drawerTint = it }
+            valueSlider("Rim opacity", prefs.drawerRim, 0, 100, " %") { prefs.drawerRim = it }
             valueSlider("Blur value", prefs.appsBlurAmount, 0, 100, " %") { prefs.appsBlurAmount = it }
-            valueSlider("Apps search bar transparency", prefs.appsBarTransparency, 0, 100, " %") { prefs.appsBarTransparency = it }
-            valueSlider("Apps search bar blur", prefs.appsBarBlur, 0, 100, " %") { prefs.appsBarBlur = it }
-            valueSlider("Apps screen icon spacing", prefs.appsIconSpacing, 0, 40, " dp") { prefs.appsIconSpacing = it }
+            valueSlider("Refraction value", prefs.drawerRefraction, 0, 100, " %") { prefs.drawerRefraction = it }
+            valueSlider("Search bar opacity", prefs.drawerBarOpacity, 0, 100, " %") { prefs.drawerBarOpacity = it }
+            valueSlider("Search bar shadow", prefs.drawerBarShadow, 0, 100, " %") { prefs.drawerBarShadow = it }
+            valueSlider("Search bar refraction", prefs.drawerBarRefraction, 0, 100, " %") { prefs.drawerBarRefraction = it }
+            valueSlider("Search bar rim opacity", prefs.drawerBarRim, 0, 100, " %") { prefs.drawerBarRim = it }
         }
         groupHeader("App search")
         card {
+            valueSlider("Tint opacity", prefs.searchTint, 0, 100, " %") { prefs.searchTint = it }
             valueSlider("Blur value", prefs.searchBlurAmount, 0, 100, " %") { prefs.searchBlurAmount = it }
-            valueSlider("Search bar transparency", prefs.searchBarTransparency, 0, 100, " %") { prefs.searchBarTransparency = it }
-            valueSlider("Search bar blur", prefs.searchBarBlur, 0, 100, " %") { prefs.searchBarBlur = it }
+            valueSlider("Refraction value", prefs.searchRefraction, 0, 100, " %") { prefs.searchRefraction = it }
+            valueSlider("Search bar opacity", prefs.searchBarOpacity, 0, 100, " %") { prefs.searchBarOpacity = it }
+            valueSlider("Search bar shadow", prefs.searchBarShadow, 0, 100, " %") { prefs.searchBarShadow = it }
+            valueSlider("Search bar refraction", prefs.searchBarRefraction, 0, 100, " %") { prefs.searchBarRefraction = it }
+            valueSlider("Search bar rim opacity", prefs.searchBarRim, 0, 100, " %") { prefs.searchBarRim = it }
         }
         groupHeader("Home screen")
         card {
@@ -225,8 +232,6 @@ class SettingsSectionActivity : OneUiPage() {
         }
         groupHeader("Glass rim")
         card {
-            valueSlider("Apps screen search bar rim", prefs.glassRimDrawer, 0, 100, " %") { prefs.glassRimDrawer = it }
-            valueSlider("App search bar rim", prefs.glassRimSearch, 0, 100, " %") { prefs.glassRimSearch = it }
             valueSlider("Home search button rim", prefs.glassRimHome, 0, 100, " %") { prefs.glassRimHome = it }
             valueSlider("Dock plate rim", prefs.glassRimDock, 0, 100, " %") { prefs.glassRimDock = it }
         }

@@ -106,6 +106,20 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var appsBarBlur: Int get() = sp.getInt("apps_bar_blur", 60); set(v) = sp.edit().putInt("apps_bar_blur", v).apply()
     var searchBarTransparency: Int get() = sp.getInt("search_bar_transparency", -1); set(v) = sp.edit().putInt("search_bar_transparency", v).apply()
     var searchBarBlur: Int get() = sp.getInt("search_bar_blur", 60); set(v) = sp.edit().putInt("search_bar_blur", v).apply()
+    // Apps screen and App search looks (Customization), 0..100 %
+    var drawerTint: Int get() = sp.getInt("drawer_tint", 65); set(v) = sp.edit().putInt("drawer_tint", v).apply()
+    var drawerRim: Int get() = sp.getInt("drawer_rim", 60); set(v) = sp.edit().putInt("drawer_rim", v).apply()
+    var drawerRefraction: Int get() = sp.getInt("drawer_refraction", 50); set(v) = sp.edit().putInt("drawer_refraction", v).apply()
+    var drawerBarOpacity: Int get() = sp.getInt("drawer_bar_opacity", 75); set(v) = sp.edit().putInt("drawer_bar_opacity", v).apply()
+    var drawerBarShadow: Int get() = sp.getInt("drawer_bar_shadow", 40); set(v) = sp.edit().putInt("drawer_bar_shadow", v).apply()
+    var drawerBarRefraction: Int get() = sp.getInt("drawer_bar_refraction", 50); set(v) = sp.edit().putInt("drawer_bar_refraction", v).apply()
+    var drawerBarRim: Int get() = sp.getInt("drawer_bar_rim", 80); set(v) = sp.edit().putInt("drawer_bar_rim", v).apply()
+    var searchTint: Int get() = sp.getInt("search_tint", 55); set(v) = sp.edit().putInt("search_tint", v).apply()
+    var searchRefraction: Int get() = sp.getInt("search_refraction", 30); set(v) = sp.edit().putInt("search_refraction", v).apply()
+    var searchBarOpacity: Int get() = sp.getInt("search_bar_opacity", 75); set(v) = sp.edit().putInt("search_bar_opacity", v).apply()
+    var searchBarShadow: Int get() = sp.getInt("search_bar_shadow", 40); set(v) = sp.edit().putInt("search_bar_shadow", v).apply()
+    var searchBarRefraction: Int get() = sp.getInt("search_bar_refraction", 50); set(v) = sp.edit().putInt("search_bar_refraction", v).apply()
+    var searchBarRim: Int get() = sp.getInt("search_bar_rim", 80); set(v) = sp.edit().putInt("search_bar_rim", v).apply()
     var pillLift: Int get() = sp.getInt("pill_lift", 0); set(v) = sp.edit().putInt("pill_lift", v).apply()
     var dockIconLift: Int get() = sp.getInt("dock_icon_lift", 0); set(v) = sp.edit().putInt("dock_icon_lift", v).apply()
     var dockTransparency: Int get() = sp.getInt("dock_transparency", -1); set(v) = sp.edit().putInt("dock_transparency", v).apply()
@@ -119,6 +133,6 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
         const val BADGE_MATCHED = "matched"
         const val BADGE_QUIET = "quiet"
         /** Keys applied live by the launcher (no view rebuild when only these change). */
-        fun isLive(key: String) = key.startsWith("home_blur") || key == "apps_blur_amount" || key == "search_blur_amount"
+        fun isLive(key: String) = key.startsWith("home_blur")
     }
 }
