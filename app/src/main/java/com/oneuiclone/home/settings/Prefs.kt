@@ -44,7 +44,9 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     /** Swiping up on Home opens search instead of the Apps screen. */
     /** Web search in the app search (suggestions and "search the web" rows); off keeps search on the device. */
     var webSuggestions: Boolean get() = sp.getBoolean("web_suggestions", true); set(v) = sp.edit().putBoolean("web_suggestions", v).apply()
-    /** Contacts in the app search. */
+    /** Suggested apps (the Recent row) in the app search while nothing is typed. */
+    var suggestedApps: Boolean get() = sp.getBoolean("suggested_apps", true); set(v) = sp.edit().putBoolean("suggested_apps", v).apply()
+    /** Recent contacts in the app search while nothing is typed. */
     var contactsSearch: Boolean get() = sp.getBoolean("contacts_search", true); set(v) = sp.edit().putBoolean("contacts_search", v).apply()
     var swipeUpSearch: Boolean get() = sp.getBoolean("swipe_up_search", false); set(v) = sp.edit().putBoolean("swipe_up_search", v).apply()
     /**
@@ -93,7 +95,11 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     // Liquid glass on the search bars, the Home search button and the dock plate, 0..100 % (ui/LiquidGlass.kt)
     var glassRefraction: Int get() = sp.getInt("glass_refraction", 50); set(v) = sp.edit().putInt("glass_refraction", v).apply()
     var glassReflection: Int get() = sp.getInt("glass_reflection", 50); set(v) = sp.edit().putInt("glass_reflection", v).apply()
-    var glassRim: Int get() = sp.getInt("glass_rim", 60); set(v) = sp.edit().putInt("glass_rim", v).apply()
+    // each surface has its own rim strength
+    var glassRimDrawer: Int get() = sp.getInt("glass_rim_drawer", 60); set(v) = sp.edit().putInt("glass_rim_drawer", v).apply()
+    var glassRimSearch: Int get() = sp.getInt("glass_rim_search", 60); set(v) = sp.edit().putInt("glass_rim_search", v).apply()
+    var glassRimHome: Int get() = sp.getInt("glass_rim_home", 60); set(v) = sp.edit().putInt("glass_rim_home", v).apply()
+    var glassRimDock: Int get() = sp.getInt("glass_rim_dock", 60); set(v) = sp.edit().putInt("glass_rim_dock", v).apply()
     var glassShadow: Int get() = sp.getInt("glass_shadow", 40); set(v) = sp.edit().putInt("glass_shadow", v).apply()
     var appsIconPad: Int get() = sp.getInt("apps_icon_pad", 0); set(v) = sp.edit().putInt("apps_icon_pad", v).apply()
     var appsBarTransparency: Int get() = sp.getInt("apps_bar_transparency", -1); set(v) = sp.edit().putInt("apps_bar_transparency", v).apply()

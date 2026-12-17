@@ -221,8 +221,14 @@ class SettingsSectionActivity : OneUiPage() {
         card {
             valueSlider("Glass refraction", prefs.glassRefraction, 0, 100, " %") { prefs.glassRefraction = it }
             valueSlider("Glass reflection", prefs.glassReflection, 0, 100, " %") { prefs.glassReflection = it }
-            valueSlider("Glass rim", prefs.glassRim, 0, 100, " %") { prefs.glassRim = it }
             valueSlider("Glass shadow", prefs.glassShadow, 0, 100, " %") { prefs.glassShadow = it }
+        }
+        groupHeader("Glass rim")
+        card {
+            valueSlider("Apps screen search bar rim", prefs.glassRimDrawer, 0, 100, " %") { prefs.glassRimDrawer = it }
+            valueSlider("App search bar rim", prefs.glassRimSearch, 0, 100, " %") { prefs.glassRimSearch = it }
+            valueSlider("Home search button rim", prefs.glassRimHome, 0, 100, " %") { prefs.glassRimHome = it }
+            valueSlider("Dock plate rim", prefs.glassRimDock, 0, 100, " %") { prefs.glassRimDock = it }
         }
     }
     // ---------------------------------------------------------------- Gestures
@@ -303,7 +309,8 @@ class SettingsSectionActivity : OneUiPage() {
     private fun searchPage() {
         groupHeader("Results")
         card {
-            toggle("Contacts in search", "Show people from your contacts in the app search.", prefs.contactsSearch) {
+            toggle("Suggested apps", "Show suggested apps in the app search before you type.", prefs.suggestedApps) { prefs.suggestedApps = it }
+            toggle("Contacts in search", "Show your recent contacts in the app search before you type.", prefs.contactsSearch) {
                 prefs.contactsSearch = it
                 if (it && !SetupActivity.contactsAllowed(this)) SetupActivity.askContacts(this)
             }

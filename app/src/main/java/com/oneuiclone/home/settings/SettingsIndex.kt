@@ -54,7 +54,7 @@ object SettingsIndex {
         icons("App labels", "Icons › Size and labels", "Show app names on the Home screen, the Apps screen, or both", "names text hide homescreen appsscreen")
 
         // Customization
-        for (t in listOf("Strict grid", "Apps screen icon spacing", "Glass refraction", "Glass reflection", "Glass rim", "Glass shadow"))
+        for (t in listOf("Strict grid", "Apps screen icon spacing", "Glass refraction", "Glass reflection", "Glass shadow", "Apps screen search bar rim", "App search bar rim", "Home search button rim", "Dock plate rim"))
             sec(S.CUSTOMIZATION, Glyphs.WAND, t, "Customization", "Adjust with a slider", "glass blur dock grid spacing")
 
         // Layout
