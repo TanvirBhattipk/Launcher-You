@@ -27,7 +27,6 @@ class DeviceProfile(
     val stSideDp: Float = 0f, val stLabelPillDp: Float = 0f, val stPillPlateDp: Float = 0f,
     val stPlateHDp: Float = 0f, val stPlateInsetDp: Float = 0f, val stDockSpacingDp: Float = 0f,
     val stPlateBottomDp: Float = 0f,
-    val appsIconPadDp: Float = 0f,
     /** Extra space (dp) between the Apps screen's rows of icons. */
     val appsSpacingDp: Float = 0f,
     val dockIconLiftDp: Float = 0f,
@@ -81,7 +80,7 @@ class DeviceProfile(
     val pillRowRect = Rect(0, gridBottom, widthPx, gridBottom + pillRowHeight)
     /** The dock's icon row: strict = 4 icons at 0.957 of the 4-column pitch (iOS), moved by the spacing offset. */
     private val hotseatSide = if (strictGrid)
-        (((widthPx - 4f * 0.957f * widthPx / (5f - iconRatio)) / 2f) + dp(stDockSpacingDp)).roundToInt().coerceAtLeast(0)
+        (((widthPx - 4f * 0.957f * widthPx / (5f - iconRatio)) / 2f) + dp(stDockSpacingDp + stSideDp)).roundToInt().coerceAtLeast(0)
         else (widthPx * 0.036f).roundToInt()                         // hotseat_page_side_padding_width_ratio
     val hotseatRect = Rect(
         hotseatSide,
@@ -96,7 +95,7 @@ class DeviceProfile(
     val iconLabelGapPx = dp(5.5f)
 
     // ---- apps screen ----
-    val appsSidePadding = (widthPx * 0.024f + dp(appsIconPadDp)).roundToInt().coerceAtLeast(0)          // apps_page_side_padding_width_ratio
+    val appsSidePadding = (widthPx * 0.024f + dp(stSideDp)).roundToInt().coerceAtLeast(0)          // apps_page_side_padding_width_ratio
     val searchBarWidth = dpi(244f)                                  // search_bar_width_entry_point_0_to_599
     val searchBarHeight = dpi(52f)                                  // search_bar_wrapper_height
     // The Apps screen is full screen: the search bar sits at the top, a little way under the status bar, with the
