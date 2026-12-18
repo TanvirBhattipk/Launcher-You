@@ -186,7 +186,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     /** Drops the glasses no slider asks for any more. */
     private fun pruneGlasses() {
-        val used = setOf(prefs.appsBlurAmount, prefs.searchBlurAmount, prefs.dockBlur)
+        val used = setOf(prefs.appsBlurAmount, prefs.searchBlurAmount, prefs.dockBlur, prefs.pillBlur)
         blurGlasses.entries.removeAll { e -> (e.key !in used).also { if (it) e.value.destroy() } }
     }
 
@@ -490,7 +490,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             iconScale = prefs.iconScale / 100f, labelScale = prefs.labelScale / 100f,
             homePadTopDp = prefs.homePadTop.toFloat(), homePadBottomDp = prefs.homePadBottom.toFloat(),
             strictGrid = prefs.iosGrid,
-            appsIconPadDp = prefs.appsIconPad.toFloat(), dockIconLiftDp = prefs.dockIconLift.toFloat(),
+            dockIconLiftDp = prefs.dockIconLift.toFloat(),
             appsSpacingDp = prefs.appsIconSpacing.toFloat(),
             stSideDp = prefs.stSide.toFloat(), stLabelPillDp = prefs.stLabelPill.toFloat(),
             stPillPlateDp = prefs.stPillPlate.toFloat(), stPlateHDp = prefs.stPlateH.toFloat(),
@@ -539,7 +539,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         homeSearch.setOnClickListener { openSearch(fromHome = true) }
         // the folders' glass, at the Search pill transparency slider (default: the folders' own)
         homeSearch.glassTransparency = prefs.homePillTransparency / 100f
-        homeSearch.glass = widgetGlass
+        homeSearch.glass = glassAt(prefs.pillBlur)
+        homeSearch.refraction = prefs.pillRefraction / 100f
         homeLayer.addView(homeSearch, FrameLayout.LayoutParams(homeSearch.pillWidth, homeSearch.pillHeight).apply {
             gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
             topMargin = dp.pillRowRect.top + (dp.pillRowRect.height() - homeSearch.pillHeight) / 2 +
@@ -552,7 +553,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         dockPlate = if (!prefs.dockPlate) null else com.oneuiclone.home.ui.DockPlate(activity, dp, glassAt(prefs.dockBlur)).also { plate ->
             // the plate stays put when the Dock icons padding slider lifts the icons
             val r = android.graphics.Rect(dp.hotseatRect).apply { offset(0, dp.dpi(prefs.dockIconLift.toFloat())) }
-            plate.transparency = prefs.dockTransparency
+            plate.tint = prefs.dockTint
+            plate.refraction = prefs.dockRefraction / 100f
             val strict = prefs.iosGrid
             // Customization › Dock card's width and height sliders work in both layouts (strict: DeviceProfile does it)
             val narrower = if (strict) 0 else dp.dpi(prefs.stPlateInset.toFloat())
@@ -1386,7 +1388,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 contentDescription = app.label
                 appInfo = app
                 showLabel = prefs.appsLabels
-                darkText = !com.oneuiclone.home.ui.SheetStyle.night(activity)
+                darkText = com.oneuiclone.home.ui.SheetStyle.light(activity, prefs.drawerTint)
                 setOnClickListener { launch(this, app) }
                 attachItem(this, null, app, true)
             }, i % dp.appsCols, i / dp.appsCols)
@@ -1407,7 +1409,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 contentDescription = app.label
                 appInfo = app
                 showLabel = prefs.appsLabels
-                darkText = !com.oneuiclone.home.ui.SheetStyle.night(activity)
+                darkText = com.oneuiclone.home.ui.SheetStyle.light(activity, prefs.drawerTint)
                 setOnClickListener { launch(this, app) }
                 attachItem(this, null, app, true)
             }, i, 0)
@@ -2743,7 +2745,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             onLaunch = { v, a -> closeSearch(toHome = false); launch(v, a) },
             configureIcon = { v, a ->
                 v.icon = a.icon; v.appInfo = a
-                v.darkText = !com.oneuiclone.home.ui.SheetStyle.night(activity)
+                v.darkText = com.oneuiclone.home.ui.SheetStyle.light(activity, prefs.searchTint)
                 attachItem(v, null, a, true)
             },
             sources = searchSources,
@@ -2776,7 +2778,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         search = s
         searchFromHome = fromHome
         searchPill.visibility = View.INVISIBLE
-        if (!com.oneuiclone.home.ui.SheetStyle.night(activity)) {
+        if (com.oneuiclone.home.ui.SheetStyle.light(activity, prefs.searchTint)) {
             // dark status bar icons over search's light backdrop
             @Suppress("DEPRECATION")
             activity.window.decorView.systemUiVisibility = activity.window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
