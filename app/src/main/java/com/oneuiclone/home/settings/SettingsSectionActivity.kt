@@ -179,6 +179,7 @@ class SettingsSectionActivity : OneUiPage() {
         card {
             valueSlider("Tint opacity", prefs.drawerTint, 0, 100, " %") { prefs.drawerTint = it }
             valueSlider("Rim opacity", prefs.drawerRim, 0, 100, " %") { prefs.drawerRim = it }
+            valueSlider("Shadow value", prefs.drawerShadow, 0, 100, " %") { prefs.drawerShadow = it }
             valueSlider("Blur value", prefs.appsBlurAmount, 0, 100, " %") { prefs.appsBlurAmount = it }
             valueSlider("Refraction value", prefs.drawerRefraction, 0, 100, " %") { prefs.drawerRefraction = it }
             valueSlider("Search bar opacity", prefs.drawerBarOpacity, 0, 100, " %") { prefs.drawerBarOpacity = it }
@@ -198,6 +199,7 @@ class SettingsSectionActivity : OneUiPage() {
         card {
             valueSlider("Tint opacity", 100 - prefs.homePillTransparency, 0, 100, " %") { prefs.homePillTransparency = 100 - it }
             valueSlider("Rim opacity", prefs.glassRimHome, 0, 100, " %") { prefs.glassRimHome = it }
+            valueSlider("Shadow value", prefs.pillShadow, 0, 100, " %") { prefs.pillShadow = it }
             valueSlider("Blur value", prefs.pillBlur, 0, 100, " %") { prefs.pillBlur = it }
             valueSlider("Refraction value", prefs.pillRefraction, 0, 100, " %") { prefs.pillRefraction = it }
             valueSlider("Padding between row and dock (up +, down −)", prefs.pillLift, -24, 40, " dp") { prefs.pillLift = it }
@@ -207,6 +209,7 @@ class SettingsSectionActivity : OneUiPage() {
             toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
             valueSlider("Dock plate tint opacity", prefs.dockTint, 0, 100, " %") { prefs.dockTint = it }
             valueSlider("Dock plate rim opacity", prefs.glassRimDock, 0, 100, " %") { prefs.glassRimDock = it }
+            valueSlider("Dock plate shadow value", prefs.dockShadow, 0, 100, " %") { prefs.dockShadow = it }
             valueSlider("Dock plate blur value", prefs.dockBlur, 0, 100, " %") { prefs.dockBlur = it }
             valueSlider("Dock plate refraction value", prefs.dockRefraction, 0, 100, " %") { prefs.dockRefraction = it }
             valueSlider("Dock plate height", prefs.stPlateH, -24, 40, " dp") { prefs.stPlateH = it }
