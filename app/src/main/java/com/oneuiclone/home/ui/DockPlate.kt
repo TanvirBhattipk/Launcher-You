@@ -35,6 +35,9 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     var refraction: Float?
         get() = surface.lens
         set(v) { surface.lens = v; invalidate() }
+    /** Drop shadow strength, 0..1. The Launcher lifts the dock icons above the plate. */
+    var shadow = 0f
+        set(v) { field = v; elevation = 12f * v * resources.displayMetrics.density; invalidateOutline() }
     private val moveWatch = ViewTreeObserver.OnPreDrawListener {
         now.reset(); transformMatrixToGlobal(now)
         if (now != at) invalidate()
@@ -43,6 +46,15 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
 
     init {
         setLayerType(LAYER_TYPE_HARDWARE, null)
+        outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) {
+                if (body.isEmpty) return
+                outline.setPath(body)
+                outline.alpha = shadow
+            }
+        }
+        outlineSpotShadowColor = 0x99000000.toInt()
+        outlineAmbientShadowColor = 0x80000000.toInt()
     }
 
     override fun onAttachedToWindow() {
@@ -61,6 +73,7 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
         super.onSizeChanged(w, h, oldw, oldh)
         squircle(body, 0f, 0f, w.toFloat(), h.toFloat(), cornerPx)
         bounds.set(0f, 0f, w.toFloat(), h.toFloat())
+        invalidateOutline()
     }
 
     private val bounds = RectF()

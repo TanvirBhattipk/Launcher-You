@@ -155,7 +155,8 @@ class BarPainter {
 @SuppressLint("ViewConstructor")
 class DrawerSheet(
     context: Context, private val dp: DeviceProfile, private val glass: WidgetGlass?,
-    private val tint: Float, private val rim: Float, refraction: Float, private val fullScreen: Boolean = false,
+    private val tint: Float, private val rim: Float, refraction: Float, private val shadowLevel: Float = 0.5f,
+    private val fullScreen: Boolean = false,
 ) : View(context) {
 
     /** A tap on the dimmed strip above the sheet. */
@@ -207,9 +208,11 @@ class DrawerSheet(
             // the bottom corners are pushed off screen
             rect.set(0f, dp.sheetTop.toFloat(), width.toFloat(), height + radius * 2f)
             SmoothCorners.path(path, rect, radius)
-            shadow.color = s.solid
-            shadow.setShadowLayer(dp.dp(24f), 0f, -dp.dp(2f), 0x55000000)
-            canvas.drawPath(path, shadow)
+            if (shadowLevel > 0f) {
+                shadow.color = s.solid
+                shadow.setShadowLayer(dp.dp(24f), 0f, -dp.dp(2f), (shadowLevel * 170).toInt().coerceIn(0, 255) shl 24)
+                canvas.drawPath(path, shadow)
+            }
         }
         paint.style = Paint.Style.FILL
         if (surface.paintBase(canvas, this, glass, path, rect, if (fullScreen) 0f else radius, 1f)) {
