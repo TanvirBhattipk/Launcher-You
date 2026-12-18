@@ -41,7 +41,23 @@ class SheetStyle private constructor(
         fun night(context: Context) = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
 
-        fun of(context: Context) = if (night(context)) DARK else LIGHT
+        /** Below this opacity (%) a surface shows the wallpaper through, so its text turns white. */
+        private const val CLEAR_BELOW = 18
+
+        private val CLEAR = SheetStyle(
+            tint = DARK.tint, solid = DARK.solid, button = DARK.button, rim = DARK.rim,
+            ink = 0xFFFFFFFF.toInt(), hint = 0xFFFFFFFF.toInt(), card = DARK.card, divider = DARK.divider, press = DARK.press,
+        )
+
+        /** Whether a surface at [opacity] % takes dark text on a light ground. */
+        fun light(context: Context, opacity: Int = 100) = !night(context) && opacity >= CLEAR_BELOW
+
+        /** The colours for a surface at [opacity] %. */
+        fun of(context: Context, opacity: Int = 100) = when {
+            opacity < CLEAR_BELOW -> CLEAR
+            night(context) -> DARK
+            else -> LIGHT
+        }
 
         /** A soft capsule shadow under [view]; [strength] 0..1. */
         fun lift(view: View, strength: Float) {
@@ -182,7 +198,7 @@ class DrawerSheet(
     }
 
     override fun onDraw(canvas: Canvas) {
-        val s = SheetStyle.of(context)
+        val s = SheetStyle.of(context, Math.round(tint * 100f))
         at.reset(); transformMatrixToGlobal(at)
         if (fullScreen) {
             rect.set(0f, 0f, width.toFloat(), height.toFloat())

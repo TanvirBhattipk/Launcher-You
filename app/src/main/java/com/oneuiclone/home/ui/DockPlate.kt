@@ -28,9 +28,13 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     private val now = Matrix()
         /** Corner radius in px; the Launcher sets it for the strict grid. */
     var cornerPx = dp.dp(CORNER_DP)
-    /** Plate transparency, 0..100 %. */
-    var transparency = 0
+    /** Tint opacity, 0..100 %. */
+    var tint = 25
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** 0..1; null follows the shared glass setting. */
+    var refraction: Float?
+        get() = surface.lens
+        set(v) { surface.lens = v; invalidate() }
     private val moveWatch = ViewTreeObserver.OnPreDrawListener {
         now.reset(); transformMatrixToGlobal(now)
         if (now != at) invalidate()
@@ -63,13 +67,12 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
 
     override fun onDraw(canvas: Canvas) {
         val c = SearchColors.of(context)
-        val k = 1f - transparency / 100f
         val base = if (glass?.bitmap != null) c.frost else c.frostBare
-        fill.color = (base and 0xFFFFFF) or ((android.graphics.Color.alpha(base) * k).toInt() shl 24)
+        fill.color = (base and 0xFFFFFF) or ((tint.coerceIn(0, 100) * 255 / 100) shl 24)
         at.reset(); transformMatrixToGlobal(at)
-        surface.paintBase(canvas, this, glass, body, bounds, cornerPx, k)
+        surface.paintBase(canvas, this, glass, body, bounds, cornerPx, 1f)
         canvas.drawPath(body, fill)
-        surface.paintOverlay(canvas, body, bounds, cornerPx, k)
+        surface.paintOverlay(canvas, body, bounds, cornerPx, 1f)
     }
 
     /** A rounded rectangle with iOS continuous corners (the Figma "corner smoothing 60 %" construction). */

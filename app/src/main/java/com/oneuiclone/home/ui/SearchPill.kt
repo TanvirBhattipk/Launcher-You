@@ -61,7 +61,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     }
 
     private fun applyColors() {
-        val s = SheetStyle.of(context)
+        val s = SheetStyle.of(context, look.drawerBarOpacity)
         fill.color = s.alpha(s.button, look.drawerBarOpacity / 100f)
         text.color = s.hint
         glyph.color = s.hint

@@ -58,6 +58,10 @@ class HomeSearchButton(
         return (base and 0x00FFFFFF) or ((android.graphics.Color.alpha(base) * (1f - glassTransparency)).toInt() shl 24)
     }
     private val surface = GlassSurface(GlassKind.HOME_BUTTON)
+    /** 0..1; null follows the shared glass setting. */
+    var refraction: Float?
+        get() = surface.lens
+        set(v) { surface.lens = v; invalidate() }
     private val toWindow = android.graphics.Matrix()
     private val drawnAt = android.graphics.Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {

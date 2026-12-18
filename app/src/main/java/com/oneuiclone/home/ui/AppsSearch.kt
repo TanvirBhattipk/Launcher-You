@@ -138,8 +138,10 @@ class AppsSearch(
     )
 
     private val field = EditText(context)
-    private val style = SheetStyle.of(context)
     private val look = com.oneuiclone.home.settings.Prefs(context)
+    private val style = SheetStyle.of(context, look.searchTint)
+    /** The bar's colours are the Apps screen bar's. */
+    private val barStyle = SheetStyle.of(context, look.drawerBarOpacity)
     private val backdrop = DrawerSheet(context, dp, glass, look.searchTint / 100f, 0f, look.searchRefraction / 100f, fullScreen = true)
     /** The bar's fill and rim while it morphs from the tapped pill's to its own. */
     private var barFill = 0
@@ -153,7 +155,7 @@ class AppsSearch(
             super.dispatchDraw(canvas)
         }
     }
-    private val glyph = MagnifierView(context, style.hint)
+    private val glyph = MagnifierView(context, barStyle.hint)
     private val results = CellLayout(context, dp.appsCols, 2)
     /** The drawer's own cell height, used only for the idle Recent row so its icons sit where they do in the Apps screen. */
     private val drawerCellH get() = dp.appsGrid.height() / dp.appsRows
@@ -332,8 +334,8 @@ class AppsSearch(
         field.apply {
             background = null
             hint = "Search"
-            setHintTextColor(style.hint)
-            setTextColor(style.ink)
+            setHintTextColor(barStyle.hint)
+            setTextColor(barStyle.ink)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, openTextSize)
             typeface = Fonts.ui(context, 400)
             inputType = INPUT_PLAIN
@@ -1147,9 +1149,9 @@ class AppsSearch(
         }
         pill.x = lerp(r.left, dp.appsBarSide.toFloat(), g)
         backdrop.alpha = f
-        barFill = argb.evaluate(g, o.fill, style.alpha(style.button, look.searchBarOpacity / 100f)) as Int
-        barRim = lerp(look.drawerBarRim / 100f, look.searchBarRim / 100f, g)
-        val ink = argb.evaluate(g, o.ink ?: style.hint, style.hint) as Int
+        barFill = argb.evaluate(g, o.fill, barStyle.alpha(barStyle.button, look.drawerBarOpacity / 100f)) as Int
+        barRim = look.drawerBarRim / 100f
+        val ink = argb.evaluate(g, o.ink ?: barStyle.hint, barStyle.hint) as Int
         glyph.color = ink
         field.setHintTextColor(ink)
         val gs = lerp(o.glyphBox, openGlyphBox, g) / openGlyphBox
