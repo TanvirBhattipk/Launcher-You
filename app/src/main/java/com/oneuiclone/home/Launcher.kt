@@ -541,6 +541,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         homeSearch.glassTransparency = prefs.homePillTransparency / 100f
         homeSearch.glass = glassAt(prefs.pillBlur)
         homeSearch.refraction = prefs.pillRefraction / 100f
+        com.oneuiclone.home.ui.SheetStyle.lift(homeSearch, prefs.pillShadow / 100f)
         homeLayer.addView(homeSearch, FrameLayout.LayoutParams(homeSearch.pillWidth, homeSearch.pillHeight).apply {
             gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
             topMargin = dp.pillRowRect.top + (dp.pillRowRect.height() - homeSearch.pillHeight) / 2 +
@@ -555,6 +556,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             val r = android.graphics.Rect(dp.hotseatRect).apply { offset(0, dp.dpi(prefs.dockIconLift.toFloat())) }
             plate.tint = prefs.dockTint
             plate.refraction = prefs.dockRefraction / 100f
+            plate.shadow = prefs.dockShadow / 100f
             val strict = prefs.iosGrid
             // Customization › Dock card's width and height sliders work in both layouts (strict: DeviceProfile does it)
             val narrower = if (strict) 0 else dp.dpi(prefs.stPlateInset.toFloat())
@@ -586,6 +588,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             }
         }
         hotseat = CellLayout(activity, 5, 1)
+        dockPlate?.let { hotseat.elevation = it.elevation + 1f }   // the icons stay above the plate and its shadow
         homeLayer.addView(hotseat, FrameLayout.LayoutParams(dp.hotseatRect.width(), dp.hotseatRect.height()).apply {
             leftMargin = dp.hotseatRect.left
             topMargin = dp.hotseatRect.top
@@ -643,7 +646,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         recentRow.onChanged = { bindRecent() }
         // the sheet itself: first child, so everything on the drawer draws over it
         appsLayer.addView(com.oneuiclone.home.ui.DrawerSheet(activity, dp, glassAt(prefs.appsBlurAmount),
-            prefs.drawerTint / 100f, prefs.drawerRim / 100f, prefs.drawerRefraction / 100f).apply {
+            prefs.drawerTint / 100f, prefs.drawerRim / 100f, prefs.drawerRefraction / 100f, prefs.drawerShadow / 100f).apply {
             onTapOutside = {
                 if (search == null && state.state == StateController.State.APPS) state.goTo(StateController.State.HOME)
             }
