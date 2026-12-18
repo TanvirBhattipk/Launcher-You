@@ -175,11 +175,6 @@ class SettingsSectionActivity : OneUiPage() {
     }
 
     private fun customizationPage() {
-        groupHeader("Buttons")
-        card {
-            toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
-            toggle("Strict grid", "Equal margins and gaps between Home icons, like iOS.", prefs.iosGrid) { prefs.iosGrid = it }
-        }
         groupHeader("Apps screen")
         card {
             valueSlider("Tint opacity", prefs.drawerTint, 0, 100, " %") { prefs.drawerTint = it }
@@ -191,49 +186,40 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Search bar refraction", prefs.drawerBarRefraction, 0, 100, " %") { prefs.drawerBarRefraction = it }
             valueSlider("Search bar rim opacity", prefs.drawerBarRim, 0, 100, " %") { prefs.drawerBarRim = it }
         }
-        groupHeader("App search")
+        groupHeader("App search")    // the bar takes the Apps screen bar's colour
         card {
             valueSlider("Tint opacity", prefs.searchTint, 0, 100, " %") { prefs.searchTint = it }
             valueSlider("Blur value", prefs.searchBlurAmount, 0, 100, " %") { prefs.searchBlurAmount = it }
             valueSlider("Refraction value", prefs.searchRefraction, 0, 100, " %") { prefs.searchRefraction = it }
-            valueSlider("Search bar opacity", prefs.searchBarOpacity, 0, 100, " %") { prefs.searchBarOpacity = it }
             valueSlider("Search bar shadow", prefs.searchBarShadow, 0, 100, " %") { prefs.searchBarShadow = it }
             valueSlider("Search bar refraction", prefs.searchBarRefraction, 0, 100, " %") { prefs.searchBarRefraction = it }
-            valueSlider("Search bar rim opacity", prefs.searchBarRim, 0, 100, " %") { prefs.searchBarRim = it }
         }
-        groupHeader("Home screen")
+        groupHeader("Search pill")
         card {
-            valueSlider("Top padding", prefs.homePadTop, 0, 56, " dp") { prefs.homePadTop = it }
-            valueSlider("Bottom padding", prefs.homePadBottom, 0, 56, " dp") { prefs.homePadBottom = it }
-            valueSlider("Icon side margin (Strict grid)", prefs.stSide, -24, 40, " dp") { prefs.stSide = it }
-            valueSlider("Search pill padding (up +, down −)", prefs.pillLift, -24, 40, " dp") { prefs.pillLift = it }
-            valueSlider("Search pill transparency", prefs.homePillTransparency, 0, 100, " %") { prefs.homePillTransparency = it }
+            valueSlider("Tint opacity", 100 - prefs.homePillTransparency, 0, 100, " %") { prefs.homePillTransparency = 100 - it }
+            valueSlider("Rim opacity", prefs.glassRimHome, 0, 100, " %") { prefs.glassRimHome = it }
+            valueSlider("Blur value", prefs.pillBlur, 0, 100, " %") { prefs.pillBlur = it }
+            valueSlider("Refraction value", prefs.pillRefraction, 0, 100, " %") { prefs.pillRefraction = it }
+            valueSlider("Padding between row and dock (up +, down −)", prefs.pillLift, -24, 40, " dp") { prefs.pillLift = it }
         }
-        groupHeader("Dock card")
+        groupHeader("Dock background")
         card {
-            valueSlider("Dock icons padding (up +, down −)", prefs.dockIconLift, -24, 40, " dp") { prefs.dockIconLift = it }
+            toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
+            valueSlider("Dock plate tint opacity", prefs.dockTint, 0, 100, " %") { prefs.dockTint = it }
+            valueSlider("Dock plate rim opacity", prefs.glassRimDock, 0, 100, " %") { prefs.glassRimDock = it }
+            valueSlider("Dock plate blur value", prefs.dockBlur, 0, 100, " %") { prefs.dockBlur = it }
+            valueSlider("Dock plate refraction value", prefs.dockRefraction, 0, 100, " %") { prefs.dockRefraction = it }
             valueSlider("Dock plate height", prefs.stPlateH, -24, 40, " dp") { prefs.stPlateH = it }
-            valueSlider("Dock plate width (higher = narrower)", prefs.stPlateInset, -24, 40, " dp") { prefs.stPlateInset = it }
-            valueSlider("Dock plate transparency", prefs.dockTransparency, 0, 100, " %") { prefs.dockTransparency = it }
-            valueSlider("Dock plate blur", prefs.dockBlur, 0, 100, " %") { prefs.dockBlur = it }
+            // the saved value is the side inset, so it is flipped: higher = wider
+            valueSlider("Dock plate width", -prefs.stPlateInset, -40, 24, " dp") { prefs.stPlateInset = -it }
         }
-        groupHeader("Strict grid")
+        groupHeader("Layout")
         card {
-            valueSlider("Last label to search pill", prefs.stLabelPill, -24, 40, " dp") { prefs.stLabelPill = it }
-            valueSlider("Search pill to dock plate", prefs.stPillPlate, -24, 40, " dp") { prefs.stPillPlate = it }
-            valueSlider("Dock icon spacing (higher = closer)", prefs.stDockSpacing, -24, 40, " dp") { prefs.stDockSpacing = it }
-            valueSlider("Dock plate from bottom (higher = lifted)", prefs.stPlateBottom, -24, 40, " dp") { prefs.stPlateBottom = it }
-        }
-        groupHeader("Glass")
-        card {
-            valueSlider("Glass refraction", prefs.glassRefraction, 0, 100, " %") { prefs.glassRefraction = it }
-            valueSlider("Glass reflection", prefs.glassReflection, 0, 100, " %") { prefs.glassReflection = it }
-            valueSlider("Glass shadow", prefs.glassShadow, 0, 100, " %") { prefs.glassShadow = it }
-        }
-        groupHeader("Glass rim")
-        card {
-            valueSlider("Home search button rim", prefs.glassRimHome, 0, 100, " %") { prefs.glassRimHome = it }
-            valueSlider("Dock plate rim", prefs.glassRimDock, 0, 100, " %") { prefs.glassRimDock = it }
+            valueSlider("Home screen icons top padding", prefs.homePadTop, 0, 56, " dp") { prefs.homePadTop = it }
+            valueSlider("Home screen icons bottom padding", prefs.homePadBottom, 0, 56, " dp") { prefs.homePadBottom = it }
+            valueSlider("Icon side margin (Home, dock, Apps screen)", prefs.stSide, -24, 40, " dp") { prefs.stSide = it }
+            valueSlider("Apps screen icon spacing", prefs.appsIconSpacing, 0, 40, " dp") { prefs.appsIconSpacing = it }
+            valueSlider("Dock icons position (up +, down −)", prefs.dockIconLift, -24, 40, " dp") { prefs.dockIconLift = it }
         }
     }
     // ---------------------------------------------------------------- Gestures

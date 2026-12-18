@@ -16,7 +16,8 @@ class Prefs(context: Context) {
     }
 
         /** Layout › Strict grid: equal margins and gaps between Home icons. */
-    var iosGrid: Boolean get() = sp.getBoolean("ios_grid", false); set(v) = sp.edit().putBoolean("ios_grid", v).apply()
+    /** The strict grid is the only Home layout now. */
+    val iosGrid: Boolean get() = true
     var homeCols: Int get() = sp.getInt("home_cols", 4); set(v) = sp.edit().putInt("home_cols", v).apply()
     var homeRows: Int get() = sp.getInt("home_rows", 6); set(v) = sp.edit().putInt("home_rows", v).apply()
     var appsCols: Int get() = sp.getInt("apps_cols", 4); set(v) = sp.edit().putInt("apps_cols", v).apply()
@@ -116,10 +117,12 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var drawerBarRim: Int get() = sp.getInt("drawer_bar_rim", 80); set(v) = sp.edit().putInt("drawer_bar_rim", v).apply()
     var searchTint: Int get() = sp.getInt("search_tint", 55); set(v) = sp.edit().putInt("search_tint", v).apply()
     var searchRefraction: Int get() = sp.getInt("search_refraction", 30); set(v) = sp.edit().putInt("search_refraction", v).apply()
-    var searchBarOpacity: Int get() = sp.getInt("search_bar_opacity", 75); set(v) = sp.edit().putInt("search_bar_opacity", v).apply()
     var searchBarShadow: Int get() = sp.getInt("search_bar_shadow", 40); set(v) = sp.edit().putInt("search_bar_shadow", v).apply()
     var searchBarRefraction: Int get() = sp.getInt("search_bar_refraction", 50); set(v) = sp.edit().putInt("search_bar_refraction", v).apply()
-    var searchBarRim: Int get() = sp.getInt("search_bar_rim", 80); set(v) = sp.edit().putInt("search_bar_rim", v).apply()
+    var pillBlur: Int get() = sp.getInt("pill_blur", 100); set(v) = sp.edit().putInt("pill_blur", v).apply()
+    var pillRefraction: Int get() = sp.getInt("pill_refraction", 50); set(v) = sp.edit().putInt("pill_refraction", v).apply()
+    var dockTint: Int get() = sp.getInt("dock_tint", 25); set(v) = sp.edit().putInt("dock_tint", v).apply()
+    var dockRefraction: Int get() = sp.getInt("dock_refraction", 50); set(v) = sp.edit().putInt("dock_refraction", v).apply()
     var pillLift: Int get() = sp.getInt("pill_lift", 0); set(v) = sp.edit().putInt("pill_lift", v).apply()
     var dockIconLift: Int get() = sp.getInt("dock_icon_lift", 0); set(v) = sp.edit().putInt("dock_icon_lift", v).apply()
     var dockTransparency: Int get() = sp.getInt("dock_transparency", -1); set(v) = sp.edit().putInt("dock_transparency", v).apply()
