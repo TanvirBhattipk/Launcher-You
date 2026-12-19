@@ -67,4 +67,9 @@
         <item name="android:textColor">#FFFFFF</item>
         <item name="android:textSize">12sp</item>
     </style>
+    <!-- Compose settings pages: day / night platform theme without the action bar (Compose draws its own) -->
+    <style name="Theme.OneUiHome.Settings" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
 </resources>
