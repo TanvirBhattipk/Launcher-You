@@ -39,6 +39,7 @@ import android.view.WindowInsetsAnimation
 import android.view.WindowInsetsAnimationControlListener
 import android.view.WindowInsetsAnimationController
 import android.view.animation.AnimationUtils
+import android.view.animation.OvershootInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -360,25 +361,25 @@ class AppsSearch(
         glyph.pivotY = dp.dpi(24f) / 2f
         // top-down under the bar: apps right below it, then the answer rows, Google, contacts last; fitted, never scrolled
         content.orientation = LinearLayout.VERTICAL
-        content.gravity = Gravity.BOTTOM
+        content.gravity = Gravity.TOP
         content.clipChildren = false
         results.setPadding(dp.appsGrid.left, 0, dp.widthPx - dp.appsGrid.right, 0)
-        for (box in listOf(contactsBox, playBox, web, answerBox, contactRowBox)) {
+        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
+        content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
+            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; topMargin = dp.dpi(SECTION_GAP_DP)
+        })
+        recentLine.visibility = GONE
+        for (box in listOf(contactRowBox, answerBox, web, playBox, contactsBox)) {
             box.orientation = LinearLayout.VERTICAL
             box.clipChildren = false
             content.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); bottomMargin = dp.dpi(SECTION_GAP_DP)
+                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); topMargin = dp.dpi(SECTION_GAP_DP)
             })
             box.visibility = GONE
         }
-        content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
-            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; bottomMargin = dp.dpi(SECTION_GAP_DP)
-        })
-        recentLine.visibility = GONE
-        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
             topMargin = contentTop
-            bottomMargin = dp.insets.bottom + dp.searchBarHeight + dp.dpi(BAR_GAP_DP + 8f)
+            bottomMargin = dp.insets.bottom + dp.dpi(8f)
         })
         addView(pill, LayoutParams(dp.searchBarWidth, dp.searchBarHeight))
 
@@ -1129,53 +1130,38 @@ class AppsSearch(
 
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
-    /** Where the results start: just inside the sheet's top edge. */
-    private val contentTop get() = dp.sheetTop + dp.dpi(16f)
+    /** Where the results start: just under the bar. */
+    private val contentTop get() = dp.appsBarTop + dp.searchBarHeight + dp.dpi(14f)
 
-    /** The bar rests just above a [keyboard] px tall (or the navigation bar). */
-    private fun barTop(keyboard: Float, h: Float) =
-        dp.heightPx - maxOf(keyboard, dp.insets.bottom.toFloat()) - dp.dp(BAR_GAP_DP) - h
+    /** The bar sits where the Apps screen's does, whatever the keyboard does. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun barTop(keyboard: Float, h: Float) = dp.appsBarTop.toFloat()
 
     private fun layoutPill() {
         if (!::origin.isInitialized) return
         val o = origin
-        val r = o.rect
-        // Lift-Off: it reads as the bar early on (size and colour lead), while its height follows the finger
-        val g = if (o.fade) 1f else if (isLifting) 1f - (1f - minOf(1f, f * 1.12f)).pow(2.2f) else f
-        val h = lerp(r.height(), dp.searchBarHeight.toFloat(), g)
-        val w = lerp(r.width(), dp.appsBarWidth.toFloat(), g)
-        var top = lerp(r.top, barTop(kb, dp.searchBarHeight.toFloat()), if (o.fade) 1f else if (riseDriven) rise else f)
-        // never behind a keyboard that is on screen
-        if (ime > 0 && g >= 1f) top = minOf(top, barTop(ime.toFloat(), dp.searchBarHeight.toFloat()))
+        val h = dp.searchBarHeight
         val lp = pill.layoutParams
-        if (lp.width != w.roundToInt() || lp.height != h.roundToInt()) {
-            lp.width = w.roundToInt(); lp.height = h.roundToInt()
+        if (lp.width != dp.appsBarWidth || lp.height != h) {
+            lp.width = dp.appsBarWidth; lp.height = h
             pill.layoutParams = lp
         }
-        pill.x = lerp(r.left, dp.appsBarSide.toFloat(), g)
+        // The bar is the Apps screen's bar, in the same place. From the Apps screen it takes over there; from Home it
+        // is a bar of its own that slides in from the top edge (Spotlight), not the Home button grown into one.
+        val rest = barTop(kb, h.toFloat())
+        val fromHome = o.rect.top > rest + dp.dp(40f)
+        val p = (if (riseDriven) rise else f).coerceIn(0f, 1f)
+        pill.x = dp.appsBarSide.toFloat()
+        pill.y = if (fromHome) lerp(-(h + dp.dp(12f)).toFloat(), rest, OvershootInterpolator(0.9f).getInterpolation(p)) else rest
+        pill.alpha = if (fromHome) (p * 3f).coerceIn(0f, 1f) else 1f
+        pill.scaleX = 1f; pill.scaleY = 1f
+        if (pillBlurred) { pill.setRenderEffect(null); pillBlurred = false }
         backdrop.alpha = f
-        barFill = argb.evaluate(g, o.fill, barSpec.tint(context)) as Int
-        val ink = argb.evaluate(g, o.ink ?: barStyle.hint, barStyle.hint) as Int
-        glyph.color = ink
-        field.setHintTextColor(ink)
-        val gs = lerp(o.glyphBox, openGlyphBox, g) / openGlyphBox
-        glyph.scaleX = gs; glyph.scaleY = gs
-        glyph.translationX = lerp(o.glyphLeft, openGlyphLeft, g) - openGlyphLeft
-        val ts = lerp(o.textSizePx, openTextSize, g) / openTextSize
-        field.scaleX = ts; field.scaleY = ts
-        field.pivotY = h / 2f
-        field.translationX = lerp(o.textStart, openTextStart, g) - openTextStart * ts
-        // a fading bar comes and goes with the results: in Lift-Off it rises (or drops), grows, sharpens and fades in
-        // exactly as they do; otherwise it fades with the morph's progress
-        val q = if (o.fade && isLifting) liftFocus(f) else 1f
-        pill.y = landed(top) + dp.dp(LIFT_RISE_DP) * (1f - q) * liftSign
-        pill.alpha = if (!o.fade) 1f else if (isLifting) liftFade(f) else f
-        val sc = 0.92f + 0.08f * q
-        pill.scaleX = sc; pill.scaleY = sc
-        val blur = if (liftBlurs) dp.dp(LIFT_BLUR_DP) * (1f - q) else 0f
-        // DECAL: past the pill's edge the blur fades to nothing (CLAMP smeared its edges out into a rectangle around it)
-        if (blur >= 0.5f) { pill.setRenderEffect(RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL)); pillBlurred = true }
-        else if (pillBlurred) { pill.setRenderEffect(null); pillBlurred = false }
+        barFill = barSpec.tint(context)
+        glyph.color = barStyle.hint
+        field.setHintTextColor(barStyle.hint)
+        glyph.scaleX = 1f; glyph.scaleY = 1f; glyph.translationX = 0f
+        field.scaleX = 1f; field.scaleY = 1f; field.translationX = 0f
         pill.invalidate()
     }
 
@@ -1183,7 +1169,7 @@ class AppsSearch(
     private fun updateContentInset() {
         val lp = content.layoutParams as LayoutParams
         val top = contentTop
-        val bottom = (maxOf(kbTarget, dp.insets.bottom.toFloat()) + dp.searchBarHeight + dp.dp(BAR_GAP_DP + 8f)).roundToInt()
+        val bottom = (maxOf(kbTarget, dp.insets.bottom.toFloat()) + dp.dp(8f)).roundToInt()
         if (lp.topMargin != top || lp.bottomMargin != bottom) { lp.topMargin = top; lp.bottomMargin = bottom; content.layoutParams = lp }
     }
 
@@ -1260,10 +1246,12 @@ class AppsSearch(
         filter("")
         opening = false
         // everything at once: a fade and a slide (up, or down after a swipe down), with the bar's morph
+        // Spotlight: the results ease down out of the bar, a little smaller, and settle into focus after it lands
         content.alpha = 0f
-        val rise0 = dp.dp(OPEN_RISE_DP) * if (fromAbove) -1f else 1f
-        content.translationY = rise0
-        content.animate().alpha(1f).translationY(0f).setDuration(OPEN_MS).setInterpolator(Easing.IME)
+        content.pivotX = dp.widthPx / 2f; content.pivotY = 0f
+        content.scaleX = 0.97f; content.scaleY = 0.97f
+        content.translationY = -dp.dp(16f)
+        content.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(70).setDuration(OPEN_MS).setInterpolator(Easing.IME)
             .withEndAction { showCursor() }.start()
         animateTo(1f) { showCursor() }
         field.isCursorVisible = false

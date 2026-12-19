@@ -41,6 +41,7 @@ enum class PrismalParam(
     val toggle: Boolean = false,
 ) {
     BLUR("blur", "Blur", "Refraction and blur", 0, 100, " %"),
+    HOME_BEHIND("homeA", "Home screen showing through (Apps screen)", "Refraction and blur", 0, 100, " %"),
     REF_HEIGHT("refH", "Refraction height", "Refraction and blur", 0, 48, " dp"),
     REF_AMOUNT("refA", "Refraction amount", "Refraction and blur", 0, 80, " dp"),
     CHROMA("chroma", "Chromatic aberration", "Refraction and blur", 0, 100, " %"),
@@ -74,6 +75,9 @@ enum class PrismalParam(
     GRAD_FADE_START("gFrom", "Blur fade start (from the top)", "Gradient glass", 0, 100, " %"),
     GRAD_FADE_END("gTo", "Blur fade end (from the top)", "Gradient glass", 0, 100, " %"),
     GRAD_TINT("gTint", "Gradient tint intensity", "Gradient glass", 0, 100, " %");
+
+    /** Whether this setting means anything for [s] (the Home screen shows through the Apps screen only). */
+    fun appliesTo(s: PrismalSurface) = this != HOME_BEHIND || s == PrismalSurface.APPS
 
     companion object {
         val groups = values().map { it.group }.distinct()
@@ -122,6 +126,7 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
     companion object {
         private fun base(p: PrismalParam) = when (p) {
             PrismalParam.BLUR -> 60
+            PrismalParam.HOME_BEHIND -> 0
             PrismalParam.REF_HEIGHT -> 12
             PrismalParam.REF_AMOUNT -> 24
             PrismalParam.CHROMA -> 0
@@ -155,6 +160,7 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
         /** The factory look of [s]. */
         fun default(s: PrismalSurface, p: PrismalParam): Int = when (s) {
             PrismalSurface.APPS -> when (p) {
+                PrismalParam.HOME_BEHIND -> 70
                 PrismalParam.TINT_OPACITY -> 65
                 PrismalParam.SHADOW_OPACITY -> 35
                 PrismalParam.SHADOW_RADIUS -> 24
@@ -237,7 +243,7 @@ class PrismalPainter {
      */
     fun paint(
         canvas: Canvas, view: View, glass: WidgetGlass?, path: Path, rect: RectF, radiusPx: Float, spec: PrismalSpec,
-        tint: Int, fallback: Int = tint, alpha: Float = 1f,
+        tint: Int, fallback: Int = tint, alpha: Float = 1f, overlay: ((Canvas) -> Unit)? = null,
     ) {
         val d = view.resources.displayMetrics.density
         toWindow.reset(); view.transformMatrixToGlobal(toWindow)
@@ -287,6 +293,7 @@ class PrismalPainter {
         glassPaint.shader = s
         glassPaint.alpha = a
         canvas.drawPath(path, glassPaint)
+        overlay?.invoke(canvas)
 
         specular(canvas, path, rect, radiusPx, spec, d)
     }

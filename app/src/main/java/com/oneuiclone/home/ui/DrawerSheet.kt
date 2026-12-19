@@ -147,6 +147,8 @@ class BarPainter {
 class DrawerSheet(
     context: Context, private val dp: DeviceProfile, private val glass: WidgetGlass?,
     private val spec: PrismalSpec, private val fullScreen: Boolean = false,
+    /** The Home screen, blurred, over the wallpaper glass (the Apps screen); null for none. */
+    private val homeBackdrop: HomeBackdrop? = null,
 ) : View(context) {
 
     /** A tap on the dimmed strip above the sheet. */
@@ -157,6 +159,7 @@ class DrawerSheet(
     private val path = Path()
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val grab = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tintWash = Paint(Paint.ANTI_ALIAS_FLAG)
     private val at = Matrix()
     private val now = Matrix()
     private var downY = 0f
@@ -208,7 +211,20 @@ class DrawerSheet(
             shadow.setShadowLayer(shadowRadius, 0f, -shadowRadius / 6f, (shadowAlpha * 255).toInt().coerceIn(0, 255) shl 24)
             canvas.drawPath(path, shadow)
         }
-        painter.paint(canvas, this, glass, path, rect, r, spec, spec.tint(context), fallback = s.solid)
+        val tint = spec.tint(context)
+        val behind = homeBackdrop != null && !fullScreen && spec[PrismalParam.HOME_BEHIND] > 0
+        if (!behind) {
+            painter.paint(canvas, this, glass, path, rect, r, spec, tint, fallback = s.solid)
+        } else {
+            // the wallpaper glass untinted, the Home screen blurred over it, then the tint over both
+            val blur = spec[PrismalParam.BLUR] / 100f * 28f * resources.displayMetrics.density
+            painter.paint(canvas, this, glass, path, rect, r, spec, tint and 0x00FFFFFF, fallback = s.solid) { c ->
+                homeBackdrop?.draw(c, this, path, spec[PrismalParam.HOME_BEHIND] / 100f, blur)
+                tintWash.style = Paint.Style.FILL
+                tintWash.color = tint
+                c.drawPath(path, tintWash)
+            }
+        }
         if (fullScreen) return
         // grabber
         grab.color = s.divider
