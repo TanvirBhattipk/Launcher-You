@@ -98,6 +98,14 @@
             android:label="@string/settings_label"
             android:taskAffinity="app.launchii.settings"
             android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <!-- Customization › Liquid glass: one page per glass surface, in Jetpack Compose -->
+        <activity
+            android:name=".settings.GlassSettingsActivity"
+            android:autoRemoveFromRecents="true"
+            android:exported="false"
+            android:label="@string/settings_label"
+            android:taskAffinity="app.launchii.settings"
+            android:theme="@style/Theme.OneUiHome.Settings" />
         <!-- Home screen edit mode › Icons -->
         <activity
             android:name=".settings.IconThemeActivity"
