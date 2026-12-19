@@ -107,7 +107,7 @@ private fun GlassPage(surface: PrismalSurface, prefs: Prefs, onBack: () -> Unit)
                         modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
                     Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.padding(vertical = 8.dp)) {
-                            for (p in PrismalParam.values().filter { it.group == group }) {
+                            for (p in PrismalParam.values().filter { it.group == group && it.appliesTo(surface) }) {
                                 androidx.compose.runtime.key(generation, p) { ParamRow(surface, p, prefs) }
                             }
                         }
