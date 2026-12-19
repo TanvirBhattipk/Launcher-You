@@ -182,9 +182,11 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Shadow value", prefs.drawerShadow, 0, 100, " %") { prefs.drawerShadow = it }
             valueSlider("Blur value", prefs.appsBlurAmount, 0, 100, " %") { prefs.appsBlurAmount = it }
             valueSlider("Refraction value", prefs.drawerRefraction, 0, 100, " %") { prefs.drawerRefraction = it }
+            valueSlider("Inner reflection value", prefs.drawerReflection, 0, 100, " %") { prefs.drawerReflection = it }
             valueSlider("Search bar opacity", prefs.drawerBarOpacity, 0, 100, " %") { prefs.drawerBarOpacity = it }
             valueSlider("Search bar shadow", prefs.drawerBarShadow, 0, 100, " %") { prefs.drawerBarShadow = it }
             valueSlider("Search bar refraction", prefs.drawerBarRefraction, 0, 100, " %") { prefs.drawerBarRefraction = it }
+            valueSlider("Search bar inner reflection", prefs.drawerBarReflection, 0, 100, " %") { prefs.drawerBarReflection = it }
             valueSlider("Search bar rim opacity", prefs.drawerBarRim, 0, 100, " %") { prefs.drawerBarRim = it }
         }
         groupHeader("App search")    // the bar takes the Apps screen bar's colour
@@ -192,8 +194,10 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Tint opacity", prefs.searchTint, 0, 100, " %") { prefs.searchTint = it }
             valueSlider("Blur value", prefs.searchBlurAmount, 0, 100, " %") { prefs.searchBlurAmount = it }
             valueSlider("Refraction value", prefs.searchRefraction, 0, 100, " %") { prefs.searchRefraction = it }
+            valueSlider("Inner reflection value", prefs.searchReflection, 0, 100, " %") { prefs.searchReflection = it }
             valueSlider("Search bar shadow", prefs.searchBarShadow, 0, 100, " %") { prefs.searchBarShadow = it }
             valueSlider("Search bar refraction", prefs.searchBarRefraction, 0, 100, " %") { prefs.searchBarRefraction = it }
+            valueSlider("Search bar inner reflection", prefs.searchBarReflection, 0, 100, " %") { prefs.searchBarReflection = it }
         }
         groupHeader("Search pill")
         card {
@@ -202,6 +206,7 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Shadow value", prefs.pillShadow, 0, 100, " %") { prefs.pillShadow = it }
             valueSlider("Blur value", prefs.pillBlur, 0, 100, " %") { prefs.pillBlur = it }
             valueSlider("Refraction value", prefs.pillRefraction, 0, 100, " %") { prefs.pillRefraction = it }
+            valueSlider("Inner reflection value", prefs.pillReflection, 0, 100, " %") { prefs.pillReflection = it }
             valueSlider("Padding between row and dock (up +, down −)", prefs.pillLift, -24, 40, " dp") { prefs.pillLift = it }
         }
         groupHeader("Dock background")
@@ -212,6 +217,7 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Dock plate shadow value", prefs.dockShadow, 0, 100, " %") { prefs.dockShadow = it }
             valueSlider("Dock plate blur value", prefs.dockBlur, 0, 100, " %") { prefs.dockBlur = it }
             valueSlider("Dock plate refraction value", prefs.dockRefraction, 0, 100, " %") { prefs.dockRefraction = it }
+            valueSlider("Dock plate inner reflection value", prefs.dockReflection, 0, 100, " %") { prefs.dockReflection = it }
             valueSlider("Dock plate height", prefs.stPlateH, -24, 40, " dp") { prefs.stPlateH = it }
             // the saved value is the side inset, so it is flipped: higher = wider
             valueSlider("Dock plate width", -prefs.stPlateInset, -40, 24, " dp") { prefs.stPlateInset = -it }
