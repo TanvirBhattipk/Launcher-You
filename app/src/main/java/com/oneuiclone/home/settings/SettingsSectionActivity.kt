@@ -49,11 +49,6 @@ class SettingsSectionActivity : OneUiPage() {
         const val CUSTOMIZATION = "customization"
         
 
-        /** The section of [s]'s liquid glass page. */
-        fun glassSection(s: com.oneuiclone.home.ui.PrismalSurface) = "glass_" + s.key
-        private fun glassSurface(section: String) =
-            com.oneuiclone.home.ui.PrismalSurface.values().firstOrNull { glassSection(it) == section }
-
         fun intent(context: Context, section: String): Intent =
             Intent(context, SettingsSectionActivity::class.java).putExtra(EXTRA_SECTION, section)
 
@@ -66,7 +61,7 @@ class SettingsSectionActivity : OneUiPage() {
             PERMISSIONS -> "Permissions & setup"
             BACKUP -> "Backup & advanced"
             CUSTOMIZATION -> "Customization"
-            else -> glassSurface(section)?.let { it.title + " glass" } ?: "About"
+            else -> "About"
         }
 
         /** The five setup steps' state, in setup's order (Home app, wallpaper, notification access, usage, contacts). */
@@ -93,7 +88,7 @@ class SettingsSectionActivity : OneUiPage() {
             PERMISSIONS -> permissionsPage()
             BACKUP -> backupPage()
             CUSTOMIZATION -> customizationPage()
-            else -> glassSurface(section)?.let { glassPage(it) } ?: aboutPage()
+            else -> aboutPage()
         }
         setPage()
     }
@@ -184,7 +179,7 @@ class SettingsSectionActivity : OneUiPage() {
         groupHeader("Liquid glass")
         card {
             for (s in com.oneuiclone.home.ui.PrismalSurface.values())
-                withIcon(linkRow(s.title, s.summary) { open(glassSection(s)) }, Glyphs.WAND)
+                withIcon(linkRow(s.title, s.summary) { startActivity(GlassSettingsActivity.intent(this, s)) }, Glyphs.WAND)
         }
         groupHeader("Search pill")
         card {
@@ -205,28 +200,6 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Apps screen icon spacing", prefs.appsIconSpacing, 0, 40, " dp") { prefs.appsIconSpacing = it }
             valueSlider("Dock icons position (up +, down −)", prefs.dockIconLift, -24, 40, " dp") { prefs.dockIconLift = it }
         }
-    }
-
-    /** One surface's liquid glass (Prismal): refraction and blur, corner radius, colour and luminance, specular, depth, gradient. */
-    private fun glassPage(s: com.oneuiclone.home.ui.PrismalSurface) {
-        list.addView(TextView(this).apply {
-            text = "Changes apply when you go back to the Home screen."
-            setTextColor(sub); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Fonts.ui(this@SettingsSectionActivity, 400)
-            setPadding(dp(20f), 0, dp(20f), dp(14f))
-        })
-        for (group in com.oneuiclone.home.ui.PrismalParam.groups) {
-            groupHeader(group)
-            card {
-                for (p in com.oneuiclone.home.ui.PrismalParam.values().filter { it.group == group }) {
-                    val key = com.oneuiclone.home.ui.PrismalSpec.key(s, p)
-                    val v = prefs.glassValue(key, com.oneuiclone.home.ui.PrismalSpec.default(s, p))
-                    if (p.toggle) toggle(p.title, null, v != 0) { prefs.setGlassValue(key, if (it) 1 else 0) }
-                    else valueSlider(p.title, v, p.min, p.max, p.unit) { prefs.setGlassValue(key, it) }
-                }
-            }
-        }
-        card { withIcon(linkRow("Reset to the factory look", null) { prefs.resetGlass(s); build() }, Glyphs.RESTORE) }
     }
 
     // ---------------------------------------------------------------- Gestures
