@@ -95,15 +95,23 @@ class DeviceProfile(
     val iconLabelGapPx = dp(5.5f)
 
     // ---- apps screen ----
-    val appsSidePadding = (widthPx * 0.024f + dp(stSideDp)).roundToInt().coerceAtLeast(0)          // apps_page_side_padding_width_ratio
+    /**
+     * Chosen so the first icon of an Apps row starts where the first icon of a Home row does (the same edge whatever
+     * the two column counts are), which the one side-margin slider moves for both.
+     */
+    val appsSidePadding: Int = run {
+        val homeIconEdge = pageSidePadding + (cellWidth - iconSizePx) / 2f
+        if (appsCols > 1) ((homeIconEdge - widthPx / (2f * appsCols) + iconSizePx / 2f) / (1f - 1f / appsCols)).roundToInt().coerceAtLeast(0)
+        else pageSidePadding
+    }
     val searchBarWidth = dpi(244f)                                  // search_bar_width_entry_point_0_to_599
     val searchBarHeight = dpi(52f)                                  // search_bar_wrapper_height
     // The Apps screen is full screen: the search bar sits at the top, a little way under the status bar, with the
     // list scrolling under it. App search uses the same bar values, so the bar doesn't move when search opens.
     /** Space (dp) between the drawer's search bar and the first row. */
-    private val barGapDp = 16f
+    private val barGapDp = 28f
     /** Top of the drawer's search bar. */
-    val appsBarTop = insets.top + dpi(38f)        // 8 dp to the sheet's top edge, 30 dp inside it (below the grabber)
+    val appsBarTop = insets.top + dpi(48f)        // 8 dp to the sheet's top edge, 40 dp inside it: room under the grabber
     /** The drawer's search bar spans from the outer edge of the first icon to the outer edge of the last one in a row. */
     /** Top edge of the drawer's modal sheet. */
     val sheetTop = insets.top + dpi(8f)
