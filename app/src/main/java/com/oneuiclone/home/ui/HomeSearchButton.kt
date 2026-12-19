@@ -44,28 +44,16 @@ class HomeSearchButton(
             if (isAttachedToWindow) { field?.views?.remove(this); v?.views?.add(this) }
             field = v; applyColors(); invalidate()
         }
-    /** How see-through the glass pill's tint is (0..1), as a folder's Style › Blur transparency. */
-    var glassTransparency = 0f
-        set(v) { field = v; applyColors(); invalidate() }
-
-    /**
-     * The glass pill's tint: the default folder colour in light mode; in dark mode a dark one, like widgets showing
-     * their dark version, so the pill doesn't glow on a dark Home screen.
-     */
-    private fun glassFill(): Int {
-        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val base = if (night) NIGHT_GLASS_BG else FolderIconView.DEFAULT_BG
-        return (base and 0x00FFFFFF) or ((android.graphics.Color.alpha(base) * (1f - glassTransparency)).toInt() shl 24)
-    }
-    private val surface = GlassSurface(GlassKind.HOME_BUTTON)
-    /** 0..1; null follows the shared glass setting. */
-    var refraction: Float?
-        get() = surface.lens
-        set(v) { surface.lens = v; invalidate() }
-    /** 0..1; null follows the shared glass setting. */
-    var reflection: Float?
-        get() = surface.reflect
-        set(v) { surface.reflect = v; invalidate() }
+    /** The pill's glass settings; null draws a plain translucent pill (the style preview). */
+    var spec: PrismalSpec? = null
+        set(v) {
+            field = v; applyColors(); invalidate()
+            v?.lift(this) { o, view ->
+                o.setRoundRect(0, 0, view.width, view.height, minOf(v.radiusPx(resources.displayMetrics.density), view.height / 2f))
+            }
+        }
+    private val painter = PrismalPainter()
+    private val path = android.graphics.Path()
     private val toWindow = android.graphics.Matrix()
     private val drawnAt = android.graphics.Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {
@@ -106,7 +94,7 @@ class HomeSearchButton(
 
     private fun applyColors() {
         val c = SearchColors.of(context)
-        fill.color = if (glass != null) glassFill() else c.homePill
+        fill.color = spec?.tint(context) ?: c.homePill
         // on the glass the hint reads like the Home screen's labels: white
         text.color = if (glass != null) GLASS_INK else c.hint
         glyph.color = text.color
@@ -117,7 +105,7 @@ class HomeSearchButton(
         rect = android.graphics.RectF(x, y, x + width, y + height),
         fill = fill.color,
         glyphLeft = glyphLeft, glyphBox = glyphBox, textStart = textStart, textSizePx = text.textSize,
-        glass = glass, ink = text.color, fade = fade, glassOpacity = 1f, kind = GlassKind.HOME_BUTTON,
+        glass = glass, ink = text.color, fade = fade, glassOpacity = 1f,
     )
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -128,17 +116,15 @@ class HomeSearchButton(
 
     private companion object {
         const val GLASS_INK = 0xE6FFFFFF.toInt()
-        /** Dark mode's glass tint before the transparency: opaque, so at 70 % it's a 30 % dark veil. */
-        const val NIGHT_GLASS_BG = 0xFF1C1C1E.toInt()
     }
 
     override fun onDraw(canvas: Canvas) {
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
-        val r = rect.height() / 2f
         drawnAt.reset(); transformMatrixToGlobal(drawnAt)
-        surface.paintBase(canvas, this, glass, null, rect, r, 1f)
-        canvas.drawRoundRect(rect, r, r, fill)
-        surface.paintOverlay(canvas, null, rect, r, if (glass != null) 1f else 0.6f)
+        val sp = spec
+        val r = minOf(sp?.radiusPx(resources.displayMetrics.density) ?: Float.MAX_VALUE, rect.height() / 2f)
+        SmoothCorners.shape(path, rect, r)
+        if (sp != null) painter.paint(canvas, this, glass, path, rect, r, sp, fill.color) else canvas.drawPath(path, fill)
         MagnifierView.draw(canvas, glyphLeft, (height - glyphBox) / 2f, glyphBox, glyph)
         val fm = text.fontMetrics
         canvas.drawText(label, textStart, height / 2f - (fm.ascent + fm.descent) / 2f, text)

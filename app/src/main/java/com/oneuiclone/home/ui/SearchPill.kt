@@ -11,14 +11,14 @@ import android.view.ViewTreeObserver
 import com.oneuiclone.home.device.DeviceProfile
 
 /**
- * The Apps screen's search bar. It wears the open search bar's frosted liquid glass ([LiquidGlass]: the blurred
- * wallpaper bent at the edge, with a rim, a reflection and a shadow, under the [SearchColors.frostBare] tint, white
- * ink), so tapping it grows the same bar rather than swapping looks.
- * 24dp magnifier, 16dp text start padding, 15sp hint (search_bar_* dimens).
+ * The Apps screen's search bar: the Search bar's liquid glass ([PrismalPainter]), so tapping it grows the same bar
+ * rather than swapping looks. 24dp magnifier, 16dp text start padding, 15sp hint (search_bar_* dimens).
  */
 class SearchPill(context: Context, private val dp: DeviceProfile, private val hint: String, private val circle: Boolean = false,
     /** The blurred wallpaper the bar refracts. */
     private val glass: WidgetGlass? = null,
+    /** The Search bar's glass settings. */
+    private val spec: PrismalSpec,
 ) : View(context) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -33,7 +33,6 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     }
     private val rect = RectF()
     private val bar = BarPainter()
-    private val look = com.oneuiclone.home.settings.Prefs(context)
     private val at = Matrix()
     private val now = Matrix()
     private val moveWatch = ViewTreeObserver.OnPreDrawListener {
@@ -56,13 +55,13 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
 
     init {
         isClickable = true
-        SheetStyle.lift(this, look.drawerBarShadow / 100f)
+        spec.lift(this) { o, v -> bar.outline(spec, v, o) }
         applyColors()
     }
 
     private fun applyColors() {
-        val s = SheetStyle.of(context, look.drawerBarOpacity)
-        fill.color = s.alpha(s.button, look.drawerBarOpacity / 100f)
+        val s = SheetStyle.of(context, spec.tintOpacity)
+        fill.color = spec.tint(context)
         text.color = s.hint
         glyph.color = s.hint
     }
@@ -85,7 +84,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     override fun onDraw(canvas: Canvas) {
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
         at.reset(); transformMatrixToGlobal(at)
-        bar.draw(canvas, this, glass, rect, fill.color, look.drawerBarRefraction / 100f, look.drawerBarRim / 100f, look.drawerBarReflection / 100f)
+        bar.draw(canvas, this, glass, rect, spec, fill.color)
         if (circle) {
             // ⋮ more button (SupportFloatingMoreMenu)
             val cx = width / 2f; val cy = height / 2f

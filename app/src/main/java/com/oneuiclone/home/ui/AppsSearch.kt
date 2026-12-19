@@ -104,6 +104,11 @@ class AppsSearch(
     private val recent: RecentRow,
     /** The blurred wallpaper behind the full-screen search, also refracted by the bar. */
     private val glass: WidgetGlass? = null,
+    /** The blurred wallpaper the bar refracts (the Search bar's own blur). */
+    private val barGlass: WidgetGlass? = null,
+    /** App search's glass settings, and the Search bar's. */
+    private val spec: PrismalSpec,
+    private val barSpec: PrismalSpec,
     /** Contacts: the launcher starts [Intent] with its open animation. */
     private val onOpenIntent: (View, Intent) -> Unit,
     private val onRequestContacts: () -> Unit,
@@ -138,20 +143,18 @@ class AppsSearch(
     )
 
     private val field = EditText(context)
-    private val look = com.oneuiclone.home.settings.Prefs(context)
-    private val style = SheetStyle.of(context, look.searchTint)
-    /** The bar's colours are the Apps screen bar's. */
-    private val barStyle = SheetStyle.of(context, look.drawerBarOpacity)
-    private val backdrop = DrawerSheet(context, dp, glass, look.searchTint / 100f, 0f, look.searchRefraction / 100f, reflection = look.searchReflection / 100f, fullScreen = true)
-    /** The bar's fill and rim while it morphs from the tapped pill's to its own. */
+    private val style = SheetStyle.of(context, spec.tintOpacity)
+    /** The bar's colours are the Search bar's. */
+    private val barStyle = SheetStyle.of(context, barSpec.tintOpacity)
+    private val backdrop = DrawerSheet(context, dp, glass, spec, fullScreen = true)
+    /** The bar's tint colour while it morphs from the tapped pill's to its own. */
     private var barFill = 0
-    private var barRim = 0f
     private val pill = object : FrameLayout(context) {
         private val painter = BarPainter()
         private val box = RectF()
         override fun dispatchDraw(canvas: android.graphics.Canvas) {
             box.set(0f, 0f, width.toFloat(), height.toFloat())
-            painter.draw(canvas, this, glass, box, barFill, look.searchBarRefraction / 100f, barRim, look.searchBarReflection / 100f)
+            painter.draw(canvas, this, barGlass, box, barSpec, barFill)
             super.dispatchDraw(canvas)
         }
     }
@@ -327,7 +330,9 @@ class AppsSearch(
 
     init {
         isClickable = true
-        SheetStyle.lift(pill, look.searchBarShadow / 100f)
+        barSpec.lift(pill) { o, v ->
+            o.setRoundRect(0, 0, v.width, v.height, minOf(barSpec.radiusPx(v.resources.displayMetrics.density), v.height / 2f))
+        }
         clipChildren = false
         addView(backdrop, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         pill.setWillNotDraw(false)
@@ -1149,8 +1154,7 @@ class AppsSearch(
         }
         pill.x = lerp(r.left, dp.appsBarSide.toFloat(), g)
         backdrop.alpha = f
-        barFill = argb.evaluate(g, o.fill, barStyle.alpha(barStyle.button, look.drawerBarOpacity / 100f)) as Int
-        barRim = look.drawerBarRim / 100f
+        barFill = argb.evaluate(g, o.fill, barSpec.tint(context)) as Int
         val ink = argb.evaluate(g, o.ink ?: barStyle.hint, barStyle.hint) as Int
         glyph.color = ink
         field.setHintTextColor(ink)

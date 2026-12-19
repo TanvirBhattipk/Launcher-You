@@ -17,31 +17,25 @@ import kotlin.math.tan
 
 /**
  * The Home dock's background: an iOS-style continuous-corner (smooth, not circular) plate of liquid glass
- * ([LiquidGlass]): the blurred wallpaper bent at the edge, a tint, then the rim, reflection and shadow.
+ * ([PrismalPainter]): the blurred wallpaper refracted at the edge under a tint, with a specular edge, depth inset and shadow.
  */
 class DockPlate(context: Context, private val dp: DeviceProfile, private val glass: WidgetGlass?) : View(context) {
 
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val surface = GlassSurface(GlassKind.DOCK)
+    private val painter = PrismalPainter()
     private val body = Path()
     private val at = Matrix()
     private val now = Matrix()
-        /** Corner radius in px; the Launcher sets it for the strict grid. */
+    /** The plate's glass settings (corner radius included); the Launcher sets it right after creating the plate. */
+    var spec: PrismalSpec? = null
+        set(v) {
+            field = v
+            cornerPx = v?.radiusPx(resources.displayMetrics.density) ?: cornerPx
+            if (width > 0) squircle(body, 0f, 0f, width.toFloat(), height.toFloat(), cornerPx)
+            v?.lift(this) { o, _ -> if (!body.isEmpty) o.setPath(body) }
+            invalidate()
+        }
+    /** Corner radius in px, from [spec]. */
     var cornerPx = dp.dp(CORNER_DP)
-    /** Tint opacity, 0..100 %. */
-    var tint = 25
-        set(v) { if (field != v) { field = v; invalidate() } }
-    /** 0..1; null follows the shared glass setting. */
-    var refraction: Float?
-        get() = surface.lens
-        set(v) { surface.lens = v; invalidate() }
-    /** 0..1; null follows the shared glass setting. */
-    var reflection: Float?
-        get() = surface.reflect
-        set(v) { surface.reflect = v; invalidate() }
-    /** Drop shadow strength, 0..1. The Launcher lifts the dock icons above the plate. */
-    var shadow = 0f
-        set(v) { field = v; elevation = 12f * v * resources.displayMetrics.density; invalidateOutline() }
     private val moveWatch = ViewTreeObserver.OnPreDrawListener {
         now.reset(); transformMatrixToGlobal(now)
         if (now != at) invalidate()
@@ -50,15 +44,6 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
 
     init {
         setLayerType(LAYER_TYPE_HARDWARE, null)
-        outlineProvider = object : android.view.ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: android.graphics.Outline) {
-                if (body.isEmpty) return
-                outline.setPath(body)
-                outline.alpha = shadow
-            }
-        }
-        outlineSpotShadowColor = 0x99000000.toInt()
-        outlineAmbientShadowColor = 0x80000000.toInt()
     }
 
     override fun onAttachedToWindow() {
@@ -83,13 +68,9 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     private val bounds = RectF()
 
     override fun onDraw(canvas: Canvas) {
-        val c = SearchColors.of(context)
-        val base = if (glass?.bitmap != null) c.frost else c.frostBare
-        fill.color = (base and 0xFFFFFF) or ((tint.coerceIn(0, 100) * 255 / 100) shl 24)
+        val sp = spec ?: return
         at.reset(); transformMatrixToGlobal(at)
-        surface.paintBase(canvas, this, glass, body, bounds, cornerPx, 1f)
-        canvas.drawPath(body, fill)
-        surface.paintOverlay(canvas, body, bounds, cornerPx, 1f)
+        painter.paint(canvas, this, glass, body, bounds, cornerPx, sp, sp.tint(context))
     }
 
     /** A rounded rectangle with iOS continuous corners (the Figma "corner smoothing 60 %" construction). */
