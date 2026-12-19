@@ -187,7 +187,7 @@ class SettingsActivity : OneUiPage() {
 
         val app = getString(com.oneuiclone.home.R.string.app_name)
         card {
-            withIcon(linkRow("Customization", "Dock, Apps screen, search and Home sliders") { openSection(SettingsSectionActivity.CUSTOMIZATION) }, Glyphs.WAND)
+            withIcon(linkRow("Customization", "Liquid glass, dock and Home layout") { openSection(SettingsSectionActivity.CUSTOMIZATION) }, Glyphs.WAND)
             withIcon(linkRow("Folders & widgets", "Pop-up folders ${if (prefs.popupFolders) "on" else "off"}") { openSection(SettingsSectionActivity.FOLDERS) }, Glyphs.FOLDER)
             val granted = BadgeService.isEnabled(this)
             val badges = when {

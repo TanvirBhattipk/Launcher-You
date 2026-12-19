@@ -49,6 +49,11 @@ class SettingsSectionActivity : OneUiPage() {
         const val CUSTOMIZATION = "customization"
         
 
+        /** The section of [s]'s liquid glass page. */
+        fun glassSection(s: com.oneuiclone.home.ui.PrismalSurface) = "glass_" + s.key
+        private fun glassSurface(section: String) =
+            com.oneuiclone.home.ui.PrismalSurface.values().firstOrNull { glassSection(it) == section }
+
         fun intent(context: Context, section: String): Intent =
             Intent(context, SettingsSectionActivity::class.java).putExtra(EXTRA_SECTION, section)
 
@@ -61,7 +66,7 @@ class SettingsSectionActivity : OneUiPage() {
             PERMISSIONS -> "Permissions & setup"
             BACKUP -> "Backup & advanced"
             CUSTOMIZATION -> "Customization"
-            else -> "About"
+            else -> glassSurface(section)?.let { it.title + " glass" } ?: "About"
         }
 
         /** The five setup steps' state, in setup's order (Home app, wallpaper, notification access, usage, contacts). */
@@ -88,7 +93,7 @@ class SettingsSectionActivity : OneUiPage() {
             PERMISSIONS -> permissionsPage()
             BACKUP -> backupPage()
             CUSTOMIZATION -> customizationPage()
-            else -> aboutPage()
+            else -> glassSurface(section)?.let { glassPage(it) } ?: aboutPage()
         }
         setPage()
     }
@@ -174,50 +179,20 @@ class SettingsSectionActivity : OneUiPage() {
         current?.addView(sb)
     }
 
+    /** Customization: one page of liquid glass settings per glass surface, then the layout sliders. */
     private fun customizationPage() {
-        groupHeader("Apps screen")
+        groupHeader("Liquid glass")
         card {
-            valueSlider("Tint opacity", prefs.drawerTint, 0, 100, " %") { prefs.drawerTint = it }
-            valueSlider("Rim opacity", prefs.drawerRim, 0, 100, " %") { prefs.drawerRim = it }
-            valueSlider("Shadow value", prefs.drawerShadow, 0, 100, " %") { prefs.drawerShadow = it }
-            valueSlider("Blur value", prefs.appsBlurAmount, 0, 100, " %") { prefs.appsBlurAmount = it }
-            valueSlider("Refraction value", prefs.drawerRefraction, 0, 100, " %") { prefs.drawerRefraction = it }
-            valueSlider("Inner reflection value", prefs.drawerReflection, 0, 100, " %") { prefs.drawerReflection = it }
-            valueSlider("Search bar opacity", prefs.drawerBarOpacity, 0, 100, " %") { prefs.drawerBarOpacity = it }
-            valueSlider("Search bar shadow", prefs.drawerBarShadow, 0, 100, " %") { prefs.drawerBarShadow = it }
-            valueSlider("Search bar refraction", prefs.drawerBarRefraction, 0, 100, " %") { prefs.drawerBarRefraction = it }
-            valueSlider("Search bar inner reflection", prefs.drawerBarReflection, 0, 100, " %") { prefs.drawerBarReflection = it }
-            valueSlider("Search bar rim opacity", prefs.drawerBarRim, 0, 100, " %") { prefs.drawerBarRim = it }
-        }
-        groupHeader("App search")    // the bar takes the Apps screen bar's colour
-        card {
-            valueSlider("Tint opacity", prefs.searchTint, 0, 100, " %") { prefs.searchTint = it }
-            valueSlider("Blur value", prefs.searchBlurAmount, 0, 100, " %") { prefs.searchBlurAmount = it }
-            valueSlider("Refraction value", prefs.searchRefraction, 0, 100, " %") { prefs.searchRefraction = it }
-            valueSlider("Inner reflection value", prefs.searchReflection, 0, 100, " %") { prefs.searchReflection = it }
-            valueSlider("Search bar shadow", prefs.searchBarShadow, 0, 100, " %") { prefs.searchBarShadow = it }
-            valueSlider("Search bar refraction", prefs.searchBarRefraction, 0, 100, " %") { prefs.searchBarRefraction = it }
-            valueSlider("Search bar inner reflection", prefs.searchBarReflection, 0, 100, " %") { prefs.searchBarReflection = it }
+            for (s in com.oneuiclone.home.ui.PrismalSurface.values())
+                withIcon(linkRow(s.title, s.summary) { open(glassSection(s)) }, Glyphs.WAND)
         }
         groupHeader("Search pill")
         card {
-            valueSlider("Tint opacity", 100 - prefs.homePillTransparency, 0, 100, " %") { prefs.homePillTransparency = 100 - it }
-            valueSlider("Rim opacity", prefs.glassRimHome, 0, 100, " %") { prefs.glassRimHome = it }
-            valueSlider("Shadow value", prefs.pillShadow, 0, 100, " %") { prefs.pillShadow = it }
-            valueSlider("Blur value", prefs.pillBlur, 0, 100, " %") { prefs.pillBlur = it }
-            valueSlider("Refraction value", prefs.pillRefraction, 0, 100, " %") { prefs.pillRefraction = it }
-            valueSlider("Inner reflection value", prefs.pillReflection, 0, 100, " %") { prefs.pillReflection = it }
             valueSlider("Padding between row and dock (up +, down −)", prefs.pillLift, -24, 40, " dp") { prefs.pillLift = it }
         }
         groupHeader("Dock background")
         card {
             toggle("Dock background", "A smooth, frosted glass plate behind the dock icons.", prefs.dockPlate) { prefs.dockPlate = it }
-            valueSlider("Dock plate tint opacity", prefs.dockTint, 0, 100, " %") { prefs.dockTint = it }
-            valueSlider("Dock plate rim opacity", prefs.glassRimDock, 0, 100, " %") { prefs.glassRimDock = it }
-            valueSlider("Dock plate shadow value", prefs.dockShadow, 0, 100, " %") { prefs.dockShadow = it }
-            valueSlider("Dock plate blur value", prefs.dockBlur, 0, 100, " %") { prefs.dockBlur = it }
-            valueSlider("Dock plate refraction value", prefs.dockRefraction, 0, 100, " %") { prefs.dockRefraction = it }
-            valueSlider("Dock plate inner reflection value", prefs.dockReflection, 0, 100, " %") { prefs.dockReflection = it }
             valueSlider("Dock plate height", prefs.stPlateH, -24, 40, " dp") { prefs.stPlateH = it }
             // the saved value is the side inset, so it is flipped: higher = wider
             valueSlider("Dock plate width", -prefs.stPlateInset, -40, 24, " dp") { prefs.stPlateInset = -it }
@@ -231,6 +206,29 @@ class SettingsSectionActivity : OneUiPage() {
             valueSlider("Dock icons position (up +, down −)", prefs.dockIconLift, -24, 40, " dp") { prefs.dockIconLift = it }
         }
     }
+
+    /** One surface's liquid glass (Prismal): refraction and blur, corner radius, colour and luminance, specular, depth, gradient. */
+    private fun glassPage(s: com.oneuiclone.home.ui.PrismalSurface) {
+        list.addView(TextView(this).apply {
+            text = "Changes apply when you go back to the Home screen."
+            setTextColor(sub); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Fonts.ui(this@SettingsSectionActivity, 400)
+            setPadding(dp(20f), 0, dp(20f), dp(14f))
+        })
+        for (group in com.oneuiclone.home.ui.PrismalParam.groups) {
+            groupHeader(group)
+            card {
+                for (p in com.oneuiclone.home.ui.PrismalParam.values().filter { it.group == group }) {
+                    val key = com.oneuiclone.home.ui.PrismalSpec.key(s, p)
+                    val v = prefs.glassValue(key, com.oneuiclone.home.ui.PrismalSpec.default(s, p))
+                    if (p.toggle) toggle(p.title, null, v != 0) { prefs.setGlassValue(key, if (it) 1 else 0) }
+                    else valueSlider(p.title, v, p.min, p.max, p.unit) { prefs.setGlassValue(key, it) }
+                }
+            }
+        }
+        card { withIcon(linkRow("Reset to the factory look", null) { prefs.resetGlass(s); build() }, Glyphs.RESTORE) }
+    }
+
     // ---------------------------------------------------------------- Gestures
 
     /**

@@ -274,8 +274,8 @@ class StylePreview(private val activity: Activity) {
 
         // the search button, as Launcher.buildViews places it
         val search = HomeSearchButton(activity, dp, activity.getString(com.oneuiclone.home.R.string.search_hint)).apply {
-            glassTransparency = WidgetStyles.FOLDER_DEFAULT_TRANSPARENCY / 100f
             glass = this@StylePreview.glass
+            spec = com.oneuiclone.home.ui.PrismalSpec.load(Prefs(activity), com.oneuiclone.home.ui.PrismalSurface.PILL)
         }
         root.addView(search, FrameLayout.LayoutParams(search.pillWidth, search.pillHeight).apply {
             topMargin = dp.pillRowRect.top + (dp.pillRowRect.height() - search.pillHeight) / 2
