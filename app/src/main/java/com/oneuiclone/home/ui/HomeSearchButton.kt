@@ -62,6 +62,10 @@ class HomeSearchButton(
     var refraction: Float?
         get() = surface.lens
         set(v) { surface.lens = v; invalidate() }
+    /** 0..1; null follows the shared glass setting. */
+    var reflection: Float?
+        get() = surface.reflect
+        set(v) { surface.reflect = v; invalidate() }
     private val toWindow = android.graphics.Matrix()
     private val drawnAt = android.graphics.Matrix()
     private val moved = android.view.ViewTreeObserver.OnPreDrawListener {

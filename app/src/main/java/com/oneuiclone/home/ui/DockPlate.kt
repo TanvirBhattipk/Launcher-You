@@ -35,6 +35,10 @@ class DockPlate(context: Context, private val dp: DeviceProfile, private val gla
     var refraction: Float?
         get() = surface.lens
         set(v) { surface.lens = v; invalidate() }
+    /** 0..1; null follows the shared glass setting. */
+    var reflection: Float?
+        get() = surface.reflect
+        set(v) { surface.reflect = v; invalidate() }
     /** Drop shadow strength, 0..1. The Launcher lifts the dock icons above the plate. */
     var shadow = 0f
         set(v) { field = v; elevation = 12f * v * resources.displayMetrics.density; invalidateOutline() }

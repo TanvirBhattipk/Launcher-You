@@ -131,12 +131,14 @@ class BarPainter {
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     /** [fill] carries the bar's opacity; [refraction] and [rim] are 0..1. */
-    fun draw(canvas: Canvas, view: View, glass: WidgetGlass?, box: RectF, fill: Int, refraction: Float, rim: Float) {
+    fun draw(canvas: Canvas, view: View, glass: WidgetGlass?, box: RectF, fill: Int, refraction: Float, rim: Float, reflection: Float) {
         val radius = box.height() / 2f
         surface.lens = refraction
         surface.paintBase(canvas, view, glass, null, box, radius, 1f)
         fillPaint.color = fill
         canvas.drawRoundRect(box, radius, radius, fillPaint)
+        surface.reflect = reflection; surface.inner = 0f
+        surface.paintOverlay(canvas, null, box, radius, 1f, 0f)
         val s = SheetStyle.of(view.context)
         val width = view.resources.displayMetrics.density
         rimPaint.strokeWidth = width
@@ -155,14 +157,14 @@ class BarPainter {
 @SuppressLint("ViewConstructor")
 class DrawerSheet(
     context: Context, private val dp: DeviceProfile, private val glass: WidgetGlass?,
-    private val tint: Float, private val rim: Float, refraction: Float, private val shadowLevel: Float = 0.5f,
+    private val tint: Float, private val rim: Float, refraction: Float, private val shadowLevel: Float = 0.5f, reflection: Float = 0f,
     private val fullScreen: Boolean = false,
 ) : View(context) {
 
     /** A tap on the dimmed strip above the sheet. */
     var onTapOutside: (() -> Unit)? = null
 
-    private val surface = GlassSurface(GlassKind.DRAWER_BAR).also { it.lens = refraction }
+    private val surface = GlassSurface(GlassKind.DRAWER_BAR).also { it.lens = refraction; it.reflect = reflection; it.inner = 0f }
     private val rect = RectF()
     private val path = Path()
     private val radius = dp.dp(38f)
@@ -222,6 +224,7 @@ class DrawerSheet(
             paint.color = s.solid
             canvas.drawPath(path, paint)
         }
+        surface.paintOverlay(canvas, path, rect, if (fullScreen) 0f else radius, 1f, 0f)    // the reflection only
         if (fullScreen) return
         // the rim
         paint.style = Paint.Style.STROKE

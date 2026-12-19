@@ -85,7 +85,7 @@ class SearchPill(context: Context, private val dp: DeviceProfile, private val hi
     override fun onDraw(canvas: Canvas) {
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
         at.reset(); transformMatrixToGlobal(at)
-        bar.draw(canvas, this, glass, rect, fill.color, look.drawerBarRefraction / 100f, look.drawerBarRim / 100f)
+        bar.draw(canvas, this, glass, rect, fill.color, look.drawerBarRefraction / 100f, look.drawerBarRim / 100f, look.drawerBarReflection / 100f)
         if (circle) {
             // ⋮ more button (SupportFloatingMoreMenu)
             val cx = width / 2f; val cy = height / 2f

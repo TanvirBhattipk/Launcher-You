@@ -142,7 +142,7 @@ class AppsSearch(
     private val style = SheetStyle.of(context, look.searchTint)
     /** The bar's colours are the Apps screen bar's. */
     private val barStyle = SheetStyle.of(context, look.drawerBarOpacity)
-    private val backdrop = DrawerSheet(context, dp, glass, look.searchTint / 100f, 0f, look.searchRefraction / 100f, fullScreen = true)
+    private val backdrop = DrawerSheet(context, dp, glass, look.searchTint / 100f, 0f, look.searchRefraction / 100f, reflection = look.searchReflection / 100f, fullScreen = true)
     /** The bar's fill and rim while it morphs from the tapped pill's to its own. */
     private var barFill = 0
     private var barRim = 0f
@@ -151,7 +151,7 @@ class AppsSearch(
         private val box = RectF()
         override fun dispatchDraw(canvas: android.graphics.Canvas) {
             box.set(0f, 0f, width.toFloat(), height.toFloat())
-            painter.draw(canvas, this, glass, box, barFill, look.searchBarRefraction / 100f, barRim)
+            painter.draw(canvas, this, glass, box, barFill, look.searchBarRefraction / 100f, barRim, look.searchBarReflection / 100f)
             super.dispatchDraw(canvas)
         }
     }

@@ -20,6 +20,9 @@ class LiquidGlass(private val kind: GlassKind) {
 
     /** This surface's own refraction (0..1); null follows Customization › Glass. */
     var lens: Float? = null
+    /** This surface's own reflection and inner shadow (0..1); null follows Customization › Glass. */
+    var reflect: Float? = null
+    var inner: Float? = null
 
     private val base = RuntimeShader(SOURCE)
     private val overlay = RuntimeShader(SOURCE)
@@ -41,8 +44,8 @@ class LiquidGlass(private val kind: GlassKind) {
         s.setFloatUniform("rim", rim)
         s.setFloatUniform("rimWidth", (RIM_WIDTH_DP * density).coerceAtLeast(1f))
         s.setFloatUniform("overlay", if (isOverlay) 1f else 0f)
-        s.setFloatUniform("reflection", reflection)
-        s.setFloatUniform("shadow", shadow)
+        s.setFloatUniform("reflection", reflect ?: reflection)
+        s.setFloatUniform("shadow", inner ?: shadow)
         s.setFloatUniform("saturation", SATURATION)
         s.setFloatUniform("lightDir", LIGHT_X, LIGHT_Y)
     }
@@ -64,7 +67,7 @@ class LiquidGlass(private val kind: GlassKind) {
 
     /** The rim, reflection and shadow over everything else, [alpha] 0..1; [rim] is this surface's strength (0..1). */
     fun paintOverlay(canvas: Canvas, path: Path?, rect: RectF, radius: Float, alpha: Float, rim: Float = rimOf(kind)) {
-        if (alpha <= 0f || (rim <= 0f && reflection <= 0f && shadow <= 0f)) return
+        if (alpha <= 0f || (rim <= 0f && (reflect ?: reflection) <= 0f && (inner ?: shadow) <= 0f)) return
         geometry(overlay, rect.left, rect.top, rect.width(), rect.height(), radius, rim, true)
         overlay.setInputShader("image", clear)
         overlay.setInputShader("crisp", clear)
@@ -199,6 +202,16 @@ class GlassSurface(val kind: GlassKind) {
     var lens: Float?
         get() = liquid.lens
         set(v) { liquid.lens = v }
+
+    /** Reflection for this surface only (0..1). */
+    var reflect: Float?
+        get() = liquid.reflect
+        set(v) { liquid.reflect = v }
+
+    /** Inner shadow for this surface only (0..1). */
+    var inner: Float?
+        get() = liquid.inner
+        set(v) { liquid.inner = v }
 
     /** The refracted wallpaper at [alpha] (0..1); false when there is no glass to draw. [view] gives the window mapping. */
     fun paintBase(canvas: Canvas, view: android.view.View, glass: WidgetGlass?, path: Path?, rect: RectF, radius: Float, alpha: Float): Boolean {
