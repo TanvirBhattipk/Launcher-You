@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // Play upload key (signing/, kept out of version control). Without it, release builds fall back to the debug key.
@@ -38,6 +39,9 @@ android {
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
         }
     }
+    buildFeatures {
+        compose = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -54,6 +58,13 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     // installs src/main/baseline-prof.txt for sideloaded APKs (no Play cloud profiles)
     implementation("androidx.profileinstaller:profileinstaller:1.4.0")
+    // Jetpack Compose (the liquid glass settings pages); the BOM keeps the Compose libraries in step
+    implementation(platform("androidx.compose:compose-bom:2025.06.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.activity:activity-compose:1.10.1")
     // search matching and answers (plain Kotlin) are unit tested
     testImplementation("junit:junit:4.13.2")
 }
