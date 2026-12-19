@@ -644,7 +644,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         appsScroll.addView(appsContent, FrameLayout.LayoutParams(MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         recentRow.onChanged = { bindRecent() }
         // the sheet itself: first child, so everything on the drawer draws over it
-        appsLayer.addView(com.oneuiclone.home.ui.DrawerSheet(activity, dp, glassAt(glassSpecs.apps.blur), glassSpecs.apps).apply {
+        appsLayer.addView(com.oneuiclone.home.ui.DrawerSheet(activity, dp, glassAt(glassSpecs.apps.blur), glassSpecs.apps,
+            homeBackdrop = com.oneuiclone.home.ui.HomeBackdrop(homeLayer)).apply {
             onTapOutside = {
                 if (search == null && state.state == StateController.State.APPS) state.goTo(StateController.State.HOME)
             }
