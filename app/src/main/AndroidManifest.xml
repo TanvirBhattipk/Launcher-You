@@ -51,7 +51,7 @@
             android:exported="true"
             android:taskAffinity="app.launchii.settings"
             android:label="@string/settings_label"
-            android:theme="@android:style/Theme.DeviceDefault.DayNight">
+            android:theme="@style/Theme.OneUiHome.Settings">
             <intent-filter>
                 <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -97,7 +97,7 @@
             android:exported="false"
             android:label="@string/settings_label"
             android:taskAffinity="app.launchii.settings"
-            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+            android:theme="@style/Theme.OneUiHome.Settings" />
         <!-- Customization › Liquid glass: one page per glass surface, in Jetpack Compose -->
         <activity
             android:name=".settings.GlassSettingsActivity"
