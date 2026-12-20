@@ -2757,6 +2757,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             barGlass = glassAt(glassSpecs.bar.blur),
             spec = glassSpecs.search,
             barSpec = glassSpecs.bar,
+            homeBackdrop = com.oneuiclone.home.ui.HomeBackdrop(homeLayer),
             onOpenIntent = { v, intent ->
                 closeSearch(toHome = false)
                 launchFrom(v) { _, opts -> activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), opts) }
@@ -2767,7 +2768,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             canSwipeHome = { !drag.isDragging && popup == null && homeMenu == null && dragArmed?.isAttachedToWindow != true },
             onSwipeHome = { closeSearch(toHome = true) },
             // with Swipe down for search a swipe up undoes it (the Apps screen is a swipe up from Home)
-            onSwipeUp = { if (prefs.swipeDownSearch) closeSearch(lift = true) else searchToApps() },
+            onSwipeUp = { closeSearch(lift = true) },
             onDismiss = { closeSearch() },
         ) {
             // the bar has landed exactly on its pill: swap them in the same frame
