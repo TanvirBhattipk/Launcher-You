@@ -212,7 +212,7 @@ class DrawerSheet(
             canvas.drawPath(path, shadow)
         }
         val tint = spec.tint(context)
-        val behind = homeBackdrop != null && !fullScreen && spec[PrismalParam.HOME_BEHIND] > 0
+        val behind = homeBackdrop != null && spec[PrismalParam.HOME_BEHIND] > 0
         if (!behind) {
             painter.paint(canvas, this, glass, path, rect, r, spec, tint, fallback = s.solid)
         } else {

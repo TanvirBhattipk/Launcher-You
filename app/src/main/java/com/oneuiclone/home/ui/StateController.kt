@@ -55,7 +55,7 @@ class StateController(
 
     /** Blur for [liftLook] (single views only); none on low-RAM phones. */
     private val liftBlur = if (home.context.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice) 0f
-        else home.resources.displayMetrics.density * 15f
+        else home.resources.displayMetrics.density * 24f
 
     fun begin(towardApps: Boolean) {
         anim?.cancel()
@@ -211,16 +211,17 @@ class StateController(
         liftCompanion?.let { it.scaleX = s; it.scaleY = s; it.setRenderEffect(null) }
     }
 
-    /** Search from Home (Lift-Off): Home grows toward the viewer, blurs and fades; search brings its own backdrop. */
+    /** Search from Home (Spotlight, as iOS): Home blurs fast then keeps blurring, and sinks a little; it never fades. */
     private fun applyLift(g: Float) {
-        val e = 1f - (1f - g).pow(2.2f)
-        home.scaleX = 1f + LIFT_SCALE * e; home.scaleY = home.scaleX
+        val e = 1f - (1f - g).pow(2.6f)
+        val sc = 1f - SINK_SCALE * e
+        home.scaleX = sc; home.scaleY = sc
         home.translationY = 0f
-        home.alpha = 1f - ((g - 0.12f) / 0.63f).coerceIn(0f, 1f)
+        home.alpha = 1f
         val r = liftBlur * e
         home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
         liftCompanion?.let { c ->
-            c.scaleX = home.scaleX; c.scaleY = home.scaleX
+            c.scaleX = sc; c.scaleY = sc
             c.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
         }
         apps.scaleX = 1f; apps.scaleY = 1f; apps.translationY = 0f

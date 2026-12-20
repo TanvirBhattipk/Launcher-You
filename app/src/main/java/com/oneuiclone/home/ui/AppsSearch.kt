@@ -110,6 +110,8 @@ class AppsSearch(
     /** App search's glass settings, and the Search bar's. */
     private val spec: PrismalSpec,
     private val barSpec: PrismalSpec,
+    /** Home, blurred, behind the results (the blurred Home icons of iOS Spotlight). */
+    private val homeBackdrop: HomeBackdrop? = null,
     /** Contacts: the launcher starts [Intent] with its open animation. */
     private val onOpenIntent: (View, Intent) -> Unit,
     private val onRequestContacts: () -> Unit,
@@ -147,7 +149,7 @@ class AppsSearch(
     private val style = SheetStyle.of(context, spec.tintOpacity)
     /** The bar's colours are the Search bar's. */
     private val barStyle = SheetStyle.of(context, barSpec.tintOpacity)
-    private val backdrop = DrawerSheet(context, dp, glass, spec, fullScreen = true)
+    private val backdrop = DrawerSheet(context, dp, glass, spec, fullScreen = true, homeBackdrop = homeBackdrop)
     /** The bar's tint colour while it morphs from the tapped pill's to its own. */
     private var barFill = 0
     private val pill = object : FrameLayout(context) {
@@ -1151,12 +1153,14 @@ class AppsSearch(
         val rest = barTop(kb, h.toFloat())
         val fromHome = o.rect.top > rest + dp.dp(40f)
         val p = (if (riseDriven) rise else f).coerceIn(0f, 1f)
+        // as in the reference recording: the bar comes in over the second half, after the blur has already set in
+        val pb = ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)
         pill.x = dp.appsBarSide.toFloat()
-        pill.y = if (fromHome) lerp(-(h + dp.dp(12f)).toFloat(), rest, OvershootInterpolator(0.9f).getInterpolation(p)) else rest
-        pill.alpha = if (fromHome) (p * 3f).coerceIn(0f, 1f) else 1f
+        pill.y = if (fromHome) lerp(-(h + dp.dp(12f)).toFloat(), rest, OvershootInterpolator(0.9f).getInterpolation(pb)) else rest
+        pill.alpha = if (fromHome) (pb * 3f).coerceIn(0f, 1f) else 1f
         pill.scaleX = 1f; pill.scaleY = 1f
         if (pillBlurred) { pill.setRenderEffect(null); pillBlurred = false }
-        backdrop.alpha = f
+        backdrop.alpha = (f * 1.8f).coerceIn(0f, 1f)       // the blur and dim land in the first half
         barFill = barSpec.tint(context)
         glyph.color = barStyle.hint
         field.setHintTextColor(barStyle.hint)
@@ -1249,9 +1253,9 @@ class AppsSearch(
         // Spotlight: the results ease down out of the bar, a little smaller, and settle into focus after it lands
         content.alpha = 0f
         content.pivotX = dp.widthPx / 2f; content.pivotY = 0f
-        content.scaleX = 0.97f; content.scaleY = 0.97f
-        content.translationY = -dp.dp(16f)
-        content.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(70).setDuration(OPEN_MS).setInterpolator(Easing.IME)
+        content.scaleX = 0.96f; content.scaleY = 0.96f
+        content.translationY = -dp.dp(22f)
+        content.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(110).setDuration(OPEN_MS).setInterpolator(Easing.IME)
             .withEndAction { showCursor() }.start()
         animateTo(1f) { showCursor() }
         field.isCursorVisible = false

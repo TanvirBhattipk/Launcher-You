@@ -41,7 +41,7 @@ enum class PrismalParam(
     val toggle: Boolean = false,
 ) {
     BLUR("blur", "Blur", "Refraction and blur", 0, 100, " %"),
-    HOME_BEHIND("homeA", "Home screen showing through (Apps screen)", "Refraction and blur", 0, 100, " %"),
+    HOME_BEHIND("homeA", "Home screen showing through", "Refraction and blur", 0, 100, " %"),
     REF_HEIGHT("refH", "Refraction height", "Refraction and blur", 0, 48, " dp"),
     REF_AMOUNT("refA", "Refraction amount", "Refraction and blur", 0, 80, " dp"),
     CHROMA("chroma", "Chromatic aberration", "Refraction and blur", 0, 100, " %"),
@@ -77,7 +77,7 @@ enum class PrismalParam(
     GRAD_TINT("gTint", "Gradient tint intensity", "Gradient glass", 0, 100, " %");
 
     /** Whether this setting means anything for [s] (the Home screen shows through the Apps screen only). */
-    fun appliesTo(s: PrismalSurface) = this != HOME_BEHIND || s == PrismalSurface.APPS
+    fun appliesTo(s: PrismalSurface) = this != HOME_BEHIND || s == PrismalSurface.APPS || s == PrismalSurface.SEARCH
 
     companion object {
         val groups = values().map { it.group }.distinct()
@@ -167,6 +167,8 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
                 else -> base(p)
             }
             PrismalSurface.SEARCH -> when (p) {
+                PrismalParam.HOME_BEHIND -> 100
+                PrismalParam.BLUR -> 80
                 PrismalParam.RADIUS -> 0
                 PrismalParam.TINT_OPACITY -> 55
                 PrismalParam.SPEC_OPACITY -> 0
