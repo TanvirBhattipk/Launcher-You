@@ -22,7 +22,7 @@ class HomeBackdrop(private val home: View) {
     private var blur = -1f
 
     /** Draws Home blurred by [blurPx] at [opacity] (0..1) into [path] of [sheet], onto [canvas]. */
-    fun draw(canvas: Canvas, sheet: View, path: Path, opacity: Float, blurPx: Float) {
+    fun draw(canvas: Canvas, sheet: View, path: Path, opacity: Float, blurPx: Float, fixedScale: Float? = null) {
         val w = home.width; val h = home.height
         if (!canvas.isHardwareAccelerated || w <= 0 || h <= 0 || opacity <= 0f) return
         node.setPosition(0, 0, w, h)
@@ -34,7 +34,9 @@ class HomeBackdrop(private val home: View) {
         try { home.draw(rc) } finally { node.endRecording() }
         node.setAlpha(opacity.coerceIn(0f, 1f))
         sheetToWindow.reset(); sheet.transformMatrixToGlobal(sheetToWindow)
-        homeToWindow.reset(); home.transformMatrixToGlobal(homeToWindow)
+        homeToWindow.reset()
+        // a fixed scale keeps the picture still while the real Home view is reset underneath
+        if (fixedScale != null) homeToWindow.setScale(fixedScale, fixedScale, w / 2f, h / 2f) else home.transformMatrixToGlobal(homeToWindow)
         if (!sheetToWindow.invert(windowToSheet)) return
         homeToSheet.set(homeToWindow)
         homeToSheet.postConcat(windowToSheet)

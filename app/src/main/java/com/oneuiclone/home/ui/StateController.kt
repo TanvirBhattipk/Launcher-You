@@ -211,13 +211,13 @@ class StateController(
         liftCompanion?.let { it.scaleX = s; it.scaleY = s; it.setRenderEffect(null) }
     }
 
-    /** Search from Home (Spotlight, as iOS): Home blurs fast then keeps blurring, and sinks a little; it never fades. */
+    /** Search from Home (iOS 26 Spotlight): Home recedes to 93 %, fades to 35 % and blurs up to 24 dp as [g] goes 0 → 1. */
     private fun applyLift(g: Float) {
-        val e = 1f - (1f - g).pow(2.6f)
-        val sc = 1f - SINK_SCALE * e
+        val e = g.coerceIn(0f, 1f)
+        val sc = 1f - LIFT_SINK * e
         home.scaleX = sc; home.scaleY = sc
         home.translationY = 0f
-        home.alpha = 1f
+        home.alpha = 1f - 0.65f * e
         val r = liftBlur * e
         home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
         liftCompanion?.let { c ->
@@ -233,8 +233,10 @@ class StateController(
         const val APPS_OPEN_MS = 320L
         /** The landing lift starts when the sheet is this far open (0..1). */
         const val LAND_TRIGGER = 0.97f
-        /** How far Home sinks behind the sheet (share of its size). */
-        const val SINK_SCALE = 0.06f
+        /** How far Home sinks behind the sheet: not at all, Home stays full size. */
+        const val SINK_SCALE = 0f
+        /** How far Home recedes behind a search lift (share of its size). */
+        const val LIFT_SINK = 0.07f
         const val LIFT_SCALE = 0.1f
     }
 }

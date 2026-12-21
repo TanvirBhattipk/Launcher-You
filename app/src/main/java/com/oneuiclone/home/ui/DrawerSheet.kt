@@ -149,6 +149,8 @@ class DrawerSheet(
     private val spec: PrismalSpec, private val fullScreen: Boolean = false,
     /** The Home screen, blurred, over the wallpaper glass (the Apps screen); null for none. */
     private val homeBackdrop: HomeBackdrop? = null,
+    /** Home drawn at this fixed scale (search recedes it to 93 %), else at its live scale. */
+    private val homeScale: Float? = null,
 ) : View(context) {
 
     /** A tap on the dimmed strip above the sheet. */
@@ -219,7 +221,7 @@ class DrawerSheet(
             // the wallpaper glass untinted, the Home screen blurred over it, then the tint over both
             val blur = spec[PrismalParam.BLUR] / 100f * 28f * resources.displayMetrics.density
             painter.paint(canvas, this, glass, path, rect, r, spec, tint and 0x00FFFFFF, fallback = s.solid) { c ->
-                homeBackdrop?.draw(c, this, path, spec[PrismalParam.HOME_BEHIND] / 100f, blur)
+                homeBackdrop?.draw(c, this, path, spec[PrismalParam.HOME_BEHIND] / 100f, blur, homeScale)
                 tintWash.style = Paint.Style.FILL
                 tintWash.color = tint
                 c.drawPath(path, tintWash)

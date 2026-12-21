@@ -49,35 +49,25 @@ enum class PrismalParam(
     RADIUS("radius", "Corner radius", "Corner radius", 0, 80, " dp"),
 
     TINT_OPACITY("tintA", "Tint opacity", "Color and luminance", 0, 100, " %"),
-    TINT_HUE("tintHue", "Tint hue (0 follows light / dark)", "Color and luminance", 0, 360, "°"),
-    TINT_SAT("tintSat", "Tint saturation", "Color and luminance", 0, 100, " %"),
-    BRIGHTNESS("bright", "Brightness", "Color and luminance", -50, 50, " %"),
     SATURATION("sat", "Saturation", "Color and luminance", 0, 200, " %"),
-    CONTRAST("contrast", "Contrast", "Color and luminance", 50, 150, " %"),
     ADAPTIVE("adaptive", "Adaptive luminance", "Color and luminance", 0, 1, "", toggle = true),
 
     SPEC_OPACITY("specA", "Specular opacity", "Specular highlight", 0, 100, " %"),
     SPEC_WIDTH("specW", "Specular width (tenths of a dp)", "Specular highlight", 0, 80, ""),
-    SPEC_ANGLE("specAngle", "Specular light angle", "Specular highlight", 0, 360, "°"),
-    SPEC_FALLOFF("specFall", "Specular falloff (hundredths)", "Specular highlight", 10, 500, ""),
-    SPEC_STYLE("specStyle", "Specular style (0 plain, 1 directional, 2 ambient)", "Specular highlight", 0, 2, ""),
 
     SHADOW_OPACITY("shA", "Depth shadow opacity", "Depth (shadow)", 0, 100, " %"),
     SHADOW_RADIUS("shR", "Depth shadow radius", "Depth (shadow)", 0, 48, " dp"),
     INSET_OPACITY("inA", "Depth inset opacity", "Depth (shadow)", 0, 100, " %"),
     INSET_RADIUS("inR", "Depth inset radius", "Depth (shadow)", 0, 48, " dp"),
-    INSET_OFFSET("inO", "Depth inset offset", "Depth (shadow)", -24, 24, " dp"),
+    INSET_OFFSET("inO", "Depth inset offset", "Depth (shadow)", -24, 24, " dp");
 
-    GRADIENT("gOn", "Gradient glass", "Gradient glass", 0, 1, "", toggle = true),
-    GRAD_TOP("gTop", "Refraction weight, top", "Gradient glass", 0, 100, " %"),
-    GRAD_MIDDLE("gMid", "Refraction weight, middle", "Gradient glass", 0, 100, " %"),
-    GRAD_BOTTOM("gBot", "Refraction weight, bottom", "Gradient glass", 0, 100, " %"),
-    GRAD_FADE_START("gFrom", "Blur fade start (from the top)", "Gradient glass", 0, 100, " %"),
-    GRAD_FADE_END("gTo", "Blur fade end (from the top)", "Gradient glass", 0, 100, " %"),
-    GRAD_TINT("gTint", "Gradient tint intensity", "Gradient glass", 0, 100, " %");
 
     /** Whether this setting means anything for [s] (the Home screen shows through the Apps screen only). */
-    fun appliesTo(s: PrismalSurface) = this != HOME_BEHIND || s == PrismalSurface.APPS || s == PrismalSurface.SEARCH
+    fun appliesTo(s: PrismalSurface) = when (this) {
+        HOME_BEHIND -> s == PrismalSurface.APPS || s == PrismalSurface.SEARCH
+        INSET_OPACITY, INSET_RADIUS, INSET_OFFSET -> s == PrismalSurface.DOCK     // only the dock plate has a depth inset
+        else -> true
+    }
 
     companion object {
         val groups = values().map { it.group }.distinct()
@@ -97,13 +87,9 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
     val tintOpacity get() = this[PrismalParam.TINT_OPACITY]
     fun radiusPx(density: Float) = this[PrismalParam.RADIUS] * density
 
-    /** The tint as ARGB: the light / dark colour of [SheetStyle], or the picked hue, at the tint opacity. */
-    fun tint(context: Context): Int {
-        val hue = this[PrismalParam.TINT_HUE]
-        val rgb = if (hue == 0) SheetStyle.of(context).tint
-        else Color.HSVToColor(floatArrayOf(hue.toFloat() % 360f, f(PrismalParam.TINT_SAT), if (SheetStyle.night(context)) 0.55f else 1f))
-        return (rgb and 0x00FFFFFF) or ((f(PrismalParam.TINT_OPACITY) * 255).toInt().coerceIn(0, 255) shl 24)
-    }
+    /** The tint as ARGB: the light / dark colour of [SheetStyle] at the tint opacity. */
+    fun tint(context: Context): Int =
+        (SheetStyle.of(context).tint and 0x00FFFFFF) or ((f(PrismalParam.TINT_OPACITY) * 255).toInt().coerceIn(0, 255) shl 24)
 
     /**
      * A soft drop shadow under [view] (Prismal's depth shadow): the radius lifts it, the opacity fades it. [shape]
@@ -132,29 +118,15 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
             PrismalParam.CHROMA -> 0
             PrismalParam.RADIUS -> 38
             PrismalParam.TINT_OPACITY -> 60
-            PrismalParam.TINT_HUE -> 0
-            PrismalParam.TINT_SAT -> 60
-            PrismalParam.BRIGHTNESS -> 0
             PrismalParam.SATURATION -> 130
-            PrismalParam.CONTRAST -> 100
             PrismalParam.ADAPTIVE -> 0
             PrismalParam.SPEC_OPACITY -> 70
             PrismalParam.SPEC_WIDTH -> 10
-            PrismalParam.SPEC_ANGLE -> 45
-            PrismalParam.SPEC_FALLOFF -> 100
-            PrismalParam.SPEC_STYLE -> 1
             PrismalParam.SHADOW_OPACITY -> 30
             PrismalParam.SHADOW_RADIUS -> 20
             PrismalParam.INSET_OPACITY -> 0
             PrismalParam.INSET_RADIUS -> 8
             PrismalParam.INSET_OFFSET -> 8
-            PrismalParam.GRADIENT -> 0
-            PrismalParam.GRAD_TOP -> 100
-            PrismalParam.GRAD_MIDDLE -> 100
-            PrismalParam.GRAD_BOTTOM -> 100
-            PrismalParam.GRAD_FADE_START -> 0
-            PrismalParam.GRAD_FADE_END -> 75
-            PrismalParam.GRAD_TINT -> 50
         }
 
         /** The factory look of [s]. */
@@ -182,7 +154,6 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
                 PrismalParam.TINT_OPACITY -> 75
                 PrismalParam.SPEC_OPACITY -> 80
                 PrismalParam.SHADOW_RADIUS -> 16
-                PrismalParam.INSET_OPACITY -> 8
                 else -> base(p)
             }
             PrismalSurface.PILL -> when (p) {
@@ -193,7 +164,6 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
                 PrismalParam.TINT_OPACITY -> 30
                 PrismalParam.SPEC_OPACITY -> 80
                 PrismalParam.SHADOW_OPACITY -> 25
-                PrismalParam.INSET_OPACITY -> 8
                 else -> base(p)
             }
             PrismalSurface.DOCK -> when (p) {
@@ -208,8 +178,10 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
 
         fun key(s: PrismalSurface, p: PrismalParam) = "g_${s.key}_${p.key}"
 
-        fun load(prefs: Prefs, s: PrismalSurface) =
-            PrismalSpec(s, IntArray(PrismalParam.values().size) { prefs.glassValue(key(s, PrismalParam.values()[it]), default(s, PrismalParam.values()[it])) })
+        fun load(prefs: Prefs, s: PrismalSurface) = PrismalSpec(s, IntArray(PrismalParam.values().size) { i ->
+            val p = PrismalParam.values()[i]
+            if (p == PrismalParam.INSET_OPACITY && !p.appliesTo(s)) 0 else prefs.glassValue(key(s, p), default(s, p))
+        })
     }
 }
 
@@ -235,7 +207,6 @@ class PrismalPainter {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val specPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val refract by lazy { RuntimeShader(REFRACT) }
-    private val specShader by lazy { RuntimeShader(SPECULAR) }
     private val toWindow = Matrix()
     private val pts = FloatArray(2)
 
@@ -271,8 +242,8 @@ class PrismalPainter {
         s.setFloatUniform("refH", spec[PrismalParam.REF_HEIGHT] * d)
         s.setFloatUniform("refA", spec[PrismalParam.REF_AMOUNT] * d)
         s.setFloatUniform("chroma", spec[PrismalParam.CHROMA] / 100f)
-        var bright = spec[PrismalParam.BRIGHTNESS] / 100f
-        var contrast = spec[PrismalParam.CONTRAST] / 100f
+        var bright = 0f
+        var contrast = 1f
         if (spec.on(PrismalParam.ADAPTIVE)) {
             // Prismal's adaptive luminance: bright scenes are toned down, dark ones lifted
             val l = luminance(glass, rect).let { (it * 2f - 1f) * abs(it * 2f - 1f) }
@@ -284,11 +255,6 @@ class PrismalPainter {
         s.setFloatUniform("sat", spec[PrismalParam.SATURATION] / 100f)
         s.setFloatUniform("tintRgb", Color.red(tint) / 255f, Color.green(tint) / 255f, Color.blue(tint) / 255f)
         s.setFloatUniform("tintA", Color.alpha(tint) / 255f)
-        val grad = spec.on(PrismalParam.GRADIENT)
-        s.setFloatUniform("grad", if (grad) 1f else 0f)
-        s.setFloatUniform("gWeights", spec[PrismalParam.GRAD_TOP] / 100f, spec[PrismalParam.GRAD_MIDDLE] / 100f, spec[PrismalParam.GRAD_BOTTOM] / 100f)
-        s.setFloatUniform("gFade", spec[PrismalParam.GRAD_FADE_START] / 100f, maxOf(spec[PrismalParam.GRAD_FADE_END], spec[PrismalParam.GRAD_FADE_START] + 1) / 100f)
-        s.setFloatUniform("gTint", spec[PrismalParam.GRAD_TINT] / 100f)
         s.setFloatUniform("insetR", spec[PrismalParam.INSET_RADIUS] * d)
         s.setFloatUniform("insetA", spec[PrismalParam.INSET_OPACITY] / 100f)
         s.setFloatUniform("insetOff", 0f, spec[PrismalParam.INSET_OFFSET] * d)
@@ -297,27 +263,20 @@ class PrismalPainter {
         canvas.drawPath(path, glassPaint)
         overlay?.invoke(canvas)
 
-        specular(canvas, path, rect, radiusPx, spec, d)
+        specular(canvas, path, spec, d)
     }
 
-    /** Prismal's specular: a blurred stroke along the edge, shaded by the light angle, clipped to the shape. */
-    private fun specular(canvas: Canvas, path: Path, rect: RectF, radiusPx: Float, spec: PrismalSpec, d: Float) {
+    /** Prismal's plain specular: a blurred white stroke along the edge, clipped to the shape. */
+    private fun specular(canvas: Canvas, path: Path, spec: PrismalSpec, d: Float) {
         val opacity = spec[PrismalParam.SPEC_OPACITY]
         val width = spec[PrismalParam.SPEC_WIDTH] / 10f * d
         if (opacity <= 0 || width <= 0f) return
-        val s = specShader
-        s.setFloatUniform("origin", rect.left, rect.top)
-        s.setFloatUniform("size", rect.width(), rect.height())
-        s.setFloatUniform("radius", radiusPx)
-        s.setFloatUniform("angle", Math.toRadians(spec[PrismalParam.SPEC_ANGLE].toDouble()).toFloat())
-        s.setFloatUniform("falloff", spec[PrismalParam.SPEC_FALLOFF] / 100f)
-        val style = spec[PrismalParam.SPEC_STYLE]
-        s.setFloatUniform("mode", style.toFloat())
-        specPaint.shader = s
+        specPaint.shader = null
+        specPaint.color = Color.WHITE
         specPaint.strokeWidth = width * 2f
         specPaint.maskFilter = if (width > 0.4f) BlurMaskFilter(width / 2f, BlurMaskFilter.Blur.NORMAL) else null
         specPaint.alpha = (opacity * 255 / 100).coerceIn(0, 255)
-        specPaint.blendMode = if (style == 2) BlendMode.SRC_OVER else BlendMode.PLUS
+        specPaint.blendMode = BlendMode.PLUS
         canvas.save()
         canvas.clipPath(path)
         canvas.drawPath(path, specPaint)
@@ -375,25 +334,11 @@ class PrismalPainter {
             uniform float sat;
             uniform float3 tintRgb;
             uniform float tintA;
-            uniform float grad;
-            uniform float3 gWeights;
-            uniform float2 gFade;
-            uniform float gTint;
             uniform float insetR;
             uniform float insetA;
             uniform float2 insetOff;
         $SDF
             float arcLift(float x) { return 1.0 - sqrt(max(0.0, 1.0 - x * x)); }
-
-            float profile(float y) {
-                float yn = clamp(y / max(size.y, 1.0), 0.0, 1.0);
-                float top = gWeights.x * (1.0 - smoothstep(0.0, 0.5, yn));
-                float bottom = gWeights.z * smoothstep(0.5, 1.0, yn);
-                float middle = max(gWeights.y * (1.0 - abs(yn - 0.5) / 0.5), 0.0);
-                float sum = gWeights.x + gWeights.y + gWeights.z;
-                if (sum <= 0.0001) return 0.0;
-                return clamp((top + bottom + middle) / sum, 0.0, 1.0);
-            }
 
             half4 main(float2 coord) {
                 float2 local = coord - origin;
@@ -401,25 +346,13 @@ class PrismalPainter {
                 float2 c = local - hs;
                 float r = min(radius, min(hs.x, hs.y));
                 float sd = sdRR(c, hs, r);
-                float h = refH;
-                float a = refA;
-                float mask = 1.0;
-                float shiftY = 0.0;
-                if (grad > 0.5) {
-                    float prof = profile(local.y);
-                    mask = smoothstep(gFade.x * size.y, gFade.y * size.y, local.y);
-                    h = refH * prof;
-                    a = refA * prof;
-                    shiftY = (profile(local.y + 1.0) - profile(local.y - 1.0)) * 0.5 * a * 0.35;
-                }
-                float2 p = coord + float2(0.0, shiftY);
                 half4 col;
-                if (h > 0.001 && a > 0.001 && -sd < h) {
+                if (refH > 0.001 && refA > 0.001 && -sd < refH) {
                     float s = min(sd, 0.0);
-                    float d = arcLift(1.0 - (-s) / h) * a;
+                    float d = arcLift(1.0 - (-s) / refH) * refA;
                     float gr = min(r * 1.5, min(hs.x, hs.y));
                     float2 g = normalize(gradRR(c, hs, gr));
-                    float2 rc = p + d * g;
+                    float2 rc = coord + d * g;
                     if (chroma > 0.001) {
                         float di = chroma * ((c.x * c.y) / max(hs.x * hs.y, 1.0));
                         float2 ds = d * g * di;
@@ -439,7 +372,7 @@ class PrismalPainter {
                         col = content.eval(rc);
                     }
                 } else {
-                    col = content.eval(p);
+                    col = content.eval(coord);
                 }
                 half3 rgb = (col.rgb - 0.5) * half(contrast) + 0.5 + half(bright);
                 half luma = dot(rgb, half3(0.213, 0.715, 0.072));
@@ -449,34 +382,7 @@ class PrismalPainter {
                     float k = smoothstep(-insetR, 0.0, sdRR(c - insetOff, hs, r)) * insetA;
                     rgb *= half(1.0 - k);
                 }
-                half4 outColor = half4(rgb * half(mask), half(mask));
-                if (grad > 0.5) {
-                    outColor = mix(outColor, half4(half3(tintRgb) * half(tintA), half(tintA)), half(gTint * (1.0 - mask) * 0.35));
-                }
-                return outColor;
-            }
-        """
-
-        val SPECULAR = """
-            uniform float2 origin;
-            uniform float2 size;
-            uniform float radius;
-            uniform float angle;
-            uniform float falloff;
-            uniform float mode;
-        $SDF
-            half4 main(float2 coord) {
-                float2 hs = size * 0.5;
-                float2 c = coord - origin - hs;
-                float r = min(radius, min(hs.x, hs.y));
-                float gr = min(r * 1.5, min(hs.x, hs.y));
-                float2 g = gradRR(c, hs, gr);
-                float d = dot(g, float2(cos(angle), sin(angle)));
-                float intensity = pow(abs(d), falloff);
-                if (mode < 0.5) return half4(1.0);
-                if (mode < 1.5) return half4(half(intensity));
-                float t = step(0.0, d);
-                return half4(half(t), half(t), half(t), 1.0) * half(intensity);
+                return half4(rgb, 1.0);
             }
         """
     }

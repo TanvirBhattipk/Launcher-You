@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Insets
+import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -149,7 +150,7 @@ class AppsSearch(
     private val style = SheetStyle.of(context, spec.tintOpacity)
     /** The bar's colours are the Search bar's. */
     private val barStyle = SheetStyle.of(context, barSpec.tintOpacity)
-    private val backdrop = DrawerSheet(context, dp, glass, spec, fullScreen = true, homeBackdrop = homeBackdrop)
+    private val backdrop = DrawerSheet(context, dp, glass, spec, fullScreen = true, homeBackdrop = homeBackdrop, homeScale = 1f - StateController.LIFT_SINK)
     /** The bar's tint colour while it morphs from the tapped pill's to its own. */
     private var barFill = 0
     private val pill = object : FrameLayout(context) {
@@ -160,6 +161,24 @@ class AppsSearch(
             painter.draw(canvas, this, barGlass, box, barSpec, barFill)
             super.dispatchDraw(canvas)
         }
+    }
+    /** Round glass button beside the bar that closes search (iOS 26). */
+    private val closeBtn = object : View(context) {
+        private val painter = BarPainter()
+        private val box = RectF()
+        private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            box.set(0f, 0f, width.toFloat(), height.toFloat())
+            painter.draw(canvas, this, barGlass, box, barSpec, barFill)
+            ink.color = barStyle.ink
+            ink.strokeWidth = dp.dp(2.2f)
+            val m = width * 0.35f
+            canvas.drawLine(m, m, width - m, height - m, ink)
+            canvas.drawLine(width - m, m, m, height - m, ink)
+        }
+    }.apply {
+        contentDescription = "Close search"
+        setOnClickListener { if (isOpen) onDismiss() }
     }
     private val glyph = MagnifierView(context, barStyle.hint)
     private val results = CellLayout(context, dp.appsCols, 2)
@@ -222,6 +241,9 @@ class AppsSearch(
 
     /** Morph progress: 0 = [origin], 1 = full-width bar on the keyboard. */
     private var f = 0f
+        set(v) { field = v; fx = v }
+    /** [f] as the spring leaves it: past 1 while it overshoots. */
+    private var fx = 0f
     private var anim: ValueAnimator? = null
     /** Keyboard height the bar heads for (remembered, then exact); eased when it changes. */
     private var kb = 0f
@@ -333,6 +355,7 @@ class AppsSearch(
 
     init {
         isClickable = true
+        barSpec.lift(closeBtn) { o, v -> o.setOval(0, 0, v.width, v.height) }
         barSpec.lift(pill) { o, v ->
             o.setRoundRect(0, 0, v.width, v.height, minOf(barSpec.radiusPx(v.resources.displayMetrics.density), v.height / 2f))
         }
@@ -361,29 +384,30 @@ class AppsSearch(
         })
         glyph.pivotX = 0f
         glyph.pivotY = dp.dpi(24f) / 2f
-        // top-down under the bar: apps right below it, then the answer rows, Google, contacts last; fitted, never scrolled
+        // the bar sits on the keyboard: results stack upward from it, the best match nearest your thumb
         content.orientation = LinearLayout.VERTICAL
-        content.gravity = Gravity.TOP
+        content.gravity = Gravity.BOTTOM
         content.clipChildren = false
         results.setPadding(dp.appsGrid.left, 0, dp.widthPx - dp.appsGrid.right, 0)
-        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
-        content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
-            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; topMargin = dp.dpi(SECTION_GAP_DP)
-        })
-        recentLine.visibility = GONE
-        for (box in listOf(contactRowBox, answerBox, web, playBox, contactsBox)) {
+        for (box in listOf(contactsBox, playBox, web, answerBox, contactRowBox)) {
             box.orientation = LinearLayout.VERTICAL
             box.clipChildren = false
             content.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); topMargin = dp.dpi(SECTION_GAP_DP)
+                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); bottomMargin = dp.dpi(SECTION_GAP_DP)
             })
             box.visibility = GONE
         }
+        content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
+            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; bottomMargin = dp.dpi(SECTION_GAP_DP)
+        })
+        recentLine.visibility = GONE
+        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
             topMargin = contentTop
-            bottomMargin = dp.insets.bottom + dp.dpi(8f)
+            bottomMargin = dp.insets.bottom + dp.searchBarHeight + dp.dpi(BAR_GAP_DP + 8f)
         })
         addView(pill, LayoutParams(dp.searchBarWidth, dp.searchBarHeight))
+        addView(closeBtn, LayoutParams(dp.searchBarHeight, dp.searchBarHeight))
 
         field.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -1132,33 +1156,37 @@ class AppsSearch(
 
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
-    /** Where the results start: just under the bar. */
-    private val contentTop get() = dp.appsBarTop + dp.searchBarHeight + dp.dpi(14f)
+    /** Where the results start: under the status bar. */
+    private val contentTop get() = dp.sheetTop + dp.dpi(16f)
 
-    /** The bar sits where the Apps screen's does, whatever the keyboard does. */
-    @Suppress("UNUSED_PARAMETER")
-    private fun barTop(keyboard: Float, h: Float) = dp.appsBarTop.toFloat()
+    /** The bar sits just above a [keyboard] px tall (or the navigation bar). */
+    private fun barTop(keyboard: Float, h: Float) =
+        dp.heightPx - maxOf(keyboard, dp.insets.bottom.toFloat()) - dp.dp(BAR_GAP_DP) - h
 
     private fun layoutPill() {
         if (!::origin.isInitialized) return
-        val o = origin
         val h = dp.searchBarHeight
+        val barW = dp.appsBarWidth - h - dp.dpi(10f)                // room for the close button
         val lp = pill.layoutParams
-        if (lp.width != dp.appsBarWidth || lp.height != h) {
-            lp.width = dp.appsBarWidth; lp.height = h
+        if (lp.width != barW || lp.height != h) {
+            lp.width = barW; lp.height = h
             pill.layoutParams = lp
         }
-        // The bar is the Apps screen's bar, in the same place. From the Apps screen it takes over there; from Home it
-        // is a bar of its own that slides in from the top edge (Spotlight), not the Home button grown into one.
+        // iOS 26: the capsule rises from the lower edge on the spring (it fades in as it comes) and locks onto the keyboard
         val rest = barTop(kb, h.toFloat())
-        val fromHome = o.rect.top > rest + dp.dp(40f)
-        val p = (if (riseDriven) rise else f).coerceIn(0f, 1f)
-        // as in the reference recording: the bar comes in over the second half, after the blur has already set in
-        val pb = ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)
+        val p = fx
+        val st = 1f + STRETCH * sin(Math.PI * p.coerceIn(0f, 1f)).toFloat()
+        val rise = dp.dp(SLIDE_DP) * (1f - p)
         pill.x = dp.appsBarSide.toFloat()
-        pill.y = if (fromHome) lerp(-(h + dp.dp(12f)).toFloat(), rest, OvershootInterpolator(0.9f).getInterpolation(pb)) else rest
-        pill.alpha = if (fromHome) (pb * 3f).coerceIn(0f, 1f) else 1f
-        pill.scaleX = 1f; pill.scaleY = 1f
+        pill.y = rest + rise
+        pill.alpha = (f * 2.2f).coerceIn(0f, 1f)
+        pill.pivotX = pill.width / 2f; pill.pivotY = pill.height.toFloat()
+        pill.scaleY = st; pill.scaleX = 1f - (st - 1f) * 0.4f
+        closeBtn.x = (dp.appsBarSide + barW + dp.dpi(10f)).toFloat()
+        closeBtn.y = rest + rise
+        closeBtn.alpha = pill.alpha
+        closeBtn.pivotX = closeBtn.width / 2f; closeBtn.pivotY = closeBtn.height.toFloat()
+        closeBtn.scaleY = st; closeBtn.scaleX = 1f - (st - 1f) * 0.4f
         if (pillBlurred) { pill.setRenderEffect(null); pillBlurred = false }
         backdrop.alpha = (f * 1.8f).coerceIn(0f, 1f)       // the blur and dim land in the first half
         barFill = barSpec.tint(context)
@@ -1166,14 +1194,15 @@ class AppsSearch(
         field.setHintTextColor(barStyle.hint)
         glyph.scaleX = 1f; glyph.scaleY = 1f; glyph.translationX = 0f
         field.scaleX = 1f; field.scaleY = 1f; field.translationX = 0f
-        pill.invalidate()
+        if (posing) poseOpen(fx)
+        pill.invalidate(); closeBtn.invalidate()
     }
 
     /** Results run from under the bar to just above the keyboard (or the navigation bar). */
     private fun updateContentInset() {
         val lp = content.layoutParams as LayoutParams
         val top = contentTop
-        val bottom = (maxOf(kbTarget, dp.insets.bottom.toFloat()) + dp.dp(8f)).roundToInt()
+        val bottom = (maxOf(kbTarget, dp.insets.bottom.toFloat()) + dp.searchBarHeight + dp.dp(BAR_GAP_DP + 8f)).roundToInt()
         if (lp.topMargin != top || lp.bottomMargin != bottom) { lp.topMargin = top; lp.bottomMargin = bottom; content.layoutParams = lp }
     }
 
@@ -1231,6 +1260,38 @@ class AppsSearch(
     /** No keyboard came up (hardware keyboard, IME refused): settle at the bottom rather than float. */
     private val noKeyboard = Runnable { if (isOpen && ime == 0 && !imeAnimating) retargetKeyboard(0f) }
 
+    /** The opening choreography is running ([poseOpen]). */
+    private var posing = false
+
+    /** Each view of the results lags the bar a little more the lower it is (its row), so the rows stretch apart. */
+    private fun rowDelay(v: View) = (0.04f + (1f - v.top.toFloat() / dp.heightPx.coerceAtLeast(1)) * 0.3f).coerceIn(0.04f, 0.34f)
+
+    /**
+     * The opening at [p] (0..1): the suggestions, icon by icon, fade and slide down from above, overshoot, stretch
+     * along their way (tallest mid-flight) and settle. The bar does the same in [layoutPill].
+     */
+    private fun poseOpen(p: Float) {
+        val dist = dp.dp(SLIDE_DP) * 0.5f
+        fun pose(v: View, delay: Float) {
+            // past 1 the spring is overshooting: that part is not slowed down by the stagger
+            val q = if (p >= 1f) p else ((p - delay) / (1f - delay)).coerceIn(0f, 1f)
+            val st = 1f + STRETCH * sin(Math.PI * q.coerceIn(0f, 1f)).toFloat()
+            v.pivotX = v.width / 2f; v.pivotY = v.height.toFloat()
+            v.translationY = dist * (1f - q)
+            v.scaleY = st; v.scaleX = 1f - (st - 1f) * 0.4f
+            v.alpha = (q * 2.2f).coerceIn(0f, 1f)
+        }
+        for (i in 0 until results.childCount) results.getChildAt(i).let { pose(it, rowDelay(it)) }
+        for (i in 0 until content.childCount) content.getChildAt(i).let { if (it !== results) pose(it, 0.05f + 0.04f * i) }
+    }
+
+    /** Everything back to rest after [poseOpen]. */
+    private fun resetPose() {
+        fun rest(v: View) { v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f; v.alpha = 1f }
+        for (i in 0 until results.childCount) rest(results.getChildAt(i))
+        for (i in 0 until content.childCount) if (content.getChildAt(i) !== results) rest(content.getChildAt(i))
+    }
+
     /** [fromAbove]: a swipe down opened it, so the results drop into place instead of rising (same fade, length and curve). */
     fun open(from: Origin, fromAbove: Boolean = false) {
         sources.snapshot.let { scores = it.scores; suggested = it.contacts }
@@ -1239,25 +1300,21 @@ class AppsSearch(
         isOpen = true
         visibility = VISIBLE
         kb = rememberedKeyboard(); kbTarget = kb
-        // rise with the keyboard, unless it's already up (then it just follows the morph) or the bar only fades in
-        riseDriven = !from.fade && ime == 0
+        // the bar no longer rides the keyboard up: it comes in from the top with the suggestions
+        riseDriven = false
         riseStarted = false; rise = 0f; riseAnim?.cancel(); riseAnim = null
-        if (riseDriven) main.postDelayed(riseFallback, RISE_WAIT_MS)
         f = 0f
+        posing = true
         layoutPill()
         updateContentInset()
         opening = true
         filter("")
         opening = false
-        // everything at once: a fade and a slide (up, or down after a swipe down), with the bar's morph
-        // Spotlight: the results ease down out of the bar, a little smaller, and settle into focus after it lands
-        content.alpha = 0f
-        content.pivotX = dp.widthPx / 2f; content.pivotY = 0f
-        content.scaleX = 0.96f; content.scaleY = 0.96f
-        content.translationY = -dp.dp(22f)
-        content.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(110).setDuration(OPEN_MS).setInterpolator(Easing.IME)
-            .withEndAction { showCursor() }.start()
-        animateTo(1f) { showCursor() }
+        // the suggestions come with the bar: each icon row a little behind the one above, stretching, then landing
+        content.animate().cancel()
+        content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f; content.translationY = 0f
+        poseOpen(0f)
+        animateTo(1f, OPEN_MS) { posing = false; resetPose(); showCursor() }
         field.isCursorVisible = false
         field.requestFocus()
         keyboardComing = false
@@ -1316,7 +1373,7 @@ class AppsSearch(
                 start()
             }
         }
-        animateTo(0f) { onClose() }
+        animateTo(0f) { posing = false; resetPose(); onClose() }
     }
 
     /** No longer open: pending work stops and the keyboard goes down. */
@@ -1373,6 +1430,9 @@ class AppsSearch(
         filter("")
         opening = false
         content.animate().cancel()
+        content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f; content.translationY = 0f
+        posing = true
+        poseOpen(0f)
         setLift(0f)
         field.isCursorVisible = false
         field.requestFocus()
@@ -1403,16 +1463,7 @@ class AppsSearch(
         lift = p
         f = p.coerceIn(0f, 1f)
         layoutPill()
-        // the results grow out of the bar from 92%, rise 38 dp (or drop) and come into focus over the last 90%
-        val q = liftFocus(p)
-        content.pivotX = dp.widthPx / 2f
-        content.pivotY = barTop(kbTarget, dp.searchBarHeight.toFloat()) + dp.searchBarHeight / 2f - (content.layoutParams as LayoutParams).topMargin
-        val sc = 0.92f + 0.08f * q
-        content.scaleX = sc; content.scaleY = sc
-        content.translationY = dp.dp(LIFT_RISE_DP) * (1f - q) * liftSign
-        content.alpha = liftFade(p)
-        val r = if (liftBlurs) dp.dp(LIFT_BLUR_DP) * (1f - q) else 0f
-        content.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
+        // the suggestions and the bar rise together ([poseOpen]), driven by the finger and then the spring
         steerKeyboard(p)
     }
 
@@ -1534,6 +1585,7 @@ class AppsSearch(
     }
 
     private fun clearLiftLook() {
+        posing = false; resetPose()
         content.setRenderEffect(null)
         content.scaleX = 1f; content.scaleY = 1f; content.translationY = 0f; content.alpha = 1f
     }
@@ -1587,12 +1639,12 @@ class AppsSearch(
         c.setInsetsAndAlpha(Insets.of(0, 0, 0, inset.roundToInt()), 1f, if (full > 0f) inset / full else 1f)
     }
 
-    private fun animateTo(to: Float, end: (() -> Unit)? = null) {
+    private fun animateTo(to: Float, durationMs: Long? = null, end: (() -> Unit)? = null) {
         anim?.cancel()
         anim = ValueAnimator.ofFloat(f, to).apply {
-            duration = (MORPH_MS * abs(to - f)).toLong().coerceAtLeast(120L)
-            interpolator = Easing.IME
-            addUpdateListener { f = it.animatedValue as Float; layoutPill() }
+            duration = durationMs ?: (MORPH_MS * abs(to - f)).toLong().coerceAtLeast(120L)
+            interpolator = if (durationMs != null) SPRING else Easing.IME
+            addUpdateListener { val v = it.animatedValue as Float; f = v.coerceIn(0f, 1f); fx = v; layoutPill() }
             if (end != null) addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
                 override fun onAnimationCancel(animation: Animator) { cancelled = true }
@@ -1603,6 +1655,17 @@ class AppsSearch(
     }
 
     companion object {
+        /**
+         * iOS 26 Spotlight's spring (damping ratio 0.84, stiffness 380) as a step response over [SPRING_S] seconds: it
+         * overshoots a little and settles.
+         */
+        private const val SPRING_S = 0.5f
+        private val SPRING = android.animation.TimeInterpolator { x ->
+            val zeta = 0.84f; val w0 = sqrt(380f)
+            val wd = w0 * sqrt(1f - zeta * zeta)
+            val t = x * SPRING_S
+            (1f - exp(-zeta * w0 * t) * (cos(wd * t) + zeta * w0 / wd * sin(wd * t))).let { if (x >= 1f) 1f else it }
+        }
         /** Bar morph (open / close); the Home ⇄ Apps transition that goes with it uses the same length. */
         const val MORPH_MS = 300L
         private const val KEY_CONTACTS_DECLINED = "contacts_declined"
@@ -1628,7 +1691,10 @@ class AppsSearch(
         private const val RISE_WAIT_MS = 600L
         private const val SUGGESTED_ROWS = SearchSources.MAX_SUGGESTED / 2
         /** Results rising in with the bar (MORPH_MS); the Apps screen's grid comes in the same way after a swipe up. */
-        const val OPEN_MS = 425L
+        const val OPEN_MS = 500L
+        /** How far the bar and the suggestions travel in, and how much they stretch on the way. */
+        private const val SLIDE_DP = 140f
+        private const val STRETCH = 0.14f
         const val OPEN_RISE_DP = 48f
         /** Lift-Off: how far the results rise into place, and how blurred they start. */
         private const val LIFT_RISE_DP = 38f
