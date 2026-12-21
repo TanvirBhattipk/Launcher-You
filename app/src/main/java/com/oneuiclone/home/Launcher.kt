@@ -134,7 +134,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
         /** Lift-Off: let go past 30% and it opens, unless heading back faster than 0.0015 progress/ms; a flick
          *  toward it faster than 0.0012/ms (~340 dp/s) opens from anywhere. The spring is critically damped. */
-        private const val LIFT_COMMIT = 0.3f
+        private const val LIFT_COMMIT = 0.25f
         /** How long Home may stay resumed after losing the top spot before that counts as the nav-bar swipe up. */
         private const val NAV_SWIPE_CHECK_MS = 120L
         /** Glide: the finger must rest this long after the long-press buzz before sliding onto the menu picks. */
@@ -143,13 +143,15 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         const val EXTRA_OPEN_WIDGETS = "app.launchii.OPEN_WIDGETS"
         private const val LIFT_FLICK = 0.0012f
         private const val LIFT_BACK_FLICK = 0.0015f
-        private const val LIFT_STIFFNESS = 420f
+        private const val LIFT_STIFFNESS = 380f
         /**
          * Fastest Lift-Off may advance while a finger drags it (progress/s), and fastest the release spring may start
          * (progress/s): regular drags stay 1:1 with the finger, while a fast flick can't teleport most of the lift in
          * 1–2 frames or slam through 1.0 into the clamp without playing the animation.
          */
         private const val LIFT_MAX_DRAG_RATE = 6f
+        /** iOS 26 Spotlight: spring(dampingRatio 0.84, stiffness 380); it settles with a small overshoot of its own. */
+        private const val LIFT_DAMPING = 0.84f
         private const val LIFT_MAX_SPRING_VELOCITY = 8f
         /** The bar's landing bounce: none below 0.0015 progress/ms, the full 8 dp from 0.01/ms. */
         private const val LIFT_BOUNCE_FROM = 0.0015f
@@ -2874,7 +2876,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     /** Follows the finger 1:1 up to [LIFT_MAX_DRAG_RATE] (a soft stop past the end); fast flicks advance smoothly instead of jumping past the animation. */
     private fun dragLift(y: Float) {
         val r = (if (liftFromAbove) y - liftDownY else liftDownY - y) / liftDistance()
-        val target = if (r > 1f) 1f + 0.16f * (1f - exp(-(r - 1f) * 2.4f)) else r.coerceAtLeast(0f)
+        // rubber band past fully open: a 0.4 slope, never beyond 1.12
+        val target = if (r > 1f) (1f + (r - 1f) * 0.4f).coerceAtMost(1.12f) else r.coerceAtLeast(0f)
         liftRaw = target
         val now = SystemClock.uptimeMillis()
         val dt = ((now - liftDragAt) / 1000f).coerceIn(0f, 0.02f)
@@ -2901,18 +2904,14 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private fun springLift(target: Float, velocity: Float = 0f, bounce: Float = 0f) {
         liftSpring?.cancel()
         liftTarget = target
-        search?.bounceBar(if (target >= 1f) dp.dp(LIFT_BOUNCE_DP) * bounce else 0f)
+        search?.bounceBar(0f)                                       // the spring overshoots by itself
         // Cap flick speed and keep it within the critically damped no-overshoot bound ω·|target − lift| so a hard
         // flick never slams through 1.0 (or 0.0) into the visual clamp and skips the animation.
         val w = sqrt(LIFT_STIFFNESS)
-        val startVelocity = if (target >= 1f) {
-            velocity.coerceIn(-LIFT_MAX_SPRING_VELOCITY, minOf(LIFT_MAX_SPRING_VELOCITY, w * maxOf(0f, target - lift)))
-        } else {
-            velocity.coerceIn(-minOf(LIFT_MAX_SPRING_VELOCITY, w * maxOf(0f, lift - target)), LIFT_MAX_SPRING_VELOCITY)
-        }
+        val startVelocity = velocity.coerceIn(-LIFT_MAX_SPRING_VELOCITY, LIFT_MAX_SPRING_VELOCITY)
         lateinit var a: SpringAnimation
         a = SpringAnimation(FloatValueHolder(lift)).apply {
-            spring = SpringForce(target).setStiffness(LIFT_STIFFNESS).setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY)
+            spring = SpringForce(target).setStiffness(LIFT_STIFFNESS).setDampingRatio(LIFT_DAMPING)
             setStartVelocity(startVelocity)
             setMinimumVisibleChange(0.002f)
             addUpdateListener { _, value, _ ->
