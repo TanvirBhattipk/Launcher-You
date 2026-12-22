@@ -55,7 +55,7 @@ class StateController(
 
     /** Blur for [liftLook] (single views only); none on low-RAM phones. */
     private val liftBlur = if (home.context.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice) 0f
-        else home.resources.displayMetrics.density * 24f
+        else home.resources.displayMetrics.density * 28f
 
     fun begin(towardApps: Boolean) {
         anim?.cancel()
@@ -211,14 +211,14 @@ class StateController(
         liftCompanion?.let { it.scaleX = s; it.scaleY = s; it.setRenderEffect(null) }
     }
 
-    /** Search from Home (iOS 26 Spotlight): Home recedes to 93 %, fades to 35 % and blurs up to 24 dp as [g] goes 0 → 1. */
+    /** Search from Home (iOS 26 Spotlight): Home recedes to 93 %, fades to 35 % and blurs up to 28 dp as [g] goes 0 → 1. */
     private fun applyLift(g: Float) {
         val e = g.coerceIn(0f, 1f)
         val sc = 1f - LIFT_SINK * e
         home.scaleX = sc; home.scaleY = sc
         home.translationY = 0f
         home.alpha = 1f - 0.65f * e
-        val r = liftBlur * e
+        val r = liftBlur * (g / 0.8f).coerceIn(0f, 1f)     // the blur is complete well before the end
         home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
         liftCompanion?.let { c ->
             c.scaleX = sc; c.scaleY = sc

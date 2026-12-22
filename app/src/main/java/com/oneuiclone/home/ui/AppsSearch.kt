@@ -162,23 +162,34 @@ class AppsSearch(
             super.dispatchDraw(canvas)
         }
     }
-    /** Round glass button beside the bar that closes search (iOS 26). */
-    private val closeBtn = object : View(context) {
-        private val painter = BarPainter()
+    /** The pill's action at its end (iOS 26): a mic while nothing is typed, a clear cross once there is a query. */
+    private val actionBtn = object : View(context) {
+        var clear = false
+            set(v) { if (field != v) { field = v; invalidate() } }
+        private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         private val box = RectF()
-        private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
         override fun onDraw(canvas: android.graphics.Canvas) {
-            box.set(0f, 0f, width.toFloat(), height.toFloat())
-            painter.draw(canvas, this, barGlass, box, barSpec, barFill)
-            ink.color = barStyle.ink
-            ink.strokeWidth = dp.dp(2.2f)
-            val m = width * 0.35f
-            canvas.drawLine(m, m, width - m, height - m, ink)
-            canvas.drawLine(width - m, m, m, height - m, ink)
+            ink.color = barStyle.hint
+            ink.strokeWidth = dp.dp(1.9f)
+            val cx = width / 2f; val cy = height / 2f
+            if (clear) {
+                val r = dp.dp(5.5f)
+                canvas.drawLine(cx - r, cy - r, cx + r, cy + r, ink)
+                canvas.drawLine(cx + r, cy - r, cx - r, cy + r, ink)
+            } else {
+                val w = dp.dp(4.2f); val h = dp.dp(7.5f)
+                box.set(cx - w, cy - h, cx + w, cy + h * 0.55f)
+                canvas.drawRoundRect(box, w, w, ink)                                   // the capsule
+                box.set(cx - w * 1.9f, cy - h * 0.65f, cx + w * 1.9f, cy + h * 1.25f)
+                canvas.drawArc(box, 20f, 140f, false, ink)                             // the cradle
+                canvas.drawLine(cx, cy + h * 1.25f, cx, cy + h * 1.65f, ink)           // the stem
+            }
         }
     }.apply {
-        contentDescription = "Close search"
-        setOnClickListener { if (isOpen) onDismiss() }
+        setOnClickListener {
+            if (clear) field.setText("")
+            else try { onOpenIntent(this, Intent(android.speech.RecognizerIntent.ACTION_WEB_SEARCH)) } catch (_: Exception) {}
+        }
     }
     private val glyph = MagnifierView(context, barStyle.hint)
     private val results = CellLayout(context, dp.appsCols, 2)
@@ -198,6 +209,16 @@ class AppsSearch(
      * up top and is highlighted too ([enterTwin]).
      */
     private val contactRowBox = LinearLayout(context)
+    /** The contextual quick action under the suggestions (Selfie). */
+    private val actionBox = LinearLayout(context)
+    private var showMoreSuggestions = false
+    /** "Suggestions" with Show More / Show Less at the end, over the app grid. */
+    private val suggestHeader = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    private val suggestTitle = TextView(context)
+    private val suggestToggle = TextView(context)
     private var shownContactRow: Long? = null
     /** The chip of the contact in [contactRowBox], highlighted along with it. */
     private var enterTwin: View? = null
@@ -355,7 +376,6 @@ class AppsSearch(
 
     init {
         isClickable = true
-        barSpec.lift(closeBtn) { o, v -> o.setOval(0, 0, v.width, v.height) }
         barSpec.lift(pill) { o, v ->
             o.setRoundRect(0, 0, v.width, v.height, minOf(barSpec.radiusPx(v.resources.displayMetrics.density), v.height / 2f))
         }
@@ -378,41 +398,65 @@ class AppsSearch(
         }
         // always the open bar's width: sized to the shrinking pill, the hint would be cut ("Sear") near the end of
         // the morph; the pill clips it instead, and the scaled hint fits inside it at every step
+        field.setPadding(field.paddingLeft, field.paddingTop, field.paddingRight + dp.dpi(48f), field.paddingBottom)
         pill.addView(field, LayoutParams(dp.appsBarWidth, LayoutParams.MATCH_PARENT))
+        pill.addView(actionBtn, LayoutParams(dp.dpi(48f), LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
         pill.addView(glyph, LayoutParams(dp.dpi(24f), dp.dpi(24f), Gravity.START or Gravity.CENTER_VERTICAL).apply {
             leftMargin = dp.dpi(16f)
         })
         glyph.pivotX = 0f
         glyph.pivotY = dp.dpi(24f) / 2f
-        // the bar sits on the keyboard: results stack upward from it, the best match nearest your thumb
+        // iOS 26: the suggestions hang from the top (header, app grid, quick action, then the rest); the bar sits on the keyboard
         content.orientation = LinearLayout.VERTICAL
-        content.gravity = Gravity.BOTTOM
+        content.gravity = Gravity.TOP
         content.clipChildren = false
         results.setPadding(dp.appsGrid.left, 0, dp.widthPx - dp.appsGrid.right, 0)
-        for (box in listOf(contactsBox, playBox, web, answerBox, contactRowBox)) {
+        for (t in listOf(suggestTitle, suggestToggle)) {
+            t.setTextColor(style.hint)
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            t.typeface = Fonts.ui(context, 600)
+        }
+        suggestTitle.text = "Suggestions"
+        suggestHeader.addView(suggestTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        suggestHeader.addView(suggestToggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        suggestToggle.setPadding(dp.dpi(12f), dp.dpi(8f), 0, dp.dpi(8f))
+        suggestToggle.setOnClickListener { showMoreSuggestions = !showMoreSuggestions; filter("") }
+        content.addView(suggestHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp.dpi(HEADER_DP)).apply {
+            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide
+        })
+        suggestHeader.visibility = GONE
+        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
+        actionBox.orientation = LinearLayout.VERTICAL
+        actionBox.clipChildren = false
+        content.addView(actionBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); topMargin = dp.dpi(SECTION_GAP_DP)
+        })
+        actionBox.visibility = GONE
+        content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
+            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; topMargin = dp.dpi(SECTION_GAP_DP)
+        })
+        recentLine.visibility = GONE
+        for (box in listOf(contactRowBox, answerBox, web, playBox, contactsBox)) {
             box.orientation = LinearLayout.VERTICAL
             box.clipChildren = false
             content.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); bottomMargin = dp.dpi(SECTION_GAP_DP)
+                leftMargin = dp.dpi(14f); rightMargin = dp.dpi(14f); topMargin = dp.dpi(SECTION_GAP_DP)
             })
             box.visibility = GONE
         }
-        content.addView(recentLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.coerceAtLeast(dp.dpi(0.6f))).apply {
-            leftMargin = dp.appsBarSide; rightMargin = dp.appsBarSide; bottomMargin = dp.dpi(SECTION_GAP_DP)
-        })
-        recentLine.visibility = GONE
-        content.addView(results, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
             topMargin = contentTop
             bottomMargin = dp.insets.bottom + dp.searchBarHeight + dp.dpi(BAR_GAP_DP + 8f)
         })
         addView(pill, LayoutParams(dp.searchBarWidth, dp.searchBarHeight))
-        addView(closeBtn, LayoutParams(dp.searchBarHeight, dp.searchBarHeight))
 
         field.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) = filter(s?.toString().orEmpty())
+            override fun afterTextChanged(s: Editable?) {
+                actionBtn.clear = !s.isNullOrEmpty()
+                filter(s?.toString().orEmpty())
+            }
         })
         field.setOnEditorActionListener { _, action, ev ->
             if (action == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) {
@@ -448,6 +492,9 @@ class AppsSearch(
             return indexCache
         }
 
+    /** More suggested apps than the one row shown (Show More is offered). */
+    private var suggestAvailable = false
+
     private fun filter(q: String) {
         if (!isOpen) return                       // closing: the query is cleared into the hint, results stay put
         val query = normalize(q.trim())
@@ -457,7 +504,9 @@ class AppsSearch(
             pendingSources?.let { main.removeCallbacks(it) }
             setAutoCorrect(false)
             // Settings › Search: the suggested apps and the recent contacts can each be turned off
-            appsList = if (settings.suggestedApps) mostUsed() else emptyList()
+            val suggestedApps = if (settings.suggestedApps) mostUsed() else emptyList()
+            suggestAvailable = suggestedApps.size > dp.appsCols
+            appsList = if (showMoreSuggestions) suggestedApps.take(MAX_APPS) else suggestedApps.take(dp.appsCols)
             contactsList = if (settings.contactsSearch) suggested else emptyList()
             webList = emptyList()
             answer = null
@@ -548,7 +597,14 @@ class AppsSearch(
         results.layoutParams = results.layoutParams.apply { height = if (appsList.isEmpty()) 0 else results.rows * rowH }
         val line = idle && appsList.isNotEmpty()
         recentLine.visibility = if (line) VISIBLE else GONE
-        val left = space() - results.layoutParams.height - (if (line) dp.dpi(SECTION_GAP_DP) + recentLine.layoutParams.height else 0)
+        val head = line && settings.suggestedApps
+        suggestHeader.visibility = if (head) VISIBLE else GONE
+        suggestToggle.visibility = if (suggestAvailable) VISIBLE else GONE
+        suggestToggle.text = if (showMoreSuggestions) "Show Less" else "Show More"
+        showActions(idle && settings.suggestedApps)
+        val headH = if (head) dp.dpi(HEADER_DP) else 0
+        val actH = if (actionBox.visibility == VISIBLE) dp.dpi(ANSWER_DP) + 2 * dp.dpi(CARD_PAD_DP) + dp.dpi(SECTION_GAP_DP) else 0
+        val left = space() - headH - actH - results.layoutParams.height - (if (line) dp.dpi(SECTION_GAP_DP) + recentLine.layoutParams.height else 0)
         val gap = dp.dpi(SECTION_GAP_DP)
         val chipGap = dp.dpi(CHIP_GAP_DP)
         val invite = settings.contactsSearch && !sources.contactsPermitted && !searchPrefs.getBoolean(KEY_CONTACTS_DECLINED, false)
@@ -833,6 +889,31 @@ class AppsSearch(
     }
 
     /** [c]'s row above the bar, in the answer row's card, rebuilt (and faded in) only when the contact changes. */
+    /** Nothing typed: the contextual quick action under the suggestions, a selfie when there is a camera. */
+    private fun showActions(show: Boolean) {
+        val intent = Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+            .putExtra("android.intent.extras.CAMERA_FACING", 1)
+            .putExtra("android.intent.extras.LENS_FACING_FRONT", 1)
+            .putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
+        val ok = show && intent.resolveActivity(context.packageManager) != null
+        actionBox.visibility = if (ok) VISIBLE else GONE
+        if (!ok || actionBox.childCount > 0) return
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp.dpi(CARD_PAD_DP), 0, dp.dpi(CARD_PAD_DP))
+            background = SmoothDrawable(style.card, dp.dp(26f))
+            clipToOutline = true
+        }
+        val lead = TextView(context).apply {
+            text = "📷"; gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(style.divider) }
+        }
+        card.addView(row(lead, 36f, "Selfie", "Camera", false) { onOpenIntent(it, intent) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp.dpi(ANSWER_DP)))
+        actionBox.addView(card)
+    }
+
     private fun showContactRow(c: SearchSources.Contact?) {
         if (c?.id == shownContactRow) return
         shownContactRow = c?.id
@@ -1166,7 +1247,7 @@ class AppsSearch(
     private fun layoutPill() {
         if (!::origin.isInitialized) return
         val h = dp.searchBarHeight
-        val barW = dp.appsBarWidth - h - dp.dpi(10f)                // room for the close button
+        val barW = dp.appsBarWidth
         val lp = pill.layoutParams
         if (lp.width != barW || lp.height != h) {
             lp.width = barW; lp.height = h
@@ -1182,11 +1263,6 @@ class AppsSearch(
         pill.alpha = (f * 2.2f).coerceIn(0f, 1f)
         pill.pivotX = pill.width / 2f; pill.pivotY = pill.height.toFloat()
         pill.scaleY = st; pill.scaleX = 1f - (st - 1f) * 0.4f
-        closeBtn.x = (dp.appsBarSide + barW + dp.dpi(10f)).toFloat()
-        closeBtn.y = rest + rise
-        closeBtn.alpha = pill.alpha
-        closeBtn.pivotX = closeBtn.width / 2f; closeBtn.pivotY = closeBtn.height.toFloat()
-        closeBtn.scaleY = st; closeBtn.scaleX = 1f - (st - 1f) * 0.4f
         if (pillBlurred) { pill.setRenderEffect(null); pillBlurred = false }
         backdrop.alpha = (f * 1.8f).coerceIn(0f, 1f)       // the blur and dim land in the first half
         barFill = barSpec.tint(context)
@@ -1195,7 +1271,7 @@ class AppsSearch(
         glyph.scaleX = 1f; glyph.scaleY = 1f; glyph.translationX = 0f
         field.scaleX = 1f; field.scaleY = 1f; field.translationX = 0f
         if (posing) poseOpen(fx)
-        pill.invalidate(); closeBtn.invalidate()
+        pill.invalidate()
     }
 
     /** Results run from under the bar to just above the keyboard (or the navigation bar). */
@@ -1264,22 +1340,24 @@ class AppsSearch(
     private var posing = false
 
     /** Each view of the results lags the bar a little more the lower it is (its row), so the rows stretch apart. */
-    private fun rowDelay(v: View) = (0.04f + (1f - v.top.toFloat() / dp.heightPx.coerceAtLeast(1)) * 0.3f).coerceIn(0.04f, 0.34f)
+    private fun rowDelay(v: View) = (0.04f + v.top.toFloat() / dp.heightPx.coerceAtLeast(1) * 0.3f).coerceAtMost(0.34f)
 
     /**
      * The opening at [p] (0..1): the suggestions, icon by icon, fade and slide down from above, overshoot, stretch
      * along their way (tallest mid-flight) and settle. The bar does the same in [layoutPill].
      */
     private fun poseOpen(p: Float) {
-        val dist = dp.dp(SLIDE_DP) * 0.5f
+        val dist = dp.dp(CONTENT_SLIDE_DP)
+        // the guide's timeline: the suggestions fade in from 0.14 s to 0.48 s of a ~0.5 s opening
+        val fade = ((p - 0.28f) / 0.68f).coerceIn(0f, 1f)
         fun pose(v: View, delay: Float) {
             // past 1 the spring is overshooting: that part is not slowed down by the stagger
             val q = if (p >= 1f) p else ((p - delay) / (1f - delay)).coerceIn(0f, 1f)
             val st = 1f + STRETCH * sin(Math.PI * q.coerceIn(0f, 1f)).toFloat()
-            v.pivotX = v.width / 2f; v.pivotY = v.height.toFloat()
-            v.translationY = dist * (1f - q)
+            v.pivotX = v.width / 2f; v.pivotY = 0f
+            v.translationY = -dist * (1f - q)
             v.scaleY = st; v.scaleX = 1f - (st - 1f) * 0.4f
-            v.alpha = (q * 2.2f).coerceIn(0f, 1f)
+            v.alpha = fade
         }
         for (i in 0 until results.childCount) results.getChildAt(i).let { pose(it, rowDelay(it)) }
         for (i in 0 until content.childCount) content.getChildAt(i).let { if (it !== results) pose(it, 0.05f + 0.04f * i) }
@@ -1682,6 +1760,7 @@ class AppsSearch(
         private const val MAX_WEB = 5
         /** The answers row's height. */
         private const val ANSWER_DP = 60f
+        private const val HEADER_DP = 34f
         private const val PLAY_STORE = "com.android.vending"
         private const val INPUT_PLAIN = InputType.TYPE_CLASS_TEXT
         private const val INPUT_AUTOCORRECT = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
@@ -1694,6 +1773,8 @@ class AppsSearch(
         const val OPEN_MS = 500L
         /** How far the bar and the suggestions travel in, and how much they stretch on the way. */
         private const val SLIDE_DP = 140f
+        /** How far the suggestions travel down into place. */
+        private const val CONTENT_SLIDE_DP = 28f
         private const val STRETCH = 0.14f
         const val OPEN_RISE_DP = 48f
         /** Lift-Off: how far the results rise into place, and how blurred they start. */
