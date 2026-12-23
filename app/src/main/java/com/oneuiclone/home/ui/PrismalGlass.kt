@@ -26,11 +26,10 @@ import kotlin.math.min
  * Compose backdrop layer; here the backdrop is the launcher's blurred wallpaper ([WidgetGlass]).
  */
 
-/** The five glass surfaces of the launcher, each with its own [PrismalSpec]. */
+/** The four glass surfaces of the launcher, each with its own [PrismalSpec]. */
 enum class PrismalSurface(val key: String, val title: String, val summary: String) {
-    APPS("apps", "Apps screen", "The sheet the Apps screen slides up in"),
     SEARCH("search", "App search", "The full-screen backdrop behind search results"),
-    BAR("bar", "Search bar", "The bar in the Apps screen and in App search"),
+    BAR("bar", "Search bar", "The bar in App search"),
     PILL("pill", "Search pill", "The Search button on the Home screen"),
     DOCK("dock", "Dock plate", "The plate behind the dock icons");
 }
@@ -62,9 +61,9 @@ enum class PrismalParam(
     INSET_OFFSET("inO", "Depth inset offset", "Depth (shadow)", -24, 24, " dp");
 
 
-    /** Whether this setting means anything for [s] (the Home screen shows through the Apps screen only). */
+    /** Whether this setting means anything for [s] (Home shows through behind search only). */
     fun appliesTo(s: PrismalSurface) = when (this) {
-        HOME_BEHIND -> s == PrismalSurface.APPS || s == PrismalSurface.SEARCH
+        HOME_BEHIND -> s == PrismalSurface.SEARCH
         INSET_OPACITY, INSET_RADIUS, INSET_OFFSET -> s == PrismalSurface.DOCK     // only the dock plate has a depth inset
         else -> true
     }
@@ -131,13 +130,6 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
 
         /** The factory look of [s]. */
         fun default(s: PrismalSurface, p: PrismalParam): Int = when (s) {
-            PrismalSurface.APPS -> when (p) {
-                PrismalParam.HOME_BEHIND -> 70
-                PrismalParam.TINT_OPACITY -> 65
-                PrismalParam.SHADOW_OPACITY -> 35
-                PrismalParam.SHADOW_RADIUS -> 24
-                else -> base(p)
-            }
             PrismalSurface.SEARCH -> when (p) {
                 PrismalParam.HOME_BEHIND -> 100
                 PrismalParam.BLUR -> 80
@@ -187,12 +179,11 @@ class PrismalSpec(val surface: PrismalSurface, private val values: IntArray) {
 
 /** Where the glass settings live: one [PrismalSpec] per surface. */
 class PrismalSpecs(prefs: Prefs) {
-    val apps = PrismalSpec.load(prefs, PrismalSurface.APPS)
     val search = PrismalSpec.load(prefs, PrismalSurface.SEARCH)
     val bar = PrismalSpec.load(prefs, PrismalSurface.BAR)
     val pill = PrismalSpec.load(prefs, PrismalSurface.PILL)
     val dock = PrismalSpec.load(prefs, PrismalSurface.DOCK)
-    val blurLevels get() = setOf(apps.blur, search.blur, bar.blur, pill.blur, dock.blur)
+    val blurLevels get() = setOf(search.blur, bar.blur, pill.blur, dock.blur)
 }
 
 /**
