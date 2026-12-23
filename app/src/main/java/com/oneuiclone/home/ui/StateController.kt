@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.view.View
+import android.view.ViewGroup
 import com.oneuiclone.home.motion.Easing
 import kotlin.math.abs
 import kotlin.math.max
@@ -227,6 +228,29 @@ class StateController(
         background.set(BackgroundController.Kind.HOME_SEARCH, e * e * (3f - 2f * e))
     }
 
+    /**
+     * Search opened from the app drawer: the drawer (sheet and all) slides down and fades out early, and the Home
+     * screen waiting behind it comes forward from its sunk size into the same [searchLook] as from Home.
+     */
+    fun drawerSearchLook(g: Float, dock: View, blurPx: Float, endAlpha: Float) {
+        val e = g.coerceIn(0f, 1f)
+        sinkHome(1f - e)
+        searchLook(g, dock, blurPx, endAlpha)
+        apps.translationY = home.translationY
+        apps.transitionAlpha = 1f - (e / DRAWER_GONE_BY).coerceAtMost(1f)
+        background.blend(BackgroundController.Kind.APPS, BackgroundController.Kind.HOME_SEARCH, e * e * (3f - 2f * e))
+    }
+
+    /** Ends [drawerSearchLook]: back to the drawer as it was, or (if Home is now the state) just undone. */
+    fun clearDrawerSearchLook(dock: View) {
+        apps.transitionAlpha = 1f
+        dock.translationY = 0f
+        if (state != State.APPS) return
+        apps.translationY = 0f
+        sinkHome(1f)
+        background.set(BackgroundController.Kind.APPS, 1f)
+    }
+
     fun clearSearchLook(dock: View) {
         home.translationY = 0f; home.alpha = 1f
         dock.translationY = 0f
@@ -245,5 +269,7 @@ class StateController(
         const val LIFT_SCALE = 0.1f
         /** How far Home slides down under search (measured from iOS). */
         private const val SEARCH_TRAVEL_DP = 56f
+        /** The drawer has faded out by this share of its opening into search. */
+        private const val DRAWER_GONE_BY = 0.6f
     }
 }

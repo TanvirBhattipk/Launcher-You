@@ -1284,8 +1284,13 @@ class AppsSearch(
     /** One frame of [spot]: everything comes from [lift] and the keyboard's live height, so nothing can jump. */
     private fun poseSpot() {
         val h = dp.searchBarHeight
+        // the full screen width, less a small margin, not the app drawer's bar width
+        val side = dp.dpi(SPOT_BAR_SIDE_DP)
+        val barW = (if (width > 0) width else resources.displayMetrics.widthPixels) - 2 * side
         val lp = pill.layoutParams
-        if (lp.width != dp.appsBarWidth || lp.height != h) { lp.width = dp.appsBarWidth; lp.height = h; pill.layoutParams = lp }
+        if (lp.width != barW || lp.height != h) { lp.width = barW; lp.height = h; pill.layoutParams = lp }
+        val flp = field.layoutParams
+        if (flp.width != barW) { flp.width = barW; field.layoutParams = flp }
         val closing = isLifting && !isOpen
         val p = lift.coerceIn(0f, 1.12f)
         val e = p.coerceAtMost(1f)
@@ -1300,7 +1305,7 @@ class AppsSearch(
             if (closeKb > 0f) k = (ime / closeKb).coerceIn(0f, 1f)
             else { k = e; y = lerp(dp.heightPx.toFloat(), barTop(0f, h.toFloat()), e) }
         }
-        pill.x = dp.appsBarSide.toFloat()
+        pill.x = side.toFloat()
         pill.y = y
         pill.scaleX = 1f; pill.scaleY = 1f
         pill.alpha = if (y >= dp.heightPx) 0f else 1f
@@ -1808,6 +1813,8 @@ class AppsSearch(
         private const val BAR_GAP_DP = 10f
         /** [spot]: how long to wait for a keyboard before the bar comes up without one. */
         private const val NO_KEYBOARD_MS = 700L
+        /** [spot]: the bar's margin from each screen edge. */
+        private const val SPOT_BAR_SIDE_DP = 12f
         /** [spot]: how far below their final place the suggestions fade in, and how much further the pull takes them. */
         private const val SPOT_HOLD_DP = 48f
         private const val SPOT_PULL_DP = 80f
