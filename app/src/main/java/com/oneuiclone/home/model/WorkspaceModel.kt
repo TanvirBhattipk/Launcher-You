@@ -298,23 +298,61 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
     var defaultWidgets: List<DefaultWidget> = emptyList()
         private set
 
+    /** System apps first (A–Z), then the others oldest first, so the latest install is at the end. */
+    private fun homeOrder(): List<AppInfo> {
+        fun system(a: AppInfo) = a.activityInfo.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
+        // stable: system apps (all keyed 0) keep the repository's A–Z order
+        return repo.apps.sortedWith(compareBy<AppInfo>({ !system(it) }, { if (system(it)) 0L else it.activityInfo.firstInstallTime }))
+    }
+
     /**
-     * The default layout (4×6, page 1): widgets on top, folders and apps below, and Phone, Messages, Chrome and Camera in
-     * the dock. Each spot holds its app only if it's installed (else it stays empty); the dock closes up. Rows count from the bottom on a shorter grid,
-     * and anything that no longer fits is left out.
+     * Gives every app that has no icon anywhere (Home, dock or a folder) one after the last item on Home, adding pages
+     * as needed. Returns whether anything was added.
      */
+    fun addMissing(cols: Int, rows: Int): Boolean {
+        val have = items.filterIsInstance<HomeItem.App>().mapTo(HashSet()) { it.key }
+        val missing = homeOrder().filter { it.key !in have }
+        if (missing.isEmpty()) return false
+        val last = items.filter { it.container == Container.WORKSPACE }
+            .maxOfOrNull { it.screen * cols * rows + it.y * cols + it.x } ?: -1
+        var cell = last + 1
+        for (a in missing) {
+            while (isOccupied(cell / (cols * rows), cell % cols, cell / cols % rows)) cell++
+            items += HomeItem.App(newId(), a.key, Container.WORKSPACE, cell / (cols * rows), cell % cols, cell / cols % rows)
+            cell++
+        }
+        pageCount = maxOf(pageCount, (cell - 1) / (cols * rows) + 1)
+        return true
+    }
+
+    /** Lays Home's loose app icons out afresh in [homeOrder]; widgets, folders and the dock stay where they are. */
+    fun arrangeAll(cols: Int, rows: Int) {
+        if (repo.apps.isEmpty()) return
+        // keep the layout as it was, for Settings › Restore Home screen layout
+        if (file.exists()) try {
+            snapDir.mkdirs()
+            file.copyTo(File(snapDir, "workspace-${System.currentTimeMillis()}.json"), overwrite = true)
+        } catch (_: Exception) {}
+        items.removeAll { it is HomeItem.App && it.container == Container.WORKSPACE }
+        val have = items.filterIsInstance<HomeItem.App>().mapTo(HashSet()) { it.key }
+        var cell = 0
+        for (a in homeOrder()) {
+            if (a.key in have) continue
+            while (isOccupied(cell / (cols * rows), cell % cols, cell / cols % rows)) cell++
+            items += HomeItem.App(newId(), a.key, Container.WORKSPACE, cell / (cols * rows), cell % cols, cell / cols % rows)
+            cell++
+        }
+        pageCount = maxOf(1, (items.filter { it.container == Container.WORKSPACE }.maxOfOrNull { it.screen } ?: 0) + 1)
+        save()
+    }
+
+    /** First run: Phone, Messages, Chrome and Camera in the dock; [arrangeAll] puts everything else on Home. */
     fun createDefault(cols: Int, rows: Int) {
         ready = true
         items.clear()
         nextId = 1
-        pageCount = 2
-        val used = HashSet<AppKey>()
-        fun app(vararg pkgs: String, label: String? = null): AppInfo? =
-            (pkgs.firstNotNullOfOrNull { repo.findByPackage(it) }
-                ?: label?.let { l -> repo.apps.firstOrNull { it.label.equals(l, ignoreCase = true) } })
-                ?.takeIf { it.key !in used }
-        val top = rows - 6                                              // the 4×6 layout's row 0 on this grid
-        fun fits(x: Int, y: Int, sx: Int = 1, sy: Int = 1) = y + top >= 0 && x + sx <= cols && y + top + sy <= rows
+        pageCount = 1
+        fun app(vararg pkgs: String): AppInfo? = pkgs.firstNotNullOfOrNull { repo.findByPackage(it) }
 
         val dock = listOfNotNull(
             app("com.google.android.dialer") ?: resolve(Intent(Intent.ACTION_DIAL)),
@@ -323,53 +361,7 @@ class WorkspaceModel(private val context: Context, private val repo: AppReposito
             app("com.google.android.GoogleCamera", "com.android.camera", "com.android.camera2", "com.sec.android.app.camera")
                 ?: resolve(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
         ).distinctBy { it.key }
-        dock.forEachIndexed { i, a -> items += HomeItem.App(newId(), a.key, Container.HOTSEAT, 0, i, 0); used += a.key }
-
-        fun place(a: AppInfo?, x: Int, y: Int) {
-            if (a == null || !fits(x, y)) return
-            items += HomeItem.App(newId(), a.key, Container.WORKSPACE, 0, x, y + top); used += a.key
-        }
-        /** A folder of whichever of [apps] are installed: a lone app goes in its spot by itself. */
-        fun folder(title: String, x: Int, y: Int, apps: List<() -> AppInfo?>) {
-            if (!fits(x, y)) return
-            val content = ArrayList<AppInfo>()
-            for (find in apps) find()?.let { content += it; used += it.key }
-            when (content.size) {
-                0 -> return
-                1 -> { used -= content[0].key; place(content[0], x, y) }
-                else -> {
-                    val f = HomeItem.Folder(newId(), title, Container.WORKSPACE, 0, x, y + top)
-                    items += f
-                    content.forEachIndexed { i, a -> items += HomeItem.App(newId(), a.key, Container.FOLDER, 0, 0, 0, f.id, i) }
-                }
-            }
-        }
-
-        folder("Google", 0, 4, listOf(
-            { app("com.google.android.googlequicksearchbox") }, { app("com.google.android.apps.maps") },
-            { app("com.google.android.apps.docs") }, { app("com.google.android.calendar") },
-            { app("com.google.android.keep") }, { app("com.google.android.gm") }, { app("com.google.android.apps.bard") },
-        ))
-        folder("Social", 1, 4, listOf(
-            { app("com.twitter.android") }, { app("com.instagram.barcelona") }, { app("com.facebook.katana") },
-            { app("com.scopely.monopolygo") }, { app("com.zhiliaoapp.musically", "com.ss.android.ugc.trill") },
-        ))
-        place(app("com.t3tools.t3code", label = "T3 Code"), 2, 4)
-        place(app("com.instagram.android"), 3, 4)
-        place(app("com.waze"), 0, 5)
-        place(app("com.google.android.apps.photos"), 2, 5)
-        place(app("com.google.android.apps.youtube.music"), 3, 5)
-
-        defaultWidgets = listOf(
-            DefaultWidget(0, 0, 4, 3, listOf("com.google.android.apps.weather", "com.google.android.googlequicksearchbox"), "weather"),
-            DefaultWidget(0, 3, 2, 1, listOf("com.google.android.settings.intelligence"), "battery"),
-            DefaultWidget(2, 3, 1, 1, listOf(context.packageName), "SplitWidget"),
-        ).filter { fits(it.x, it.y, it.sx, it.sy) }.map { DefaultWidget(it.x, it.y + top, it.sx, it.sy, it.packages, it.classHint) }
-
-        // Page 2: a few more apps so paging can be exercised.
-        repo.apps.filter { it.key !in used }.take(cols * 2).forEachIndexed { i, a ->
-            items += HomeItem.App(newId(), a.key, Container.WORKSPACE, 1, i % cols, i / cols)
-        }
-        save()
+        dock.forEachIndexed { i, a -> items += HomeItem.App(newId(), a.key, Container.HOTSEAT, 0, i, 0) }
+        arrangeAll(cols, rows)
     }
 }
