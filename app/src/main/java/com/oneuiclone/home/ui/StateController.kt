@@ -18,8 +18,8 @@ import kotlin.math.pow
  *  - release: fling if |v| > 1 px/ms, commit if fling or f > 0.4, reverse fling cancels,
  *    duration = max(100, 1200 / max(2, |v|·0.5) · max(0.2, remaining)), cubic / quintic (|v| > 10).
  *
- * [liftHome] (search from Home, "Lift-Off"): Home instead grows toward the viewer, blurs and fades, and the Apps
- * screen's blurred background comes in under it; the search view drives it frame by frame and [settle]s it.
+ * Search from Home is not a state change: [searchLook] moves and blurs the live Home layer while [state] stays HOME,
+ * so the Apps sheet never appears behind search.
  */
 class StateController(
     private val home: View,
@@ -45,8 +45,6 @@ class StateController(
     private var landArmed = false
     private var landVel = 0f
 
-    /** The next transition is Lift-Off (set before [begin]; cleared when it settles). */
-    var liftHome = false
     /**
      * A view held outside Home that still takes Home's growth and blur (not its fade) while the lift runs, so it goes
      * back with Home's content (Home's Search pill, pinned under the search).
@@ -84,7 +82,7 @@ class StateController(
         val remaining = if (commit) 1f - f else f
         val duration = max(100L, ((1200f / max(2f, abs(velocity) * 0.5f)) * max(0.2f, remaining)).toLong())
         val interp = if (abs(velocity) > 10f) Easing.QUINT_OUT else Easing.CUBIC_OUT
-        landArmed = commit && toApps && !liftHome
+        landArmed = commit && toApps
         landVel = if (landArmed) maxOf(velocity, 0f) * 1000f else 0f     // the finger's real speed, for the landing lift
         animateTo(if (commit) 1f else 0f, duration, interp)
     }
@@ -100,7 +98,7 @@ class StateController(
         begin(target == State.APPS)
         dragging = false
         f = 0f
-        landArmed = target == State.APPS && duration == APPS_OPEN_MS && !liftHome   // a button / tap open, not a search crossfade
+        landArmed = target == State.APPS && duration == APPS_OPEN_MS   // a button / tap open
         landVel = 0f
         animateTo(1f, duration, Easing.CUBIC_OUT)
     }
@@ -164,7 +162,6 @@ class StateController(
         apps.setLayerType(View.LAYER_TYPE_NONE, null)
         home.setRenderEffect(null)
         liftCompanion?.setRenderEffect(null)
-        liftHome = false
         // settle exactly
         setScreen(apps, showApps)
         setHomeBehind(showApps)
@@ -192,7 +189,6 @@ class StateController(
 
     private fun apply(progress: Float) {
         f = progress
-        if (liftHome) { applyLift(if (toApps) f else 1f - f); return }
         // iOS-style modal sheet: it rides up from the bottom; Home stays sharp, sinks a little and dims behind it
         val g = if (toApps) f else 1f - f
         apps.scaleX = 1f; apps.scaleY = 1f; apps.alpha = 1f
@@ -211,22 +207,31 @@ class StateController(
         liftCompanion?.let { it.scaleX = s; it.scaleY = s; it.setRenderEffect(null) }
     }
 
-    /** Search from Home (iOS 26 Spotlight): Home recedes to 93 %, fades to 35 % and blurs up to 28 dp as [g] goes 0 → 1. */
-    private fun applyLift(g: Float) {
+    /**
+     * Spotlight's effect on the live Home screen at [g] (0 = Home, 1 = search; a little over 1 on an over-pull).
+     * Everything on Home slides down, [dock] slides on past the bottom edge, and Home blurs up to [blurPx] and fades
+     * to [endAlpha]. The wallpaper is a separate layer and does not move.
+     */
+    fun searchLook(g: Float, dock: View, blurPx: Float, endAlpha: Float) {
         val e = g.coerceIn(0f, 1f)
-        val sc = 1f - LIFT_SINK * e
-        home.scaleX = sc; home.scaleY = sc
-        home.translationY = 0f
-        home.alpha = 1f - 0.65f * e
-        val r = liftBlur * (g / 0.8f).coerceIn(0f, 1f)     // the blur is complete well before the end
+        if (g <= 0f) { clearSearchLook(dock); return }
+        val travel = home.resources.displayMetrics.density * SEARCH_TRAVEL_DP
+        // follows the finger, stiffening as it nears the end; the over-pull gives half as much
+        val shift = travel * ((1f - (1f - e).pow(1.6f)) + max(0f, g - 1f) * 0.5f)
+        home.translationY = shift
+        dock.translationY = max(0f, home.height - dock.top - travel) * e * e
+        home.alpha = 1f - (1f - endAlpha) * e
+        val r = if (liftBlur > 0f) blurPx * e * e * (3f - 2f * e) else 0f
         home.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-        liftCompanion?.let { c ->
-            c.scaleX = sc; c.scaleY = sc
-            c.setRenderEffect(if (r < 0.5f) null else RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-        }
-        apps.scaleX = 1f; apps.scaleY = 1f; apps.translationY = 0f
-        apps.alpha = 0f
-        background.set(BackgroundController.Kind.APPS, e)
+        // the wallpaper blurs on the same curve as Home, without the Apps screen's dark dim
+        background.set(BackgroundController.Kind.HOME_SEARCH, e * e * (3f - 2f * e))
+    }
+
+    fun clearSearchLook(dock: View) {
+        home.translationY = 0f; home.alpha = 1f
+        dock.translationY = 0f
+        home.setRenderEffect(null)
+        background.set(BackgroundController.Kind.NONE, 0f)
     }
 
     companion object {
@@ -238,5 +243,7 @@ class StateController(
         /** How far Home recedes behind a search lift (share of its size). */
         const val LIFT_SINK = 0.07f
         const val LIFT_SCALE = 0.1f
+        /** How far Home slides down under search (measured from iOS). */
+        private const val SEARCH_TRAVEL_DP = 56f
     }
 }

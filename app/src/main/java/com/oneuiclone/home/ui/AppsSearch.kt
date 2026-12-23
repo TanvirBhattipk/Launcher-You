@@ -12,7 +12,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Insets
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.RenderEffect
@@ -20,7 +19,6 @@ import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.Build
@@ -37,8 +35,6 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
-import android.view.WindowInsetsAnimationControlListener
-import android.view.WindowInsetsAnimationController
 import android.view.animation.AnimationUtils
 import android.view.animation.OvershootInterpolator
 import android.view.animation.LinearInterpolator
@@ -86,9 +82,9 @@ import kotlin.math.roundToInt
  * whatever changed just fades in. The result IME "go" opens is highlighted (Pixel launcher): the first app, else a
  * sum or Settings answer, else contact, else the Play Store answer, else the typed query on Google.
  *
- * From Home it opens by Lift-Off ([beginLift]): the launcher feeds it the finger's progress ([setLift]) and then a
- * spring's, and the bar, the results (growing out of the bar from 92%, rising into focus) and the keyboard, which it
- * holds through [requestImeControl], all follow; [endLift] settles it either way.
+ * From Home it is Spotlight ([beginLift]): the launcher moves and blurs the live Home screen and feeds the progress
+ * here ([setLift]) to fade the suggestions in; on commit [raiseKeyboard] brings up the keyboard, whose own frames
+ * carry the bar in and the suggestions up.
  */
 @SuppressLint("ViewConstructor")
 class AppsSearch(
@@ -275,10 +271,21 @@ class AppsSearch(
     private var lift = 0f
     /** Results rise in (1) or drop in / rise away (−1). */
     private var liftSign = 1f
-    /** The keyboard, held so it follows the finger; null until the IME hands it over (or never: it then comes up at the end). */
-    private var imeControl: WindowInsetsAnimationController? = null
-    private var imeCancel: CancellationSignal? = null
-    private var imeTries = 0
+    /**
+     * Spotlight over the live Home screen (opened from Home). [lift] places the suggestions while the gesture runs;
+     * the keyboard's own frames then bring the bar up and carry the suggestions to the top.
+     */
+    private var spot = false
+    /** The keyboard's full height (remembered, then exact); never 0, unlike [kbTarget] once it hides. */
+    private var spotKb = 1f
+    /** The layout has arrived: it stays put even if the keyboard is hidden. */
+    private var spotUp = false
+    private var keyboardAsked = false
+    /** Keyboard height as a close began (0 = it was down, so the close follows [lift] instead). */
+    private var closeKb = 0f
+    /** Stands in for the keyboard when none comes (hardware keyboard, IME refused): 0..1. */
+    private var floorK = 0f
+    private var floorAnim: ValueAnimator? = null
     /**
      * The bar's landing bounce ([bounceBar]): the overshoot asked for (px), until the bar's own spring takes over
      * from the lift; then [bounceAnim] runs that spring (from [bounceD0] px below its rest at [bounceV0] px/s, at
@@ -293,9 +300,6 @@ class AppsSearch(
     private var baseTop = Float.NaN
     private var baseAt = 0L
     private var baseV = Float.NaN
-    /** A keyboard handed over late eases onto the finger's height instead of jumping there. */
-    private var imeBlend = 1f
-    private var imeBlendAnim: ValueAnimator? = null
     /** No blur on low-RAM (Go) phones. */
     private val liftBlurs = !context.getSystemService(android.app.ActivityManager::class.java).isLowRamDevice
     /** Keyboard inset on screen right now (every frame while it animates). */
@@ -343,7 +347,7 @@ class AppsSearch(
 
         override fun onStart(animation: WindowInsetsAnimation, bounds: WindowInsetsAnimation.Bounds): WindowInsetsAnimation.Bounds {
             // a held keyboard (Lift-Off) goes where the finger puts it, not to an end state
-            if (animation.isIme() && isOpen && !isLifting) {
+            if (animation.isIme() && isOpen && (spot || !isLifting)) {
                 // the hierarchy already holds the end state: the keyboard's exact final height
                 val end = rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: bounds.upperBound.bottom
                 // showing: ease onto the exact height on the keyboard's own timing; hiding: ride it down
@@ -369,7 +373,9 @@ class AppsSearch(
             if (!animation.isIme()) return
             imeAnimating = false
             ime = rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+            if (spot && isOpen && ime > 0) spotUp = true
             layoutPill()
+            showCursor()
             checkSettled()
         }
     }
@@ -469,7 +475,7 @@ class AppsSearch(
             // while the keyboard animates these are already its end state; the callback below drives the bar
             if (!imeAnimating) {
                 ime = insets.getInsets(WindowInsets.Type.ime()).bottom
-                if (isOpen && ime > 0) retargetKeyboard(ime.toFloat())
+                if (isOpen && ime > 0) { retargetKeyboard(ime.toFloat()); if (spot && !isLifting) spotUp = true }
                 layoutPill()
                 checkSettled()
             }
@@ -1246,6 +1252,7 @@ class AppsSearch(
 
     private fun layoutPill() {
         if (!::origin.isInitialized) return
+        if (spot) { poseSpot(); return }
         val h = dp.searchBarHeight
         val barW = dp.appsBarWidth
         val lp = pill.layoutParams
@@ -1274,6 +1281,70 @@ class AppsSearch(
         pill.invalidate()
     }
 
+    /** One frame of [spot]: everything comes from [lift] and the keyboard's live height, so nothing can jump. */
+    private fun poseSpot() {
+        val h = dp.searchBarHeight
+        val lp = pill.layoutParams
+        if (lp.width != dp.appsBarWidth || lp.height != h) { lp.width = dp.appsBarWidth; lp.height = h; pill.layoutParams = lp }
+        val closing = isLifting && !isOpen
+        val p = lift.coerceIn(0f, 1.12f)
+        val e = p.coerceAtMost(1f)
+        val still = spotUp && isOpen && !isLifting
+        val gap = dp.dp(BAR_GAP_DP)
+        // the bar sits on the keyboard's top edge; while the keyboard is barely in view the bar is partly below screen
+        var y = dp.heightPx - ime - minOf(ime.toFloat(), h + gap)
+        y = minOf(y, lerp(dp.heightPx.toFloat(), barTop(0f, h.toFloat()), floorK))
+        var k = maxOf(ime / spotKb, floorK).coerceIn(0f, 1f)
+        if (still) { y = barTop(ime.toFloat(), h.toFloat()); k = 1f }
+        if (closing) {
+            if (closeKb > 0f) k = (ime / closeKb).coerceIn(0f, 1f)
+            else { k = e; y = lerp(dp.heightPx.toFloat(), barTop(0f, h.toFloat()), e) }
+        }
+        pill.x = dp.appsBarSide.toFloat()
+        pill.y = y
+        pill.scaleX = 1f; pill.scaleY = 1f
+        pill.alpha = if (y >= dp.heightPx) 0f else 1f
+        backdrop.alpha = e * e * (3f - 2f * e)
+        // the suggestions are one block: they fade in low, follow the pull, then ride up with the keyboard
+        content.alpha = ((p - 0.2f) / 0.65f).coerceIn(0f, 1f)
+        content.translationY = dp.dp(SPOT_HOLD_DP + SPOT_PULL_DP * p) * (1f - k)
+        barFill = barSpec.tint(context)
+        glyph.color = barStyle.hint
+        field.setHintTextColor(barStyle.hint)
+        pill.invalidate()
+    }
+
+    /** The gesture committed: bring up the keyboard, and with it the bar. */
+    fun raiseKeyboard() {
+        if (!isOpen || !spot || keyboardAsked) return
+        keyboardAsked = true
+        keyboardComing = false
+        field.requestFocus()
+        askForKeyboard()
+        main.postDelayed(noKeyboard, NO_KEYBOARD_MS)
+    }
+
+    /** The finger reversed after [raiseKeyboard]. */
+    fun lowerKeyboard() {
+        if (!spot || !keyboardAsked) return
+        keyboardAsked = false
+        spotUp = false
+        main.removeCallbacks(keyboardRetry)
+        main.removeCallbacks(noKeyboard)
+        floorAnim?.cancel(); floorK = 0f
+        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
+    }
+
+    private fun raiseWithoutKeyboard() {
+        floorAnim?.cancel()
+        floorAnim = ValueAnimator.ofFloat(floorK, 1f).apply {
+            duration = Easing.IME_DURATION
+            interpolator = Easing.IME
+            addUpdateListener { floorK = it.animatedValue as Float; layoutPill() }
+            start()
+        }
+    }
+
     /** Results run from under the bar to just above the keyboard (or the navigation bar). */
     private fun updateContentInset() {
         val lp = content.layoutParams as LayoutParams
@@ -1293,6 +1364,7 @@ class AppsSearch(
     private fun retargetKeyboard(h: Float, duration: Long = Easing.IME_DURATION) {
         if (h == kbTarget) return
         kbTarget = h
+        if (h > 0f) spotKb = h
         kbAnim?.cancel()
         updateContentInset()
         if (isOpen) render()                           // more or less room: refit
@@ -1314,7 +1386,7 @@ class AppsSearch(
     private val settled = Runnable {
         val now = rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
         // not while the finger holds it (Lift-Off) or it moves, and only for our own field
-        if (isOpen && !isLifting && imeControl == null && !imeAnimating && field.hasFocus() && now > 0 && now == ime) keyboardSpot.sample(now)
+        if (isOpen && !isLifting && !imeAnimating && field.hasFocus() && now > 0 && now == ime) keyboardSpot.sample(now)
     }
 
     /** The bar starts rising: with the keyboard ([duration] and [interpolator] are its own), or without one after a wait. */
@@ -1334,7 +1406,9 @@ class AppsSearch(
     }
 
     /** No keyboard came up (hardware keyboard, IME refused): settle at the bottom rather than float. */
-    private val noKeyboard = Runnable { if (isOpen && ime == 0 && !imeAnimating) retargetKeyboard(0f) }
+    private val noKeyboard = Runnable {
+        if (isOpen && ime == 0 && !imeAnimating) { if (spot) raiseWithoutKeyboard() else retargetKeyboard(0f) }
+    }
 
     /** The opening choreography is running ([poseOpen]). */
     private var posing = false
@@ -1376,6 +1450,8 @@ class AppsSearch(
         picks = sources.picks()
         origin = from
         isOpen = true
+        spot = false
+        backdrop.liveHome = false
         visibility = VISIBLE
         kb = rememberedKeyboard(); kbTarget = kb
         // the bar no longer rides the keyboard up: it comes in from the top with the suggestions
@@ -1489,35 +1565,36 @@ class AppsSearch(
     val liftTravel get() = dp.dp(260f)
 
     /**
-     * Opens from Home's pill like [open], but nothing moves on its own: [setLift] places the bar, the results and the
-     * keyboard until [endLift]. [fromAbove]: a swipe down, so the results drop in instead of rising.
+     * Opens over the live Home screen: [setLift] follows the gesture, [raiseKeyboard] starts the second stage and
+     * [endLift] settles it. [fromAbove] is kept for the launcher's swipe-up variant; both look the same.
      */
     fun beginLift(from: Origin, fromAbove: Boolean = false) {
         sources.snapshot.let { scores = it.scores; suggested = it.contacts }
         picks = sources.picks()
-        riseDriven = false                                       // the finger places the bar
+        riseDriven = false
         anim?.cancel()
         origin = from
         isOpen = true
         isLifting = true
-        liftSign = if (fromAbove) -1f else 1f
+        spot = true
+        spotUp = false
+        keyboardAsked = false
+        floorK = 0f
+        lift = 0f
+        f = 0f
+        backdrop.liveHome = true
         visibility = VISIBLE
-        kb = rememberedKeyboard(); kbTarget = kb
+        kb = rememberedKeyboard(); kbTarget = kb; spotKb = kb.coerceAtLeast(1f)
         updateContentInset()
         opening = true
         filter("")
         opening = false
         content.animate().cancel()
-        content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f; content.translationY = 0f
-        posing = true
-        poseOpen(0f)
-        setLift(0f)
+        content.scaleX = 1f; content.scaleY = 1f
+        posing = false
+        resetPose()
         field.isCursorVisible = false
-        field.requestFocus()
-        keyboardComing = false
-        imeTries = 0
-        // the IME only takes the field a frame or two after focus
-        main.post { requestImeControl() }
+        setLift(0f)
     }
 
     /** Lift-Off back to Home: [setLift] runs down to 0, then [endLift]. [away]: a swipe up closed it, so the results rise away. */
@@ -1525,8 +1602,11 @@ class AppsSearch(
         if (!isOpen) return
         anim?.cancel()
         origin = to
-        shutDown()
+        closeKb = ime.toFloat()
+        spotUp = false
+        floorAnim?.cancel(); floorK = 0f
         isLifting = true
+        shutDown()
         // opened by tap and still rising: the finger takes over from wherever the bar is
         if (riseDriven) { riseAnim?.cancel(); riseAnim = null; riseDriven = false; f = minOf(f, rise) }
         lift = f
@@ -1541,8 +1621,6 @@ class AppsSearch(
         lift = p
         f = p.coerceIn(0f, 1f)
         layoutPill()
-        // the suggestions and the bar rise together ([poseOpen]), driven by the finger and then the spring
-        steerKeyboard(p)
     }
 
     private fun liftFocus(p: Float) = 1f - (1f - p.coerceIn(0f, 1f)).pow(2.2f)
@@ -1553,14 +1631,11 @@ class AppsSearch(
         if (!isLifting) return
         if (open && isOpen) {
             isLifting = false
-            clearLiftLook()
-            f = 1f; layoutPill()
-            bounceWant = 0f                                          // landed without the bar taking over: no late bounce
-            imeBlendAnim?.cancel()
-            val c = imeControl
-            if (c != null) c.finish(true)
-            else { imeCancel?.cancel(); askForKeyboard() }          // never got hold of it: it comes up on its own
-            main.postDelayed(noKeyboard, 2500)
+            f = 1f
+            bounceWant = 0f
+            raiseKeyboard()                                          // already on its way after a released drag
+            if (ime > 0 && !imeAnimating) spotUp = true
+            layoutPill()
             showCursor()
             return
         }
@@ -1653,68 +1728,17 @@ class AppsSearch(
         field.isCursorVisible = true
     }
 
-    /** Lets go of a lift part-way (a held keyboard goes back down). */
+    /** Lets go of a lift part-way. */
     private fun dropLift() {
         isLifting = false
-        imeBlendAnim?.cancel()
+        floorAnim?.cancel()
         clearLiftLook()
-        val c = imeControl
-        if (c != null) c.finish(false) else imeCancel?.cancel()
     }
 
     private fun clearLiftLook() {
         posing = false; resetPose()
         content.setRenderEffect(null)
         content.scaleX = 1f; content.scaleY = 1f; content.translationY = 0f; content.alpha = 1f
-    }
-
-    /**
-     * Takes hold of the keyboard so it follows the finger. The IME refuses until it serves the field (a frame or two
-     * after focus), so a refusal is retried for a while; without it the keyboard comes up by itself at [endLift].
-     */
-    private fun requestImeControl() {
-        if (!isLifting || !isOpen || imeControl != null || imeCancel != null) return
-        val wic = windowInsetsController ?: return
-        val cancel = CancellationSignal()
-        imeCancel = cancel
-        wic.controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1L, LinearInterpolator(), cancel,
-            object : WindowInsetsAnimationControlListener {
-                override fun onReady(controller: WindowInsetsAnimationController, types: Int) {
-                    if (!isLifting) { controller.finish(isOpen); return }
-                    // no height to give it (not laid out yet, or a floating keyboard): let it come up by itself
-                    if (controller.shownStateInsets.bottom <= 0) { controller.finish(true); return }
-                    imeControl = controller
-                    keyboardComing = true
-                    retargetKeyboard(controller.shownStateInsets.bottom.toFloat())
-                    imeBlendAnim?.cancel()
-                    imeBlend = 0f
-                    imeBlendAnim = ValueAnimator.ofFloat(0f, 1f).apply {
-                        duration = if (lift < 0.1f) 0L else IME_BLEND_MS
-                        interpolator = Easing.IME
-                        addUpdateListener { imeBlend = it.animatedValue as Float; if (isLifting) steerKeyboard(lift) }
-                        start()
-                    }
-                }
-
-                override fun onFinished(controller: WindowInsetsAnimationController) {
-                    imeControl = null; imeCancel = null
-                }
-
-                override fun onCancelled(controller: WindowInsetsAnimationController?) {
-                    imeControl = null; imeCancel = null
-                    if (isLifting && isOpen && ++imeTries < IME_CONTROL_TRIES) main.postDelayed({ requestImeControl() }, 50)
-                }
-            })
-    }
-
-    /** The held keyboard rises over 5–60% of the lift, never over the bar (which rests 12 dp above it). */
-    private fun steerKeyboard(p: Float) {
-        val c = imeControl ?: return
-        val full = c.shownStateInsets.bottom.toFloat()
-        val t = ((p - 0.05f) / 0.55f).coerceIn(0f, 1f)
-        val room = dp.heightPx - (pill.y + pill.layoutParams.height) - dp.dp(12f)
-        val inset = minOf(full * t * t * (3 - 2 * t) * imeBlend, room).coerceIn(0f, full)
-        c.setInsetsAndAlpha(Insets.of(0, 0, 0, inset.roundToInt()), 1f, if (full > 0f) inset / full else 1f)
     }
 
     private fun animateTo(to: Float, durationMs: Long? = null, end: (() -> Unit)? = null) {
@@ -1782,9 +1806,11 @@ class AppsSearch(
         private const val LIFT_BLUR_DP = 9f
         /** Gap between the search bar and the keyboard. */
         private const val BAR_GAP_DP = 10f
-        /** Requests for the keyboard, 50 ms apart, before it is left to come up by itself. */
-        private const val IME_CONTROL_TRIES = 12
-        private const val IME_BLEND_MS = 180L
+        /** [spot]: how long to wait for a keyboard before the bar comes up without one. */
+        private const val NO_KEYBOARD_MS = 700L
+        /** [spot]: how far below their final place the suggestions fade in, and how much further the pull takes them. */
+        private const val SPOT_HOLD_DP = 48f
+        private const val SPOT_PULL_DP = 80f
         /**
          * [bounceBar]'s landing spring (stiffness ~1000, ζ 0.7): firm enough that the bar takes itself over while
          * still moving fast (2–3 px/ms on a Pixel 10 Pro XL) and peaks before the keyboard stops; one overshoot, no

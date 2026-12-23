@@ -156,6 +156,13 @@ class DrawerSheet(
     /** A tap on the dimmed strip above the sheet. */
     var onTapOutside: (() -> Unit)? = null
 
+    /**
+     * Search over the live Home screen: only the translucent tint is drawn. Home itself (moved and blurred by
+     * [StateController.searchLook]) shows through, so no wallpaper copy may cover it.
+     */
+    var liveHome = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     private val painter = PrismalPainter()
     private val rect = RectF()
     private val path = Path()
@@ -193,6 +200,7 @@ class DrawerSheet(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (liveHome) { canvas.drawColor(spec.tint(context)); return }
         val s = SheetStyle.of(context, spec.tintOpacity)
         at.reset(); transformMatrixToGlobal(at)
         val radius = spec.radiusPx(resources.displayMetrics.density)

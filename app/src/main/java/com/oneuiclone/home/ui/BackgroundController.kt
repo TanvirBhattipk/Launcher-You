@@ -33,6 +33,7 @@ class BackgroundController(
         WIDGETS(1f, 0.25f),
         QUICK_OPEN(1f, 0.20f),    // the Bubble & Split panel, Home faded out behind it
         SEARCH(1f, 0.25f),        // App search: the same glass as the Apps screen, with its own blur and transparency
+        HOME_SEARCH(1f, 0f),      // Spotlight over the live Home: App search's wallpaper blur, no dim or tone curve
     }
 
     private val wm = activity.getSystemService(WindowManager::class.java)
@@ -67,11 +68,12 @@ class BackgroundController(
 
     private fun glass(k: Kind) = pixelDrawer && (k == Kind.APPS || k == Kind.SEARCH)
     private fun blurOf(k: Kind) = when {
+        k == Kind.HOME_SEARCH -> searchBlur
         !glass(k) -> k.blurFactor
         else -> 0f                     // the sheet blurs itself; nothing behind it is blurred
     }
-    private fun dimOf(k: Kind) = if (glass(k)) SHEET_DIM else k.dim
-    private fun curveOf(k: Kind) = if (glass(k)) 0f else k.blurFactor.coerceAtMost(1f)
+    private fun dimOf(k: Kind) = if (glass(k)) SHEET_DIM else k.dim   // HOME_SEARCH: 0
+    private fun curveOf(k: Kind) = if (glass(k) || k == Kind.HOME_SEARCH) 0f else k.blurFactor.coerceAtMost(1f)
 
     fun attach() {
         wm.addCrossWindowBlurEnabledListener(listener)
@@ -125,7 +127,7 @@ class BackgroundController(
         }
         // tone curve only where One UI applies the wallpaper blur view
         scrim.curveAlpha = (p * curveOf(kind) + q * curveOf(from)) * 0.256f
-        val fallbackExtra = if (!blurEnabled && !glass(kind)) 0.2f else 0f
+        val fallbackExtra = if (!blurEnabled && !glass(kind) && kind != Kind.HOME_SEARCH) 0.2f else 0f
         val shown = p + (if (from != Kind.NONE) q else 0f)
         scrim.dimAlpha = dim * 0xA6 / 255f + shown * fallbackExtra
         scrim.invalidate()
