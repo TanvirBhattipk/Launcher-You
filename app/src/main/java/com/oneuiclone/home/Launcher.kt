@@ -482,7 +482,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 search?.takeIf { it.isOpen }?.let {
                     liftSpring?.cancel(); liftSpring = null
                     liftTracking = false; liftClosing = false; searchLift = false
-                    state.clearSearchLook(hotseat)
+                    clearSearchLooks()
                     it.visibility = View.INVISIBLE; it.close()
                 }
                 if (search == null) restoreAppsChrome()
@@ -2746,6 +2746,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      */
     private fun openSearch(fromHome: Boolean = false, fromAbove: Boolean = false, follow: Boolean = false) {
         if (search != null) return
+        if (!fromHome && state.isTransitioning) return
         if (fromHome && (state.state != StateController.State.HOME || state.isTransitioning || edit.isActive ||
                 folders.isOpen || drag.isDragging || popup != null)) return
         val origin = if (fromHome) homeSearchOrigin() else drawerSearchOrigin()
@@ -2773,7 +2774,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 activity.requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), LauncherActivity.REQUEST_CONTACTS)
             },
             canSwipeHome = { !drag.isDragging && popup == null && homeMenu == null && dragArmed?.isAttachedToWindow != true },
-            onSwipeHome = { closeSearch(toHome = true) },
+            onSwipeHome = { closeSearch() },
             // with Swipe down for search a swipe up undoes it (the Apps screen is a swipe up from Home)
             onSwipeUp = { closeSearch(lift = true) },
             onDismiss = { closeSearch() },
@@ -2790,27 +2791,19 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         root.addView(s, root.indexOfChild(overlay), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         search = s
         searchFromHome = fromHome
-        searchPill.visibility = View.INVISIBLE
         if (com.oneuiclone.home.ui.SheetStyle.light(activity, glassSpecs.search.tintOpacity)) {
             // dark status bar icons over search's light backdrop
             @Suppress("DEPRECATION")
             activity.window.decorView.systemUiVisibility = activity.window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         }
         shareSearchBackground(1f, animate = !fromHome)
-        if (fromHome) {
-            // Home stays composed, its Search button included: the search bar comes up with the keyboard instead
-            s.requestApplyInsets()
-            liftSpring?.cancel(); liftSpring = null
-            searchLift = true; liftClosing = false
-            s.beginLift(origin, fromAbove)
-            applyLift(0f)
-            if (!follow) { springLift(1f); s.raiseKeyboard() }
-            return
-        } else {
-            appsScroll.animate().alpha(0f).setDuration(200).start()
-        }
+        // one opening from everywhere: what's on screen stays composed and recedes, its search pill with it
         s.requestApplyInsets()
-        s.open(origin, fromAbove)
+        liftSpring?.cancel(); liftSpring = null
+        searchLift = true; liftClosing = false
+        s.beginLift(origin, fromAbove)
+        applyLift(0f)
+        if (!follow) { springLift(1f); s.raiseKeyboard() }
     }
 
     fun onContactsPermission(granted: Boolean) { search?.onContactsPermission(granted) }
@@ -2844,6 +2837,9 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     /** The open search came in by Lift-Off, so it goes back to Home the same way; [liftClosing] while it does. */
     private var searchLift = false
     private var liftClosing = false
+    private fun clearSearchLooks() {
+        if (searchFromHome) state.clearSearchLook(hotseat) else state.clearDrawerSearchLook(hotseat)
+    }
 
     /** Finger travel for the whole lift: the bar rises at 0.9× the finger (at least 180 dp). */
     private fun liftDistance() = maxOf(dp.dp(180f), (search?.liftTravel ?: 0f) / 0.9f)
@@ -2854,7 +2850,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val spec = glassSpecs.search
         val blur = spec[com.oneuiclone.home.ui.PrismalParam.BLUR] / 100f * 28f * dp.density
         val behind = (spec[com.oneuiclone.home.ui.PrismalParam.HOME_BEHIND] / 100f).coerceIn(0.35f, 1f)
-        state.searchLook(p, hotseat, blur, behind)
+        if (searchFromHome) state.searchLook(p, hotseat, blur, behind)
+        else state.drawerSearchLook(p, hotseat, blur, behind)
         search?.setLift(p)
     }
 
@@ -2948,7 +2945,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val s = search
         if (opened && !liftClosing) { s?.endLift(true); return }
         liftClosing = false; searchLift = false
-        state.clearSearchLook(hotseat)
+        clearSearchLooks()
         s?.endLift(false)
     }
 
@@ -2960,7 +2957,16 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     private fun closeSearch(toHome: Boolean = searchFromHome, lift: Boolean = false) {
         val s = search ?: return
         if (searchLift) {
-            // opened over Home: whatever closes it, the opening runs backwards from wherever it has got to
+            // whatever closes it, the opening runs backwards from wherever it has got to
+            if (toHome && !searchFromHome) {
+                // Home is already behind search: drop the drawer now, so the close runs straight back to Home
+                state.clearDrawerSearchLook(hotseat)
+                search = null                        // so the state change doesn't close search by itself
+                state.setImmediate(StateController.State.HOME)
+                search = s
+                searchFromHome = true
+                applyLift(lift)
+            }
             if (liftClosing || !(s.isOpen || s.isLifting)) return
             liftClosing = true; liftTracking = false
             s.beginLiftClose(homeSearchOrigin(), away = lift)
