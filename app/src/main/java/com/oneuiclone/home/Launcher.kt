@@ -2965,7 +2965,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 state.setImmediate(StateController.State.HOME)
                 search = s
                 searchFromHome = true
-                applyLift(lift)
+                applyLift(this.lift)
             }
             if (liftClosing || !(s.isOpen || s.isLifting)) return
             liftClosing = true; liftTracking = false
