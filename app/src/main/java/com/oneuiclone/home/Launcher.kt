@@ -150,8 +150,8 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
          * 1–2 frames or slam through 1.0 into the clamp without playing the animation.
          */
         private const val LIFT_MAX_DRAG_RATE = 6f
-        /** iOS 26 Spotlight: spring(dampingRatio 0.84, stiffness 380); it settles with a small overshoot of its own. */
-        private const val LIFT_DAMPING = 0.84f
+        /** Spotlight's spring: near critically damped, so there is next to no overshoot. */
+        private const val LIFT_DAMPING = 0.92f
         private const val LIFT_MAX_SPRING_VELOCITY = 8f
         /** The bar's landing bounce: none below 0.0015 progress/ms, the full 8 dp from 0.01/ms. */
         private const val LIFT_BOUNCE_FROM = 0.0015f
@@ -479,7 +479,12 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 appsScroll.scrollTo(0, 0)
                 // Home was reached without the search closing first (a result dragged out, an app's return):
                 // the bar isn't part of either screen, so it goes at once
-                search?.takeIf { it.isOpen }?.let { it.visibility = View.INVISIBLE; it.close() }
+                search?.takeIf { it.isOpen }?.let {
+                    liftSpring?.cancel(); liftSpring = null
+                    liftTracking = false; liftClosing = false; searchLift = false
+                    state.clearSearchLook(hotseat)
+                    it.visibility = View.INVISIBLE; it.close()
+                }
                 if (search == null) restoreAppsChrome()
             }
         }
@@ -2793,16 +2798,13 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         }
         shareSearchBackground(1f, animate = !fromHome)
         if (fromHome) {
-            homeSearch.visibility = View.INVISIBLE
-            appsScroll.animate().cancel(); appsScroll.alpha = 0f; appsScroll.translationY = 0f
+            // Home stays composed, its Search button included: the search bar comes up with the keyboard instead
             s.requestApplyInsets()
             liftSpring?.cancel(); liftSpring = null
             searchLift = true; liftClosing = false
-            state.liftHome = true
-            state.begin(true)
             s.beginLift(origin, fromAbove)
             applyLift(0f)
-            if (!follow) springLift(1f)
+            if (!follow) { springLift(1f); s.raiseKeyboard() }
             return
         } else {
             appsScroll.animate().alpha(0f).setDuration(200).start()
@@ -2848,7 +2850,11 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
 
     private fun applyLift(p: Float) {
         lift = p
-        state.drag(if (liftClosing) 1f - p else p)
+        // the App search sliders: its own blur, and how much of Home stays behind it
+        val spec = glassSpecs.search
+        val blur = spec[com.oneuiclone.home.ui.PrismalParam.BLUR] / 100f * 28f * dp.density
+        val behind = (spec[com.oneuiclone.home.ui.PrismalParam.HOME_BEHIND] / 100f).coerceIn(0.35f, 1f)
+        state.searchLook(p, hotseat, blur, behind)
         search?.setLift(p)
     }
 
@@ -2893,6 +2899,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
         val open = pv > LIFT_FLICK || (pv > -LIFT_BACK_FLICK && liftRaw > LIFT_COMMIT)
         // the harder the swipe, the more the bar overshoots when it lands (none for a slow let-go)
         val bounce = if (open) ((pv - LIFT_BOUNCE_FROM) / LIFT_BOUNCE_RANGE).coerceIn(0f, 1f) else 0f
+        if (open) search?.raiseKeyboard() else search?.lowerKeyboard()
         springLift(if (open) 1f else 0f, pv * 1000f, bounce)
     }
 
@@ -2939,11 +2946,10 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
     /** The lift has landed: search open over the Apps screen, or back on Home (after a close, or let go early). */
     private fun liftDone(opened: Boolean) {
         val s = search
-        when {
-            liftClosing -> { liftClosing = false; searchLift = false; s?.endLift(false); state.settle(true) }
-            opened -> { state.settle(true); s?.endLift(true) }
-            else -> { searchLift = false; s?.endLift(false); state.settle(false) }
-        }
+        if (opened && !liftClosing) { s?.endLift(true); return }
+        liftClosing = false; searchLift = false
+        state.clearSearchLook(hotseat)
+        s?.endLift(false)
     }
 
     /**
@@ -2953,22 +2959,15 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
      */
     private fun closeSearch(toHome: Boolean = searchFromHome, lift: Boolean = false) {
         val s = search ?: return
-        if (s.isLifting) {
-            if (liftClosing) return
-            // still lifting in: a result was tapped (it lands open first), or it goes back Home the way it came
-            if (toHome) { liftTracking = false; springLift(0f); return }
-            landLift()
-        }
-        if (!s.isOpen) return
-        if (toHome && searchLift && state.state == StateController.State.APPS && !state.isTransitioning) {
-            liftClosing = true
-            state.liftHome = true
-            state.begin(false)
+        if (searchLift) {
+            // opened over Home: whatever closes it, the opening runs backwards from wherever it has got to
+            if (liftClosing || !(s.isOpen || s.isLifting)) return
+            liftClosing = true; liftTracking = false
             s.beginLiftClose(homeSearchOrigin(), away = lift)
-            applyLift(1f)
             springLift(0f)
             return
         }
+        if (!s.isOpen) return
         if (toHome) {
             s.close(homeSearchOrigin(), lift)
             if (state.state == StateController.State.APPS || state.isTransitioning)
@@ -2978,29 +2977,6 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
             shareSearchBackground(0f)
             s.close(drawerSearchOrigin(), lift)
         }
-    }
-
-    /**
-     * A second swipe up: search gives way to the Apps screen (already underneath). The bar settles into the
-     * apps-screen pill while the grid fades and slides up just as search's results came in.
-     */
-    private fun searchToApps() {
-        val s = search ?: return
-        // a quick second swipe can come while search is still springing in: land it and carry on
-        if (s.isLifting) { if (liftClosing) return; landLift() }
-        if (!s.isOpen) return
-        searchFromHome = false
-        searchLift = false
-        shareSearchBackground(0f)
-        if (state.state != StateController.State.APPS) state.goTo(StateController.State.APPS, com.oneuiclone.home.ui.AppsSearch.MORPH_MS)
-        for (v in listOf<View>(appsScroll)) {
-            v.animate().cancel()
-            v.alpha = 0f
-            v.translationY = dp.dp(com.oneuiclone.home.ui.AppsSearch.OPEN_RISE_DP)
-            v.animate().alpha(1f).translationY(0f).setDuration(com.oneuiclone.home.ui.AppsSearch.OPEN_MS)
-                .setInterpolator(Easing.IME).start()
-        }
-        s.close(drawerSearchOrigin())
     }
 
     /** Icons: icon style, size and labels. Opened like an app, as Settings is. */
@@ -3085,7 +3061,7 @@ class Launcher(val activity: LauncherActivity) : AppRepository.Listener {
                 if (liftTracking) {
                     vt?.computeCurrentVelocity(1)
                     val vy = vt?.yVelocity ?: 0f
-                    if (ev.actionMasked == MotionEvent.ACTION_CANCEL) { liftTracking = false; springLift(0f) }
+                    if (ev.actionMasked == MotionEvent.ACTION_CANCEL) { liftTracking = false; search?.lowerKeyboard(); springLift(0f) }
                     else { dragLift(ev.y); releaseLift(if (liftFromAbove) vy else -vy) }
                 }
                 if (tracking) {
