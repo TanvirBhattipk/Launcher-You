@@ -150,7 +150,7 @@ class IconThemeActivity : OneUiPage() {
         }
     }
 
-    /** App labels: a button each for Home and the Apps screen, lit while that screen shows them. */
+    /** App labels: a button for Home, lit while it shows them. */
     private fun labelButtons() {
         val c = current ?: return
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18f), dp(10f), dp(18f), dp(16f)) }
@@ -180,8 +180,6 @@ class IconThemeActivity : OneUiPage() {
         }
         row.addView(button("Homescreen", prefs.homeLabels) { prefs.homeLabels = it; refreshAll() },
             LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(6f) })
-        row.addView(button("AppsScreen", prefs.appsLabels) { prefs.appsLabels = it },
-            LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginStart = dp(6f) })
         column.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10f) })
         register("App labels", column)
         c.addView(column)
@@ -210,7 +208,7 @@ class IconThemeActivity : OneUiPage() {
         }
         groupHeader("Icon theme")
         card {
-            toggle("Dark icons", "Every app on a dark plate, on Home, the Apps screen and search.", prefs.darkIcons) {
+            toggle("Dark icons", "Every app on a dark plate, on Home and in search.", prefs.darkIcons) {
                 prefs.darkIcons = it; refreshAll()
             }
         }

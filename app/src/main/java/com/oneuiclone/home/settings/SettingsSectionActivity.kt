@@ -136,11 +136,9 @@ class SettingsSectionActivity : ComposePage() {
     }
     private fun layoutPage() {
         gridTiles("Home screen grid", prefs.homeCols, prefs.homeRows) { (c, r) -> prefs.homeCols = c; prefs.homeRows = r }
-        gridTiles("Apps screen grid", prefs.appsCols, prefs.appsRows) { (c, r) -> prefs.appsCols = c; prefs.appsRows = r }
         groupHeader("Home screen")
         card {
             toggle("Hide search bar on Home screen", "Remove the Search button from the Home screen.", prefs.hideSearchRow) { prefs.hideSearchRow = it }
-            toggle("Add new apps to Home screen", null, prefs.addNewApps) { prefs.addNewApps = it }
             toggle("Lock Home screen layout", "Prevent items on the Home screen from being removed or repositioned.", prefs.lockLayout) { prefs.lockLayout = it }
         }
         card { linkRow("Restore an earlier layout", "In Backup & advanced", RowIcon(Glyphs.RESTORE)) { open(BACKUP, "Restore Home screen layout") } }
@@ -167,10 +165,9 @@ class SettingsSectionActivity : ComposePage() {
         }
         groupHeader("Layout")
         card {
-            valueSlider("Home screen icons top padding", prefs.homePadTop, 0, 56, " dp") { prefs.homePadTop = it }
-            valueSlider("Home screen icons bottom padding", prefs.homePadBottom, 0, 56, " dp") { prefs.homePadBottom = it }
-            valueSlider("Icon side margin (Home, dock, Apps screen)", prefs.stSide, -24, 40, " dp") { prefs.stSide = it }
-            valueSlider("Apps screen icon spacing", prefs.appsIconSpacing, 0, 40, " dp") { prefs.appsIconSpacing = it }
+            valueSlider("Home screen icons top padding", prefs.homePadTop, -40, 56, " dp") { prefs.homePadTop = it }
+            valueSlider("Home screen icons bottom padding", prefs.homePadBottom, -40, 56, " dp") { prefs.homePadBottom = it }
+            valueSlider("Icon side margin (Home, dock)", prefs.stSide, -24, 40, " dp") { prefs.stSide = it }
             valueSlider("Dock icons position (up +, down −)", prefs.dockIconLift, -24, 40, " dp") { prefs.dockIconLift = it }
         }
     }
@@ -178,14 +175,14 @@ class SettingsSectionActivity : ComposePage() {
     // ---------------------------------------------------------------- Gestures
 
     /**
-     * Swipe down: Notification panel, Search or Nothing; swipe up: Apps screen or Search. The same five combinations
+     * Swipe down: Notification panel, Search or Nothing; swipe up: Search or Nothing. The same five combinations
      * as the three old switches (Swipe down for search took over both others, so up = Search is greyed then), saved
      * to the same keys as those switches did.
      */
     private fun gesturesPage() {
         intro("What swiping on an empty part of your Home screen does.")
         val down = when { prefs.swipeDownSearch -> 1; prefs.swipeDownNotifications -> 0; else -> 2 }
-        val up = if (!prefs.swipeDownSearch && prefs.swipeUpSearch) 1 else 0
+        val up = if (!prefs.swipeDownSearch && prefs.swipeUpSearch) 0 else 1
         groupHeader("Swipe down")
         card {
             val glyphs = listOf(Glyphs.BELL, Glyphs.SEARCH, Glyphs.BLOCK)
@@ -202,16 +199,16 @@ class SettingsSectionActivity : ComposePage() {
         }
         groupHeader("Swipe up")
         card {
-            val glyphs = listOf(Glyphs.APPS, Glyphs.SEARCH)
-            // Search is offered only while swipe down doesn't open search (then swipe up always opens the Apps screen)
-            pictureTiles(listOf("Apps screen", "Search"), up, 52f, 92f,
-                disabled = if (prefs.swipeDownSearch) setOf(1) else emptySet(),
+            val glyphs = listOf(Glyphs.SEARCH, Glyphs.BLOCK)
+            // Search is offered only while swipe down doesn't open search
+            pictureTiles(listOf("Search", "Nothing"), up, 52f, 92f,
+                disabled = if (prefs.swipeDownSearch) setOf(0) else emptySet(),
                 draw = { i, c, w, h, on -> drawSwipe(c, w, h, glyphs[i], down = false, on = on) }) { i ->
-                prefs.swipeUpSearch = i == 1
-                if (i == 1) prefs.swipeDownSearch = false
+                prefs.swipeUpSearch = i == 0
+                if (i == 0) prefs.swipeDownSearch = false
                 build()
             }
-            note("When swipe down opens search, swipe up always opens the Apps screen.")
+            note("When swipe down opens search, swipe up does nothing.")
         }
     }
 

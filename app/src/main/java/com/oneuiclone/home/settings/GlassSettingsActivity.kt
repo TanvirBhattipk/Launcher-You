@@ -63,7 +63,7 @@ class GlassSettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val key = intent.getStringExtra(EXTRA_SURFACE)
-        val surface = PrismalSurface.values().firstOrNull { it.key == key } ?: PrismalSurface.APPS
+        val surface = PrismalSurface.values().firstOrNull { it.key == key } ?: PrismalSurface.SEARCH
         val prefs = Prefs(this)
         setContent {
             val context = LocalContext.current

@@ -177,7 +177,7 @@ class StylePreview(private val activity: Activity) {
     fun dockHeight(outWidth: Int): Int = (outWidth * profile(100).hotseatRect.height() / width.toFloat()).toInt()
 
     private fun profile(iconScale: Int) = DeviceProfile(width, height, activity.resources.displayMetrics.density, insets,
-        homeCols = prefs.homeCols, homeRows = prefs.homeRows, appsCols = prefs.appsCols, appsRows = prefs.appsRows,
+        homeCols = prefs.homeCols, homeRows = prefs.homeRows, appsCols = prefs.homeCols, appsRows = prefs.homeRows,
         iconScale = iconScale / 100f)
 
     /**

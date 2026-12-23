@@ -161,7 +161,7 @@ class SettingsActivity : ComposePage() {
         val down = when { prefs.swipeDownSearch -> "search"; prefs.swipeDownNotifications -> "notifications"; else -> "nothing" }
         val gestures = "Down: $down" + if (!prefs.swipeDownSearch && prefs.swipeUpSearch) " · Up: search" else ""
         tilePair(
-            tile(Glyphs.APPS, "Layout", "${prefs.homeCols}×${prefs.homeRows} · Apps ${prefs.appsCols}×${prefs.appsRows}") { openSection(SettingsSectionActivity.LAYOUT) },
+            tile(Glyphs.APPS, "Layout", "${prefs.homeCols}×${prefs.homeRows}") { openSection(SettingsSectionActivity.LAYOUT) },
             tile(Glyphs.TOUCH, "Gestures", gestures) { openSection(SettingsSectionActivity.GESTURES) })
         card {
             linkRow("Search", "Contacts ${if (prefs.contactsSearch) "on" else "off"} · Web search ${if (prefs.webSuggestions) "on" else "off"}", RowIcon(Glyphs.SEARCH)) { openSection(SettingsSectionActivity.SEARCH) }

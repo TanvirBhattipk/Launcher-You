@@ -51,23 +51,20 @@ object SettingsIndex {
         icons("Icon shape", "Icons › Icon shape", "Squircle, Circle or Square", "round")
         icons("Icon size", "Icons › Size and labels", "85 to 115 %", "bigger smaller scale")
         icons("Label size", "Icons › Size and labels", "80 to 130 %", "names text font")
-        icons("App labels", "Icons › Size and labels", "Show app names on the Home screen, the Apps screen, or both", "names text hide homescreen appsscreen")
+        icons("App labels", "Icons › Size and labels", "Show app names on the Home screen", "names text hide homescreen")
 
         // Customization
-        for (t in listOf("Strict grid", "Apps screen icon spacing", "Glass refraction", "Glass reflection", "Glass shadow", "Apps screen search bar rim", "App search bar rim", "Home search button rim", "Dock plate rim"))
+        for (t in listOf("Strict grid", "Glass refraction", "Glass reflection", "Glass shadow", "App search bar rim", "Home search button rim", "Dock plate rim"))
             sec(S.CUSTOMIZATION, Glyphs.WAND, t, "Customization", "Adjust with a slider", "glass blur dock grid spacing")
 
         // Layout
         sec(S.LAYOUT, Glyphs.APPS, "Home screen grid", "Layout", "4×5, 4×6, 5×5 or 5×6", "columns rows size 4x5 4x6 5x5 5x6")
-        sec(S.LAYOUT, Glyphs.APPS, "Apps screen grid", "Layout", "4×5, 4×6, 5×5 or 5×6", "columns rows drawer 4x5 4x6 5x5 5x6")
         sec(S.LAYOUT, Glyphs.APPS, "Hide search bar on Home screen", "Layout › Home screen", "Remove the Search button from the Home screen", "pill")
-        sec(S.LAYOUT, Glyphs.APPS, "Add new apps to Home screen", "Layout › Home screen", "New apps get an icon on Home", "install")
         sec(S.LAYOUT, Glyphs.APPS, "Lock Home screen layout", "Layout › Home screen", "Prevent items on the Home screen from being removed or repositioned", "move")
-        sec(S.LAYOUT, Glyphs.APPS, "Background blur (Apps screen and search)", "Layout › Apps screen", "How strongly the background is blurred, 0 to 100 %", "drawer strength slider")
 
         // Gestures
         sec(S.GESTURES, Glyphs.TOUCH, "Swipe down", "Gestures", "Notification panel, Search or Nothing", "notifications gesture")
-        sec(S.GESTURES, Glyphs.TOUCH, "Swipe up", "Gestures", "Apps screen or Search", "drawer gesture")
+        sec(S.GESTURES, Glyphs.TOUCH, "Swipe up", "Gestures", "Search or Nothing", "gesture")
 
         // Search
         sec(S.SEARCH, Glyphs.SEARCH, "Web search", "Search › Results", "Google suggestions and web results in the app search", "google internet suggestions")

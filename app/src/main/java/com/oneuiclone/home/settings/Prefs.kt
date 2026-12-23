@@ -20,16 +20,16 @@ class Prefs(context: Context) {
     val iosGrid: Boolean get() = true
     var homeCols: Int get() = sp.getInt("home_cols", 4); set(v) = sp.edit().putInt("home_cols", v).apply()
     var homeRows: Int get() = sp.getInt("home_rows", 6); set(v) = sp.edit().putInt("home_rows", v).apply()
-    var appsCols: Int get() = sp.getInt("apps_cols", 4); set(v) = sp.edit().putInt("apps_cols", v).apply()
-    var appsRows: Int get() = sp.getInt("apps_rows", 6); set(v) = sp.edit().putInt("apps_rows", v).apply()
 /** 85..115 % (Home Up range); stock small/medium/large = 90/100/110. */
 var iconScale: Int get() = sp.getInt("icon_scale", 100); set(v) = sp.edit().putInt("icon_scale", v).apply()
-/** 80..130 %: size of the app names under icons (Home, Apps screen, search). */
+/** 80..130 %: size of the app names under icons (Home, search). */
 var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().putInt("label_scale", v).apply()
     var homeLabels: Boolean get() = sp.getBoolean("home_labels", true); set(v) = sp.edit().putBoolean("home_labels", v).apply()
     /** Home › Dock background: an iOS-style smooth-cornered frosted plate behind the dock icons. */
     var dockPlate: Boolean get() = sp.getBoolean("dock_plate", false); set(v) = sp.edit().putBoolean("dock_plate", v).apply()
     /** Layout › extra space (dp) above / below the Home icon grid. */
+    /** Every app has been laid out on Home, system apps first (done once; later installs join the end). */
+    var homeArranged: Boolean get() = sp.getBoolean("home_all_apps", false); set(v) = sp.edit().putBoolean("home_all_apps", v).apply()
     var homePadTop: Int get() = sp.getInt("home_pad_top", 0); set(v) = sp.edit().putInt("home_pad_top", v).apply()
     var homePadBottom: Int get() = sp.getInt("home_pad_bottom", 0); set(v) = sp.edit().putInt("home_pad_bottom", v).apply()
     // Strict grid fine-tuning (dp, relative to the iOS reference: 0 = as measured)
@@ -40,9 +40,8 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var stPlateInset: Int get() = sp.getInt("st_plate_inset", 0); set(v) = sp.edit().putInt("st_plate_inset", v).apply()
     var stDockSpacing: Int get() = sp.getInt("st_dock_spacing", 0); set(v) = sp.edit().putInt("st_dock_spacing", v).apply()
     var stPlateBottom: Int get() = sp.getInt("st_plate_bottom", 0); set(v) = sp.edit().putInt("st_plate_bottom", v).apply()
-    var appsLabels: Boolean get() = sp.getBoolean("apps_labels", true); set(v) = sp.edit().putBoolean("apps_labels", v).apply()
     var swipeDownNotifications: Boolean get() = sp.getBoolean("swipe_down_notif", true); set(v) = sp.edit().putBoolean("swipe_down_notif", v).apply()
-    /** Swiping up on Home opens search instead of the Apps screen. */
+    /** Swiping up on Home opens search. */
     /** Web search in the app search (suggestions and "search the web" rows); off keeps search on the device. */
     var webSuggestions: Boolean get() = sp.getBoolean("web_suggestions", true); set(v) = sp.edit().putBoolean("web_suggestions", v).apply()
     /** Suggested apps (the Recent row) in the app search while nothing is typed. */
@@ -58,7 +57,6 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     /** Home shows no Search button (its row stays empty); search then fades in rather than grow out of the button. */
     var hideSearchRow: Boolean get() = sp.getBoolean("hide_search_row", false); set(v) = sp.edit().putBoolean("hide_search_row", v).apply()
     var lockLayout: Boolean get() = sp.getBoolean("lock_layout", false); set(v) = sp.edit().putBoolean("lock_layout", v).apply()
-    var addNewApps: Boolean get() = sp.getBoolean("add_new_apps", false); set(v) = sp.edit().putBoolean("add_new_apps", v).apply()
     /** Dark icons (Icon theme › Dark): every app's icon on a dark plate (IconFactory.createDark); the one icon theme. */
     var darkIcons: Boolean get() = sp.getBoolean("dark_icons", false); set(v) = sp.edit().putBoolean("dark_icons", v).apply()
     /** Icons › Icon shape (IconShape.SQUIRCLE, CIRCLE, …). Setting it moves IconShape.current along with it. */
@@ -91,8 +89,6 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     /** Blur behind the Apps screen and search, 0..100 % of the full blur. */
     var appsBlurAmount: Int get() = sp.getInt("apps_blur_amount", 60); set(v) = sp.edit().putInt("apps_blur_amount", v).apply()
     var searchBlurAmount: Int get() = sp.getInt("search_blur_amount", 60); set(v) = sp.edit().putInt("search_blur_amount", v).apply()
-    /** Extra space (dp) between the rows of icons on the Apps screen. */
-    var appsIconSpacing: Int get() = sp.getInt("apps_icon_spacing", 0); set(v) = sp.edit().putInt("apps_icon_spacing", v).apply()
     // Liquid glass on the search bars, the Home search button and the dock plate, 0..100 % (ui/LiquidGlass.kt)
     var glassRefraction: Int get() = sp.getInt("glass_refraction", 50); set(v) = sp.edit().putInt("glass_refraction", v).apply()
     var glassReflection: Int get() = sp.getInt("glass_reflection", 50); set(v) = sp.edit().putInt("glass_reflection", v).apply()
@@ -102,9 +98,6 @@ var labelScale: Int get() = sp.getInt("label_scale", 100); set(v) = sp.edit().pu
     var glassRimHome: Int get() = sp.getInt("glass_rim_home", 60); set(v) = sp.edit().putInt("glass_rim_home", v).apply()
     var glassRimDock: Int get() = sp.getInt("glass_rim_dock", 60); set(v) = sp.edit().putInt("glass_rim_dock", v).apply()
     var glassShadow: Int get() = sp.getInt("glass_shadow", 40); set(v) = sp.edit().putInt("glass_shadow", v).apply()
-    var appsIconPad: Int get() = sp.getInt("apps_icon_pad", 0); set(v) = sp.edit().putInt("apps_icon_pad", v).apply()
-    var appsBarTransparency: Int get() = sp.getInt("apps_bar_transparency", -1); set(v) = sp.edit().putInt("apps_bar_transparency", v).apply()
-    var appsBarBlur: Int get() = sp.getInt("apps_bar_blur", 60); set(v) = sp.edit().putInt("apps_bar_blur", v).apply()
     var searchBarTransparency: Int get() = sp.getInt("search_bar_transparency", -1); set(v) = sp.edit().putInt("search_bar_transparency", v).apply()
     var searchBarBlur: Int get() = sp.getInt("search_bar_blur", 60); set(v) = sp.edit().putInt("search_bar_blur", v).apply()
     /** One value of a liquid glass surface (see [com.oneuiclone.home.ui.PrismalSpec]). */
